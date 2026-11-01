@@ -164,7 +164,8 @@ const copy = (value: DocumentValue): DocumentValue => structuredClone(value);
 /**
  * A document store in the process's memory, for tests of code that uses a document store:
  * `MemoryDocumentStore.create().attach()`. Queries follow the semantics of `DocumentCondition`,
- * like the Couchbase driver; a transaction restores every collection when its work fails.
+ * like the Couchbase driver; when the work of a transaction fails, its own writes are undone and
+ * writes made meanwhile by others stay.
  */
 export class MemoryDocumentStore extends DocumentStore<Data> {
   private readonly _data: Data = new Map();
@@ -254,13 +255,25 @@ export class MemoryDocumentStore extends DocumentStore<Data> {
   }
 
   protected async runTransaction<T>(work: (tx: DocumentTransaction) => Promise<T>): Promise<T> {
-    const snapshot = new Map([...this._data].map(([name, docs]) => [name, new Map(docs)]));
+    // What each key held before the transaction first wrote it; restored in reverse on failure.
+    const undo: [Map<string, Stored>, string, Stored | undefined][] = [];
+    const touched = new Set<string>();
+    const remember = (collection: DocumentCollection, key: string): void => {
+      const id = `${collection.name}\u0000${key}`;
+      if (!touched.has(id)) {
+        touched.add(id);
+        const docs = this.docs(collection.name);
+        undo.push([docs, key, docs.get(key)]);
+      }
+    };
     const tx: DocumentTransaction = {
       get: (collection, key) => collection.get(key),
       insert: async (collection, key, value) => {
+        remember(collection, key);
         await collection.insert(key, value);
       },
       replace: async (collection, record, value) => {
+        remember(collection, record.key);
         await collection.replace(
           record.key,
           value,
@@ -268,15 +281,19 @@ export class MemoryDocumentStore extends DocumentStore<Data> {
         );
       },
       remove: async (collection, record) => {
+        remember(collection, record.key);
         await collection.remove(record.key, record.cas === undefined ? {} : { cas: record.cas });
       },
     };
     try {
       return await work(tx);
     } catch (e) {
-      this._data.clear();
-      for (const [name, docs] of snapshot) {
-        this._data.set(name, docs);
+      for (const [docs, key, before] of undo.reverse()) {
+        if (before === undefined) {
+          docs.delete(key);
+        } else {
+          docs.set(key, before);
+        }
       }
       throw e;
     }
@@ -293,9 +310,7 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
     this._store = store;
   }
 
-  /**
-   *
-   */
+  /** The documents of the collection, by key. */
   get native(): Map<string, Stored> {
     return this._store.docs(this.name);
   }

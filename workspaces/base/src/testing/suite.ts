@@ -269,6 +269,26 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
       expect(await col.exists('t3')).toBe(false);
       expect(await col.exists('t1')).toBe(true);
     });
+
+    it(`[${n}.3.3] a failed transaction keeps the writes others made meanwhile`, async () => {
+      await col.insert('o1', { v: 1 });
+      const error = await col.store
+        .transaction(async (tx) => {
+          await tx.insert(col, 't4', { v: 4 });
+          // Another caller writes outside the transaction before it fails.
+          await col.remove('o1');
+          await col.insert('o2', { v: 2 });
+          await tx.insert(col, 't2', { v: 'again' });
+        })
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      expect(error).toBeInstanceOf(DocumentExistsError);
+      expect(await col.exists('t4')).toBe(false);
+      expect(await col.exists('o1')).toBe(false);
+      expect(await col.exists('o2')).toBe(true);
+    });
   });
 
   describe(`[${n}.4] checks and failures`, () => {
