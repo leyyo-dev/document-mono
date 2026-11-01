@@ -1,0 +1,31 @@
+import './guard.ts';
+
+export {
+  DocumentCollection,
+  type DocumentIncrement,
+  type DocumentIndex,
+  type DocumentPatch,
+  type DocumentRecord,
+  type DocumentValue,
+  type DocumentWriteOptions,
+} from './collection.ts';
+export { DocumentOpItems, type DocumentOp } from './document-op.ts';
+export {
+  DocumentChangedError,
+  DocumentExistsError,
+  DocumentMissingError,
+  DocumentStoreError,
+  DocumentUnavailableError,
+} from './errors.ts';
+export { DocumentHost } from './host.ts';
+export { documents, type DocumentPool } from './pool.ts';
+export {
+  QueryCheck,
+  queryCheck,
+  type DocumentCondition,
+  type DocumentOrder,
+  type DocumentQuery,
+  type DocumentScalar,
+} from './query.ts';
+export { DocumentSetup, type DocumentFactory } from './setup.ts';
+export { DocumentStore, type DocumentCapabilities, type DocumentTransaction } from './store.ts';

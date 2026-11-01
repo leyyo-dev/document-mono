@@ -1,0 +1,138 @@
+import { queryCheck, type DocumentCondition, type DocumentScalar } from '@leyyo/document';
+
+/**
+ * Builds SQL++ from checked conditions. Paths are quoted segment by segment; values become named
+ * parameters, or JSON literals for index definitions, which take no parameters.
+ */
+export class CouchbaseSql {
+  /** The named parameters collected so far. */
+  readonly parameters: Record<string, unknown> = {};
+  private readonly _alias: string | undefined;
+  private readonly _isInline: boolean;
+
+  /**
+   * @param alias - prefix of every path (`d` for `FROM ... AS d`), none for index definitions.
+   * @param isInline - values as JSON literals instead of parameters.
+   */
+  constructor(alias: string | undefined, isInline = false) {
+    this._alias = alias;
+    this._isInline = isInline;
+  }
+
+  /** A quoted path: `` d.`a`.`b` ``. */
+  path(path: string): string {
+    const quoted = queryCheck
+      .path(path)
+      .map((s) => `\`${s}\``)
+      .join('.');
+    return this._alias === undefined ? quoted : `${this._alias}.${quoted}`;
+  }
+
+  /** A value: a named parameter, or a JSON literal. */
+  value(value: unknown): string {
+    if (this._isInline) {
+      return JSON.stringify(value);
+    }
+    const name = `p${String(Object.keys(this.parameters).length)}`;
+    this.parameters[name] = value;
+    return `$${name}`;
+  }
+
+  /** The conditions joined with AND, or `TRUE` for none. */
+  where(conditions: readonly DocumentCondition[]): string {
+    return conditions.length === 0
+      ? 'TRUE'
+      : conditions.map((c) => `(${this.condition(c)})`).join(' AND ');
+  }
+
+  /** One condition, with the semantics of `DocumentCondition`. */
+  condition(condition: DocumentCondition): string {
+    const x = this.path(condition.path);
+    const values = condition.values ?? [];
+    const [first, second] = values as [DocumentScalar, DocumentScalar];
+    const valued = `${x} IS VALUED AND `;
+    const typed = (): string =>
+      `${typeof first === 'number' ? 'IS_NUMBER' : 'IS_STRING'}(${x}) AND `;
+    const str = `IS_STRING(${x}) AND `;
+    const arr = `IS_ARRAY(${x}) AND `;
+    // TYPE() instead of IS_OBJECT(): the planner of Couchbase 7.6 overflows its stack on
+    // IS_OBJECT(x) AND EVERY ... OBJECT_NAMES(x) and the query service dies.
+    const obj = `TYPE(${x}) = "object" AND `;
+    const all = (): string => `EVERY _v IN ${this.value(values)} SATISFIES _v IN ${x} END`;
+    const any = (): string => `ANY _v IN ${this.value(values)} SATISFIES _v IN ${x} END`;
+    const keys = (): string => {
+      const wanted = this.value([...new Set(values)]);
+      return `ARRAY_LENGTH(ARRAY_INTERSECT(OBJECT_NAMES(${x}), ${wanted})) = ARRAY_LENGTH(${wanted})`;
+    };
+    const starts = (): string => `POSITION(${x}, ${this.value(first)}) = 0`;
+    const ends = (): string => `POSITION(REVERSE(${x}), REVERSE(${this.value(first)})) = 0`;
+    const regex = (): string =>
+      `REGEXP_CONTAINS(${x}, ${this.value(queryCheck.pattern(first as string).source)})`;
+    switch (condition.op) {
+      case 'null':
+        return `${x} IS NULL`;
+      case 'not-null':
+        return `${x} IS NOT NULL`;
+      case 'undefined':
+        return `${x} IS MISSING`;
+      case 'not-undefined':
+        return `${x} IS NOT MISSING`;
+      case 'true':
+        return `${x} = TRUE`;
+      case 'false':
+        return `${x} = FALSE`;
+      case 'empty-array':
+        return `${arr}ARRAY_LENGTH(${x}) = 0`;
+      case 'not-empty-array':
+        return `${arr}ARRAY_LENGTH(${x}) > 0`;
+      case 'eq':
+        return `${x} = ${this.value(first)}`;
+      case 'not-eq':
+        return `${valued}${x} != ${this.value(first)}`;
+      case 'gt':
+        return `${typed()}${x} > ${this.value(first)}`;
+      case 'gte':
+        return `${typed()}${x} >= ${this.value(first)}`;
+      case 'lt':
+        return `${typed()}${x} < ${this.value(first)}`;
+      case 'lte':
+        return `${typed()}${x} <= ${this.value(first)}`;
+      case 'between':
+        return `${typed()}${x} BETWEEN ${this.value(first)} AND ${this.value(second)}`;
+      case 'not-between':
+        return `${typed()}${x} NOT BETWEEN ${this.value(first)} AND ${this.value(second)}`;
+      case 'starts':
+        return `${str}${starts()}`;
+      case 'not-starts':
+        return `${str}NOT (${starts()})`;
+      case 'ends':
+        return `${str}${ends()}`;
+      case 'not-ends':
+        return `${str}NOT (${ends()})`;
+      case 'contains':
+        return `${str}CONTAINS(${x}, ${this.value(first)})`;
+      case 'not-contains':
+        return `${str}NOT CONTAINS(${x}, ${this.value(first)})`;
+      case 'matches':
+        return `${str}${regex()}`;
+      case 'not-matches':
+        return `${str}NOT ${regex()}`;
+      case 'in':
+        return `${x} IN ${this.value(values)}`;
+      case 'not-in':
+        return `${valued}${x} NOT IN ${this.value(values)}`;
+      case 'includes':
+        return `${arr}${all()}`;
+      case 'not-includes':
+        return `${arr}NOT (${all()})`;
+      case 'intersects':
+        return `${arr}${any()}`;
+      case 'not-intersects':
+        return `${arr}NOT (${any()})`;
+      case 'exists':
+        return `${obj}${keys()}`;
+      case 'not-exists':
+        return `${obj}NOT (${keys()})`;
+    }
+  }
+}

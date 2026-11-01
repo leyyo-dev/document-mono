@@ -1,0 +1,128 @@
+import { BaseError, DeveloperError } from '@leyyo/core';
+import type { DocumentCollection, DocumentRecord, DocumentValue } from './collection.ts';
+import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
+
+/** What a driver can do natively; the entity layer works around what it cannot. */
+export interface DocumentCapabilities {
+  /** The store enforces unique fields with indexes. */
+  readonly hasUniqueIndexes: boolean;
+  /** `transaction` is atomic across documents and collections. */
+  readonly hasTransactions: boolean;
+  /** The store has a date type; otherwise dates are ISO strings. */
+  readonly hasDateType: boolean;
+}
+
+/**
+ * The work of a transaction: every read and write goes through it, and either all writes happen
+ * or none. Replace and remove take a record read in the same transaction.
+ */
+export interface DocumentTransaction {
+  /** Reads a document inside the transaction. */
+  get(collection: DocumentCollection, key: string): Promise<DocumentRecord | undefined>;
+  /** Inserts; fails the transaction with `DocumentExistsError` when the key is taken. */
+  insert(collection: DocumentCollection, key: string, value: DocumentValue): Promise<void>;
+  /** Replaces a document read by this transaction. */
+  replace(
+    collection: DocumentCollection,
+    record: DocumentRecord,
+    value: DocumentValue,
+  ): Promise<void>;
+  /** Removes a document read by this transaction. */
+  remove(collection: DocumentCollection, record: DocumentRecord): Promise<void>;
+}
+
+const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/**
+ * A named connection to a document store. Drivers extend it; the lifecycle opens it at bootstrap
+ * and closes it at shutdown.
+ */
+export abstract class DocumentStore<N = unknown> {
+  /** The name of the store, unique among the document stores of the process. */
+  readonly name: string;
+  /** The driver, e.g. `couchbase`. */
+  readonly tech: string;
+
+  /**
+   * Takes the driver and the name.
+   * @throws {DeveloperError} `leyyo.document.invalid-name`.
+   */
+  protected constructor(tech: string, name: string | undefined) {
+    const given = name ?? 'default';
+    if (!NAME.test(given)) {
+      throw new DeveloperError(
+        'leyyo.document.invalid-name',
+        'A document store name is kebab-case',
+        {
+          name: given,
+        },
+      );
+    }
+    this.tech = tech;
+    this.name = given;
+  }
+
+  /** The client of the driver's library, for what Leyyo does not offer. */
+  abstract get native(): N;
+
+  /** Whether the connection is open. */
+  abstract get isConnected(): boolean;
+
+  /** What the driver supports natively. */
+  abstract get capabilities(): DocumentCapabilities;
+
+  /** Opens the connection; the lifecycle calls it at bootstrap. */
+  abstract connect(): Promise<void>;
+
+  /** Closes the connection; the lifecycle calls it at shutdown. */
+  abstract close(): Promise<void>;
+
+  /**
+   * The collection of the name; collections are created by a command, not here.
+   * @throws {DeveloperError} `leyyo.document.invalid-collection`.
+   */
+  abstract collection(name: string): DocumentCollection;
+
+  /**
+   * Answers when the store does; for health checks.
+   * @throws {DocumentUnavailableError} When it does not.
+   */
+  async ping(): Promise<void> {
+    await this._run('ping', () => this.sendPing());
+  }
+
+  /**
+   * Runs the work in a transaction; an error thrown by the work rolls it back and comes out as it
+   * was thrown.
+   * @throws {DeveloperError} `leyyo.document.no-transactions` when the driver has none.
+   */
+  async transaction<T>(work: (tx: DocumentTransaction) => Promise<T>): Promise<T> {
+    if (!this.capabilities.hasTransactions) {
+      throw new DeveloperError(
+        'leyyo.document.no-transactions',
+        'This document store has no transactions',
+        { store: this.name, tech: this.tech },
+      );
+    }
+    return this._run('transaction', () => this.runTransaction(work));
+  }
+
+  /** Sends a ping. */
+  protected abstract sendPing(): Promise<void>;
+  /** Runs the work atomically; rethrows the work's own error. */
+  protected abstract runTransaction<T>(work: (tx: DocumentTransaction) => Promise<T>): Promise<T>;
+
+  private async _run<T>(op: string, call: () => Promise<T>): Promise<T> {
+    if (!this.isConnected) {
+      throw new DocumentUnavailableError({ store: this.name, op });
+    }
+    try {
+      return await call();
+    } catch (e) {
+      if (e instanceof BaseError) {
+        throw e;
+      }
+      throw DocumentStoreError.from(e, { store: this.name, op });
+    }
+  }
+}

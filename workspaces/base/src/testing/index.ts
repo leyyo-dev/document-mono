@@ -1,0 +1,4 @@
+// A memory store for tests of code that uses a document store, and the shared tests of document
+// drivers (the suite needs Vitest).
+export { MemoryCollection, MemoryDocumentStore } from './memory.ts';
+export { documentSuite, type DocumentSuiteFactory, type DocumentSuiteTarget } from './suite.ts';

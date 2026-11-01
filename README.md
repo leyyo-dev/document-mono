@@ -1,0 +1,50 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+       ░██                                                                   ░██
+       ░██                                                                   ░██
+ ░████████ ░███████  ░███████ ░██    ░██░█████████████  ░███████ ░████████░████████
+░██    ░██░██    ░██░██    ░██░██    ░██░██   ░██   ░██░██    ░██░██    ░██  ░██
+░██    ░██░██    ░██░██       ░██    ░██░██   ░██   ░██░█████████░██    ░██  ░██
+░██   ░███░██    ░██░██    ░██░██   ░███░██   ░██   ░██░██       ░██    ░██  ░██
+ ░█████░██ ░███████  ░███████  ░█████░██░██   ░██   ░██ ░███████ ░██    ░██   ░████
+
+░█████████████  ░███████ ░████████  ░███████
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██ ░███████ ░██    ░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
+# @leyyo/document-mono
+
+Document stores of the Leyyo platform for Node.js: the document base and its drivers. A store is
+named, opens at bootstrap and closes at shutdown; its collections read and write by key with CAS
+checks, run queries written as an AST (the operators of the `pag` rule), counters, indexes and
+transactions. All workspaces share one version.
+
+| Workspace | Folder                 | Package                     | What it is                                         |
+| --------- | ---------------------- | --------------------------- | -------------------------------------------------- |
+| base      | `workspaces/base`      | `@leyyo/document`           | the document base, a memory store and driver tests |
+| couchbase | `workspaces/couchbase` | `@leyyo/document-couchbase` | the Couchbase driver: KV, SQL++ and transactions   |
+
+## Commands
+
+| Command                    | What it does                                                              |
+| -------------------------- | ------------------------------------------------------------------------- |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                         |
+| `npm run build`            | builds every workspace into its `dist/`                                   |
+| `npm test`                 | runs the tests; the Couchbase suite runs only when `COUCHBASE_URL` is set |
+| `npm run test:dist`        | runs the tests against the built `dist/` output                           |
+| `npm run fix`              | formats and fixes lint problems                                           |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed    |
+| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks    |

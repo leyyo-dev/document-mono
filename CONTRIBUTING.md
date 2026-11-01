@@ -1,0 +1,44 @@
+# Contributing
+
+Leyyo monorepo of document stores (the leyyo `mon` rules). The base package `@leyyo/document` lives in
+`workspaces/base`; every driver is `@leyyo/document-{role}` in `workspaces/{role}`. The root
+`workspaces` field lists them in build order. The developer tools (version, commit, publish,
+banner) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
+`workspaces.md` lists the drivers planned.
+
+## Dependencies
+
+- `@leyyo/core` comes from the registry (leyyo/common-mono publishes it). It is a peer dependency
+  of every package, and a dev dependency for its own tests.
+- `@leyyo/document` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
+- The library of a driver is installed by that driver only and re-exported from it.
+- There is no `document-contracts` and no `document-types`.
+- Inside this repository packages resolve to their source through the `@leyyo/document-mono`
+  condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
+
+## Code
+
+The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: English, JSDoc on
+every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
+standard TC39 decorators, `@leyyo/core` imported first.
+
+- Document stores are not providers (`prv.6.1`): a driver extends `DocumentStore` and
+  `DocumentCollection`, its setup `DocumentSetup`; `.attach()` adds the store to the pool
+  (`documents.get(name)`), and `DocumentHost` opens and closes them with the lifecycle.
+- Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
+  `index.ts`.
+
+## Tests
+
+- Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
+- Every driver runs the shared suite of `@leyyo/document/testing` (`documentSuite`) against a real
+  server when its URL is set (`COUCHBASE_URL` and the rest of `COUCHBASE_*`; the bucket is
+  `leyyo_test` unless `COUCHBASE_BUCKET` says otherwise), and is skipped otherwise.
+- The local Couchbase is shared with other projects: tests use only the `leyyo_test` bucket,
+  never `infra` or `infra_test`.
+
+## Before committing
+
+`npm run check` must pass. Every commit raises the version, the same in every workspace:
+`leyyo commit "<message>"` raises the build number when needed. The pre-commit hook
+(`leyyo guard`) refuses a commit whose version is not greater than the one in `HEAD`.
