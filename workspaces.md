@@ -10,3 +10,12 @@
 - @leyyo/document-firebase
 - @leyyo/document-cosmos
 - @leyyo/document-aws
+- @leyyo/document-dynamodb
+- @leyyo/document-rocksdb
+- @leyyo/document-cassandra
+- @leyyo/document-scylladb
+- @leyyo/document-keyspaces # AWS
+- @leyyo/document-bigtable # Google
+- @leyyo/document-ydb # Yandex
+- @leyyo/document-oracle-nosql # Oracle NoSQL Database Cloud Service
+- @leyyo/document-tablestore # Aliyun
