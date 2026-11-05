@@ -275,6 +275,78 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
         DeveloperError,
       );
     });
+
+    it(`[${n}.2.11] groups with values over numbers, HAVING, order, window and total`, async () => {
+      await col.upsert('g:1', { t: 'g', c: 'x', n: 1, k: 'a' });
+      await col.upsert('g:2', { t: 'g', c: 'x', n: 4 });
+      await col.upsert('g:3', { t: 'g', c: 'y', n: 2 });
+      await col.upsert('g:4', { t: 'g', c: 'y', n: '5' });
+      await col.upsert('g:5', { t: 'g', c: 'z' });
+      const where = [{ path: 't', op: 'eq', values: ['g'] }] as const;
+      const values = [
+        { as: 'lines', fn: 'count' },
+        { as: 'total', fn: 'sum', path: 'n' },
+        { as: 'mean', fn: 'avg', path: 'n' },
+        { as: 'least', fn: 'min', path: 'n' },
+        { as: 'most', fn: 'max', path: 'n' },
+      ] as const;
+      const all = await col.aggregate({
+        where,
+        groupBy: ['c'],
+        values,
+        orderBy: [{ by: 'c', direction: 'asc' }],
+        isConsistent: true,
+      });
+      expect(all).toEqual({
+        groups: [
+          { keys: ['x'], values: { lines: 2, total: 5, mean: 2.5, least: 1, most: 4 } },
+          { keys: ['y'], values: { lines: 2, total: 2, mean: 2, least: 2, most: 2 } },
+          { keys: ['z'], values: { lines: 1, total: null, mean: null, least: null, most: null } },
+        ],
+        total: 3,
+      });
+      const having = await col.aggregate({
+        where,
+        groupBy: ['c'],
+        values: [{ as: 'total', fn: 'sum', path: 'n' }],
+        having: [{ as: 'total', op: 'gt', values: [2] }],
+        isConsistent: true,
+      });
+      expect(having).toEqual({ groups: [{ keys: ['x'], values: { total: 5 } }], total: 1 });
+      const page = await col.aggregate({
+        where: [...where, { path: 'n', op: 'not-null' }],
+        groupBy: ['c'],
+        values: [{ as: 'total', fn: 'sum', path: 'n' }],
+        orderBy: [{ by: 'total', direction: 'desc' }],
+        limit: 1,
+        offset: 1,
+        isConsistent: true,
+      });
+      expect(page).toEqual({ groups: [{ keys: ['y'], values: { total: 2 } }], total: 2 });
+      const whole = await col.aggregate({
+        where,
+        groupBy: [],
+        values: [
+          { as: 'lines', fn: 'count' },
+          { as: 'tagged', fn: 'count', path: 'k' },
+        ],
+        isConsistent: true,
+      });
+      expect(whole).toEqual({ groups: [{ keys: [], values: { lines: 5, tagged: 1 } }], total: 1 });
+      const none = await col.aggregate({
+        where: [{ path: 't', op: 'eq', values: ['none'] }],
+        groupBy: [],
+        values: [{ as: 'lines', fn: 'count' }],
+        isConsistent: true,
+      });
+      expect(none.groups).toEqual([{ keys: [], values: { lines: 0 } }]);
+      await expect(
+        col.aggregate({ groupBy: ['c'], values, having: [{ as: 'nope', op: 'gt', values: [1] }] }),
+      ).rejects.toThrow(DeveloperError);
+      await expect(
+        col.aggregate({ groupBy: ['c'], values, orderBy: [{ by: 'n', direction: 'asc' }] }),
+      ).rejects.toThrow(DeveloperError);
+    });
   });
 
   describe(`[${n}.3] transactions`, () => {

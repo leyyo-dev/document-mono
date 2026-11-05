@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DocumentChangedError,
   DocumentExistsError,
+  DocumentAggregateItems,
   DocumentMissingError,
   DocumentOpItems,
   DocumentStoreError,
@@ -18,6 +19,7 @@ describe('[4.1] en texts', () => {
       expect(Object.keys(texts[fqn] ?? {}).sort(), fqn).toEqual([...items].sort());
     };
     check('leyyo.document.DocumentOp', DocumentOpItems);
+    check('leyyo.document.DocumentAggregate', DocumentAggregateItems);
   });
 
   it('[4.1.2] every error class has a text', () => {

@@ -43,15 +43,16 @@ const found = await products.find({
 });
 ```
 
-| Method                                  | What it does                                       |
-| --------------------------------------- | -------------------------------------------------- |
-| `get`, `getMany`, `exists`              | by key; `getMany` keeps the order                  |
-| `insert`, `replace`, `upsert`, `remove` | by key; `replace` and `remove` take a CAS          |
-| `patch(key, { set, unset })`            | writes and removes fields; missing ones are fine   |
-| `increment(key, { delta, initial })`    | an atomic counter, e.g. for numeric ids            |
-| `find(query)`, `count(where)`           | the query AST; `isConsistent` reads its own writes |
-| `ensureIndex({ name, fields, where })`  | run by a command, never on connect                 |
-| `store.transaction(async (tx) => ...)`  | all writes of the work or none                     |
+| Method                                                                  | What it does                                                                              |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `get`, `getMany`, `exists`                                              | by key; `getMany` keeps the order                                                         |
+| `insert`, `replace`, `upsert`, `remove`                                 | by key; `replace` and `remove` take a CAS                                                 |
+| `patch(key, { set, unset })`                                            | writes and removes fields; missing ones are fine                                          |
+| `increment(key, { delta, initial })`                                    | an atomic counter, e.g. for numeric ids                                                   |
+| `find(query)`, `count(where)`                                           | the query AST; `isConsistent` reads its own writes                                        |
+| `aggregate({ where, groupBy, values, having, orderBy, limit, offset })` | groups with `count`, `sum`, `avg`, `min`, `max` (over numbers), and how many groups match |
+| `ensureIndex({ name, fields, where })`                                  | run by a command, never on connect                                                        |
+| `store.transaction(async (tx) => ...)`                                  | all writes of the work or none                                                            |
 
 A condition on the elements of a list is `{ any, where }`: one element matches every condition,
 whose paths start at the element, and it nests:

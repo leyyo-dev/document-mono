@@ -9,6 +9,7 @@ export {
   type DocumentValue,
   type DocumentWriteOptions,
 } from './collection.ts';
+export { DocumentAggregateItems, type DocumentAggregate } from './document-aggregate.ts';
 export { DocumentOpItems, type DocumentOp } from './document-op.ts';
 export {
   DocumentChangedError,
@@ -24,6 +25,12 @@ export {
   queryCheck,
   type DocumentAny,
   type DocumentCondition,
+  type DocumentGroup,
+  type DocumentGroupOrder,
+  type DocumentGroupQuery,
+  type DocumentGroupResult,
+  type DocumentGroupValue,
+  type DocumentHaving,
   type DocumentOrder,
   type DocumentQuery,
   type DocumentScalar,

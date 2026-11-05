@@ -2,6 +2,7 @@ import {
   queryCheck,
   type DocumentAny,
   type DocumentCondition,
+  type DocumentGroupValue,
   type DocumentScalar,
   type DocumentWhere,
 } from '@leyyo/document';
@@ -68,7 +69,24 @@ export class CouchbaseSql {
 
   /** One condition, with the semantics of `DocumentCondition`. */
   condition(condition: DocumentCondition): string {
-    const x = this.path(condition.path);
+    return this.compare(this.path(condition.path), condition);
+  }
+
+  /** The value of a group: `fn` over numbers only (`count` over values, or of documents). */
+  aggregate(value: DocumentGroupValue): string {
+    if (value.path === undefined) {
+      return 'COUNT(*)';
+    }
+    const x = this.path(value.path);
+    if (value.fn === 'count') {
+      return `COUNT(${x})`;
+    }
+    // Only numbers count, as in the memory store; a group without one is NULL.
+    return `${value.fn.toUpperCase()}(CASE WHEN IS_NUMBER(${x}) THEN ${x} ELSE NULL END)`;
+  }
+
+  /** A condition on an expression (a path, or a value of a group), the semantics of `DocumentCondition`. */
+  compare(x: string, condition: Pick<DocumentCondition, 'op' | 'values'>): string {
     const values = condition.values ?? [];
     const [first, second] = values as [DocumentScalar, DocumentScalar];
     const valued = `${x} IS VALUED AND `;

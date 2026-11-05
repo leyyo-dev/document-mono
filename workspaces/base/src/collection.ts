@@ -3,6 +3,8 @@ import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
 import {
   queryCheck,
   type DocumentCondition,
+  type DocumentGroupQuery,
+  type DocumentGroupResult,
   type DocumentQuery,
   type DocumentWhere,
 } from './query.ts';
@@ -193,6 +195,15 @@ export abstract class DocumentCollection<N = unknown> {
   }
 
   /**
+   * The groups of the documents that match: their keys, their values and how many there are.
+   * @throws {DeveloperError} `leyyo.document.invalid-group` and the errors of `find`'s checks.
+   */
+  async aggregate(query: DocumentGroupQuery): Promise<DocumentGroupResult> {
+    queryCheck.group(query);
+    return this._run('aggregate', () => this.readGroups(query));
+  }
+
+  /**
    * Creates the index unless it exists; run by a command, never on connect.
    * @throws {DeveloperError} `leyyo.document.invalid-index`.
    */
@@ -242,6 +253,8 @@ export abstract class DocumentCollection<N = unknown> {
     where: readonly DocumentWhere[],
     isConsistent: boolean,
   ): Promise<number>;
+  /** Groups with a checked query. */
+  protected abstract readGroups(query: DocumentGroupQuery): Promise<DocumentGroupResult>;
   /** Creates a checked index unless it exists. */
   protected abstract writeIndex(index: DocumentIndex): Promise<void>;
 

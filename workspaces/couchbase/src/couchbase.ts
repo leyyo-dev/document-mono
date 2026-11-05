@@ -8,6 +8,8 @@ import {
   DocumentStore,
   DocumentUnavailableError,
   type DocumentCapabilities,
+  type DocumentGroupQuery,
+  type DocumentGroupResult,
   type DocumentWhere,
   type DocumentIndex,
   type DocumentPatch,
@@ -422,6 +424,61 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
       query.isConsistent === true,
     );
     return rows.map((r) => ({ key: r.k, value: r.v }));
+  }
+
+  protected async readGroups(query: DocumentGroupQuery): Promise<DocumentGroupResult> {
+    // The groups that match, without the window; shared by the page and the total.
+    const grouped = (sql: CouchbaseSql, select: string): string => {
+      const having = (query.having ?? []).map((h) => {
+        const value = query.values.find((v) => v.as === h.as);
+        return value === undefined ? 'TRUE' : `(${sql.compare(sql.aggregate(value), h)})`;
+      });
+      return [
+        `SELECT ${select} FROM ${this.keyspace} AS d WHERE ${sql.where(query.where ?? [])}`,
+        query.groupBy.length > 0
+          ? `GROUP BY ${query.groupBy.map((p) => sql.path(p)).join(', ')}`
+          : '',
+        having.length > 0 ? `HAVING ${having.join(' AND ')}` : '',
+      ].join(' ');
+    };
+    const sql = new CouchbaseSql('d');
+    const select = [
+      ...query.groupBy.map((p, i) => `${sql.path(p)} AS g${String(i)}`),
+      ...query.values.map((v, i) => `${sql.aggregate(v)} AS a${String(i)}`),
+    ].join(', ');
+    const order = (query.orderBy ?? []).map((o) => {
+      const at = query.groupBy.indexOf(o.by);
+      const alias =
+        at === -1 ? `a${String(query.values.findIndex((v) => v.as === o.by))}` : `g${String(at)}`;
+      return `${alias} ${o.direction.toUpperCase()}`;
+    });
+    const statement = [
+      grouped(sql, select),
+      order.length > 0 ? `ORDER BY ${order.join(', ')}` : '',
+      query.limit === undefined ? '' : `LIMIT ${sql.value(query.limit)}`,
+      query.offset === undefined ? '' : `OFFSET ${sql.value(query.offset)}`,
+    ].join(' ');
+    const isConsistent = query.isConsistent === true;
+    const rows = await this._query<Record<string, unknown>>(statement, sql, isConsistent);
+    const countSql = new CouchbaseSql('d');
+    const [total] = await this._query<number>(
+      // Without GROUP BY a plain select gives a row per document; an aggregate gives one group.
+      `SELECT RAW COUNT(*) FROM (${grouped(countSql, query.groupBy.length > 0 ? '1 AS x' : 'COUNT(*) AS x')}) AS t`,
+      countSql,
+      isConsistent,
+    );
+    return {
+      groups: rows.map((r) => ({
+        keys: query.groupBy.map((_p, i) => r[`g${String(i)}`] ?? null),
+        values: Object.fromEntries(
+          query.values.map((v, i) => {
+            const value = r[`a${String(i)}`];
+            return [v.as, typeof value === 'number' ? value : null];
+          }),
+        ),
+      })),
+      total: total ?? 0,
+    };
   }
 
   protected async readCount(

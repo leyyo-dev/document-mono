@@ -8,6 +8,9 @@ import {
   queryCheck,
   type DocumentCapabilities,
   type DocumentCondition,
+  type DocumentGroup,
+  type DocumentGroupQuery,
+  type DocumentGroupResult,
   type DocumentOrder,
   type DocumentPatch,
   type DocumentQuery,
@@ -46,6 +49,39 @@ function valueAt(doc: DocumentValue, path: string): unknown {
 function splitPath(path: string): [string[], string] {
   const at = path.lastIndexOf('.');
   return at === -1 ? [[], path] : [path.slice(0, at).split('.'), path.slice(at + 1)];
+}
+
+/** A value of a group: `count` of documents (or of those with a value), else over numbers only. */
+function valueOf(
+  docs: readonly DocumentValue[],
+  value: { readonly fn: string; readonly path?: string },
+): number | null {
+  const path = value.path;
+  if (value.fn === 'count') {
+    return path === undefined
+      ? docs.length
+      : docs.filter((d) => {
+          const v = valueAt(d, path);
+          return v !== MISSING && v !== null;
+        }).length;
+  }
+  const numbers = docs
+    .map((d) => (path === undefined ? MISSING : valueAt(d, path)))
+    .filter((v): v is number => typeof v === 'number');
+  if (numbers.length === 0) {
+    return null;
+  }
+  const sum = numbers.reduce((a, b) => a + b, 0);
+  switch (value.fn) {
+    case 'sum':
+      return sum;
+    case 'avg':
+      return sum / numbers.length;
+    case 'min':
+      return Math.min(...numbers);
+    default:
+      return Math.max(...numbers);
+  }
 }
 
 /** Whether a document matches a part of the conditions; the semantics of `DocumentAny` too. */
@@ -418,6 +454,58 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
     return Promise.resolve(
       [...this.native.values()].filter((d) => where.every((c) => matchesWhere(d.value, c))).length,
     );
+  }
+
+  protected readGroups(query: DocumentGroupQuery): Promise<DocumentGroupResult> {
+    const where = query.where ?? [];
+    const docs = [...this.native.values()]
+      .map((d) => d.value)
+      .filter((d) => where.every((c) => matchesWhere(d, c)));
+    const byKey = new Map<string, { keys: unknown[]; docs: DocumentValue[] }>();
+    for (const doc of docs) {
+      const keys = query.groupBy.map((p) => {
+        const v = valueAt(doc, p);
+        return v === MISSING ? null : v;
+      });
+      const id = JSON.stringify(keys);
+      const group = byKey.get(id) ?? { keys, docs: [] };
+      group.docs.push(doc);
+      byKey.set(id, group);
+    }
+    // Without groupBy, all documents are one group, also none.
+    if (query.groupBy.length === 0 && byKey.size === 0) {
+      byKey.set('[]', { keys: [], docs: [] });
+    }
+    // A row per group, so the conditions and the order of documents apply to it.
+    const rows = [...byKey.values()].map(({ keys, docs: members }) => ({
+      keys: Object.fromEntries(keys.map((k, i) => [`g${String(i)}`, k])),
+      values: Object.fromEntries(query.values.map((v) => [v.as, valueOf(members, v)])),
+    })) as DocumentValue[];
+    const orders = (query.orderBy ?? []).map((o) => {
+      const at = query.groupBy.indexOf(o.by);
+      return { path: at === -1 ? `values.${o.by}` : `keys.g${String(at)}`, direction: o.direction };
+    });
+    const found = rows
+      .filter((r) =>
+        (query.having ?? []).every((h) =>
+          matches(r, {
+            path: `values.${h.as}`,
+            op: h.op,
+            ...(h.values === undefined ? {} : { values: h.values }),
+          }),
+        ),
+      )
+      .sort((a, b) => compare(a, b, orders));
+    const offset = query.offset ?? 0;
+    const window = found.slice(
+      offset,
+      query.limit === undefined ? undefined : offset + query.limit,
+    );
+    const groups: DocumentGroup[] = window.map((r) => ({
+      keys: query.groupBy.map((_p, i) => (r['keys'] as Record<string, unknown>)[`g${String(i)}`]),
+      values: r['values'] as Record<string, number | null>,
+    }));
+    return Promise.resolve({ groups, total: found.length });
   }
 
   // The memory store needs no indexes; the base has already checked the definition.

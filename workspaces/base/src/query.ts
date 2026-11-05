@@ -1,4 +1,5 @@
 import { DeveloperError } from '@leyyo/core';
+import { DocumentAggregateItems, type DocumentAggregate } from './document-aggregate.ts';
 import { DocumentOpItems, type DocumentOp } from './document-op.ts';
 
 /** A plain value a condition compares with. */
@@ -52,6 +53,73 @@ export interface DocumentQuery {
   /** Reads its own writes made just before (slower); for tests and read-after-write flows. */
   readonly isConsistent?: boolean;
 }
+
+/** A value of a group: `fn` over the field at `path` (`count` without a path counts documents). */
+export interface DocumentGroupValue {
+  /** Its name in the result, in `having` and in `orderBy`. */
+  readonly as: string;
+  readonly fn: DocumentAggregate;
+  readonly path?: string;
+}
+
+/** A condition on a value of a group (HAVING); only the operators of numbers and of null. */
+export interface DocumentHaving {
+  /** The `as` of a value. */
+  readonly as: string;
+  readonly op: DocumentOp;
+  readonly values?: readonly DocumentScalar[];
+}
+
+/** A sort key of groups: a path of `groupBy`, or the `as` of a value. */
+export interface DocumentGroupOrder {
+  readonly by: string;
+  readonly direction: 'asc' | 'desc';
+}
+
+/**
+ * What `aggregate` reads: the documents that match `where`, grouped by the fields at `groupBy`
+ * (one group of all of them when it is empty), with a value of each group per `values`; the groups
+ * that match `having`, in the order and the window.
+ */
+export interface DocumentGroupQuery {
+  readonly where?: readonly DocumentWhere[];
+  readonly groupBy: readonly string[];
+  readonly values: readonly DocumentGroupValue[];
+  readonly having?: readonly DocumentHaving[];
+  readonly orderBy?: readonly DocumentGroupOrder[];
+  readonly limit?: number;
+  readonly offset?: number;
+  /** Reads its own writes made just before (slower). */
+  readonly isConsistent?: boolean;
+}
+
+/** A group: the values of its `groupBy` fields in order (`null` for a missing one) and its values. */
+export interface DocumentGroup {
+  readonly keys: readonly unknown[];
+  /** By `as`; `null` when no document of the group has a number at the path. */
+  readonly values: Readonly<Record<string, number | null>>;
+}
+
+/** The groups of a window, and how many groups match in all. */
+export interface DocumentGroupResult {
+  readonly groups: readonly DocumentGroup[];
+  readonly total: number;
+}
+
+// The operators a HAVING takes.
+const HAVING_OPS: ReadonlySet<DocumentOp> = new Set([
+  'null',
+  'not-null',
+  'eq',
+  'not-eq',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'between',
+  'not-between',
+] as DocumentOp[]);
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 // How many values each operator takes; `-1` is one or more.
 const ARITY: Readonly<Record<DocumentOp, number>> = {
@@ -153,6 +221,63 @@ export class QueryCheck {
           'limit and offset are non-negative integers',
           { [name]: value },
         );
+      }
+    }
+  }
+
+  /**
+   * Checks a query of groups: its conditions, paths, value names (letters, digits and `_`, each
+   * once), functions, HAVING on known values with numbers only, sort keys and window.
+   * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`,
+   * `leyyo.document.invalid-group`, `leyyo.document.invalid-window`.
+   */
+  group(query: DocumentGroupQuery): void {
+    this.query({
+      ...(query.where === undefined ? {} : { where: query.where }),
+      ...(query.limit === undefined ? {} : { limit: query.limit }),
+      ...(query.offset === undefined ? {} : { offset: query.offset }),
+    });
+    const fail = (reason: string, params: Record<string, unknown>): never => {
+      throw new DeveloperError('leyyo.document.invalid-group', reason, params);
+    };
+    query.groupBy.forEach((p) => this.path(p));
+    if (query.values.length === 0 && query.groupBy.length === 0) {
+      fail('a query of groups has a groupBy or a value', {});
+    }
+    const names = new Set<string>();
+    for (const value of query.values) {
+      if (!NAME.test(value.as) || names.has(value.as)) {
+        fail('a value has a name of its own: letters, digits and _', { as: value.as });
+      }
+      names.add(value.as);
+      if (!(DocumentAggregateItems as readonly string[]).includes(value.fn)) {
+        fail('unknown function', { as: value.as, fn: value.fn });
+      }
+      if (value.path !== undefined) {
+        this.path(value.path);
+      } else if (value.fn !== 'count') {
+        fail('only count takes no path', { as: value.as, fn: value.fn });
+      }
+    }
+    for (const having of query.having ?? []) {
+      if (!names.has(having.as)) {
+        fail('a HAVING names a value', { as: having.as });
+      }
+      if (!HAVING_OPS.has(having.op)) {
+        fail('a HAVING compares numbers', { as: having.as, op: having.op });
+      }
+      this.condition({
+        path: having.as,
+        op: having.op,
+        ...(having.values === undefined ? {} : { values: having.values }),
+      });
+      if ((having.values ?? []).some((v) => typeof v !== 'number')) {
+        fail('a HAVING compares numbers', { as: having.as, op: having.op });
+      }
+    }
+    for (const order of query.orderBy ?? []) {
+      if (!names.has(order.by) && !query.groupBy.includes(order.by)) {
+        fail('groups are sorted by a groupBy path or a value', { by: order.by });
       }
     }
   }

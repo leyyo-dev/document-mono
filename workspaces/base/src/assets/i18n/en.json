@@ -1,4 +1,11 @@
 {
+  "leyyo.document.DocumentAggregate": {
+    "count": "Count",
+    "sum": "Sum",
+    "avg": "Average",
+    "min": "Minimum",
+    "max": "Maximum"
+  },
   "leyyo.document.DocumentOp": {
     "null": "is null",
     "not-null": "is not null",
