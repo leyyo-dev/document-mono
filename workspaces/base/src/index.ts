@@ -22,10 +22,12 @@ export { documents, type DocumentPool } from './pool.ts';
 export {
   QueryCheck,
   queryCheck,
+  type DocumentAny,
   type DocumentCondition,
   type DocumentOrder,
   type DocumentQuery,
   type DocumentScalar,
+  type DocumentWhere,
 } from './query.ts';
 export { DocumentSetup, type DocumentFactory } from './setup.ts';
 export { DocumentStore, type DocumentCapabilities, type DocumentTransaction } from './store.ts';

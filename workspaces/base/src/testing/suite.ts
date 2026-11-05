@@ -6,7 +6,7 @@ import {
   DocumentMissingError,
   DocumentUnavailableError,
   type DocumentCollection,
-  type DocumentCondition,
+  type DocumentWhere,
 } from '@leyyo/document';
 
 /** An empty, queryable collection for the suite, with how to remove it afterwards. */
@@ -29,7 +29,7 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
   let target: DocumentSuiteTarget | undefined;
   let col: DocumentCollection;
 
-  const keys = async (...where: DocumentCondition[]): Promise<string[]> =>
+  const keys = async (...where: DocumentWhere[]): Promise<string[]> =>
     (await col.find({ where, isConsistent: true })).map((r) => r.key).sort();
 
   beforeAll(async () => {
@@ -234,6 +234,46 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
       };
       await col.ensureIndex(index);
       await col.ensureIndex(index);
+    });
+
+    it(`[${n}.2.10] any: one element of a list matches every condition, also nested`, async () => {
+      await col.upsert('l:a', {
+        t: 'l',
+        lines: [
+          { sku: 'a', qty: 1 },
+          { sku: 'b', qty: 5, parts: [{ id: 'p1', ok: true }] },
+        ],
+      });
+      await col.upsert('l:b', { t: 'l', lines: [{ sku: 'a', qty: 3 }, 'loose'] });
+      await col.upsert('l:c', { t: 'l', lines: { sku: 'a', qty: 3 } });
+      const l = { path: 't', op: 'eq', values: ['l'] } as const;
+      const line = (...where: DocumentWhere[]): DocumentWhere => ({ any: 'lines', where });
+      expect(await keys(l, line({ path: 'sku', op: 'eq', values: ['a'] }))).toEqual(['l:a', 'l:b']);
+      // The same element, not one of each.
+      expect(
+        await keys(
+          l,
+          line({ path: 'sku', op: 'eq', values: ['a'] }, { path: 'qty', op: 'gt', values: [1] }),
+        ),
+      ).toEqual(['l:b']);
+      expect(
+        await keys(
+          l,
+          line(
+            { path: 'sku', op: 'eq', values: ['b'] },
+            { any: 'parts', where: [{ path: 'id', op: 'eq', values: ['p1'] }] },
+          ),
+        ),
+      ).toEqual(['l:a']);
+      expect(await keys(l, line({ path: 'parts', op: 'undefined' }))).toEqual(['l:a', 'l:b']);
+      expect(
+        await col.count([l, line({ path: 'qty', op: 'gte', values: [3] })], {
+          isConsistent: true,
+        }),
+      ).toBe(2);
+      await expect(col.find({ where: [{ any: 'lines', where: [] }] })).rejects.toThrow(
+        DeveloperError,
+      );
     });
   });
 

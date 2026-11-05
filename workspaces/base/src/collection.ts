@@ -1,6 +1,11 @@
 import { BaseError, DeveloperError } from '@leyyo/core';
 import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
-import { queryCheck, type DocumentCondition, type DocumentQuery } from './query.ts';
+import {
+  queryCheck,
+  type DocumentCondition,
+  type DocumentQuery,
+  type DocumentWhere,
+} from './query.ts';
 import type { DocumentStore } from './store.ts';
 
 /** The body of a document: a JSON object. */
@@ -180,7 +185,7 @@ export abstract class DocumentCollection<N = unknown> {
 
   /** How many documents match the conditions. */
   async count(
-    where: readonly DocumentCondition[] = [],
+    where: readonly DocumentWhere[] = [],
     options: Pick<DocumentQuery, 'isConsistent'> = {},
   ): Promise<number> {
     queryCheck.query({ where });
@@ -234,7 +239,7 @@ export abstract class DocumentCollection<N = unknown> {
   protected abstract readQuery(query: DocumentQuery): Promise<DocumentRecord[]>;
   /** Counts with checked conditions. */
   protected abstract readCount(
-    where: readonly DocumentCondition[],
+    where: readonly DocumentWhere[],
     isConsistent: boolean,
   ): Promise<number>;
   /** Creates a checked index unless it exists. */

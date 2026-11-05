@@ -14,6 +14,7 @@ import {
   type DocumentRecord,
   type DocumentTransaction,
   type DocumentValue,
+  type DocumentWhere,
   type DocumentWriteOptions,
 } from '@leyyo/document';
 
@@ -45,6 +46,21 @@ function valueAt(doc: DocumentValue, path: string): unknown {
 function splitPath(path: string): [string[], string] {
   const at = path.lastIndexOf('.');
   return at === -1 ? [[], path] : [path.slice(0, at).split('.'), path.slice(at + 1)];
+}
+
+/** Whether a document matches a part of the conditions; the semantics of `DocumentAny` too. */
+function matchesWhere(doc: DocumentValue, part: DocumentWhere): boolean {
+  if (!('any' in part)) {
+    return matches(doc, part);
+  }
+  const list = valueAt(doc, part.any);
+  return (
+    Array.isArray(list) &&
+    list.some(
+      (item: unknown) =>
+        isObject(item) && part.where.every((c) => matchesWhere(item as DocumentValue, c)),
+    )
+  );
 }
 
 /** Whether a document matches a condition; the semantics of `DocumentCondition`. */
@@ -388,7 +404,7 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
   protected readQuery(query: DocumentQuery): Promise<DocumentRecord[]> {
     const where = query.where ?? [];
     const found = [...this.native]
-      .filter(([, d]) => where.every((c) => matches(d.value, c)))
+      .filter(([, d]) => where.every((c) => matchesWhere(d.value, c)))
       .sort(([, a], [, b]) => compare(a.value, b.value, query.orderBy ?? []));
     const offset = query.offset ?? 0;
     const window = found.slice(
@@ -398,9 +414,9 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
     return Promise.resolve(window.map(([key, d]) => ({ key, value: copy(d.value), cas: d.cas })));
   }
 
-  protected readCount(where: readonly DocumentCondition[]): Promise<number> {
+  protected readCount(where: readonly DocumentWhere[]): Promise<number> {
     return Promise.resolve(
-      [...this.native.values()].filter((d) => where.every((c) => matches(d.value, c))).length,
+      [...this.native.values()].filter((d) => where.every((c) => matchesWhere(d.value, c))).length,
     );
   }
 

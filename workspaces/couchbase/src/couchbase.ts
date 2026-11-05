@@ -8,7 +8,7 @@ import {
   DocumentStore,
   DocumentUnavailableError,
   type DocumentCapabilities,
-  type DocumentCondition,
+  type DocumentWhere,
   type DocumentIndex,
   type DocumentPatch,
   type DocumentQuery,
@@ -425,7 +425,7 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
   }
 
   protected async readCount(
-    where: readonly DocumentCondition[],
+    where: readonly DocumentWhere[],
     isConsistent: boolean,
   ): Promise<number> {
     const sql = new CouchbaseSql('d');

@@ -1,4 +1,10 @@
-import { queryCheck, type DocumentCondition, type DocumentScalar } from '@leyyo/document';
+import {
+  queryCheck,
+  type DocumentAny,
+  type DocumentCondition,
+  type DocumentScalar,
+  type DocumentWhere,
+} from '@leyyo/document';
 
 /**
  * Builds SQL++ from checked conditions. Paths are quoted segment by segment; values become named
@@ -7,8 +13,10 @@ import { queryCheck, type DocumentCondition, type DocumentScalar } from '@leyyo/
 export class CouchbaseSql {
   /** The named parameters collected so far. */
   readonly parameters: Record<string, unknown> = {};
-  private readonly _alias: string | undefined;
+  private _alias: string | undefined;
   private readonly _isInline: boolean;
+  /** The variables of `ANY` made so far, so nested ones get their own names. */
+  private _variables = 0;
 
   /**
    * @param alias - prefix of every path (`d` for `FROM ... AS d`), none for index definitions.
@@ -39,10 +47,23 @@ export class CouchbaseSql {
   }
 
   /** The conditions joined with AND, or `TRUE` for none. */
-  where(conditions: readonly DocumentCondition[]): string {
+  where(conditions: readonly DocumentWhere[]): string {
     return conditions.length === 0
       ? 'TRUE'
-      : conditions.map((c) => `(${this.condition(c)})`).join(' AND ');
+      : conditions.map((c) => `(${'any' in c ? this.any(c) : this.condition(c)})`).join(' AND ');
+  }
+
+  /** `ANY v IN <list> SATISFIES <conditions on v> END`; false for a field that is not a list. */
+  any(part: DocumentAny): string {
+    const list = this.path(part.any);
+    const name = `v${String(this._variables++)}`;
+    const outer = this._alias;
+    this._alias = name;
+    try {
+      return `ANY ${name} IN ${list} SATISFIES ${this.where(part.where)} END`;
+    } finally {
+      this._alias = outer;
+    }
   }
 
   /** One condition, with the semantics of `DocumentCondition`. */

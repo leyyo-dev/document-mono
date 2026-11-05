@@ -53,6 +53,10 @@ const found = await products.find({
 | `ensureIndex({ name, fields, where })`  | run by a command, never on connect                 |
 | `store.transaction(async (tx) => ...)`  | all writes of the work or none                     |
 
+A condition on the elements of a list is `{ any, where }`: one element matches every condition,
+whose paths start at the element, and it nests:
+`{ any: 'lines', where: [{ path: 'sku', op: 'eq', values: ['a'] }, { path: 'qty', op: 'gt', values: [1] }] }`.
+
 Errors: `DocumentExistsError` and `DocumentChangedError` (409), `DocumentMissingError` (404),
 `DocumentUnavailableError` (503), `DocumentStoreError` for anything else.
 

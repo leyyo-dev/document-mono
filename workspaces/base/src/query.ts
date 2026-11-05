@@ -21,6 +21,22 @@ export interface DocumentCondition {
   readonly values?: readonly DocumentScalar[];
 }
 
+/**
+ * One element of the list at `any` (dotted, from the document or from the element around it)
+ * matches every condition of `where`, whose paths start at the element:
+ * `{ any: 'lines', where: [{ path: 'sku', op: 'eq', values: ['a'] }, { path: 'qty', op: 'gt',
+ * values: [1] }] }` matches a document with one line of `a` over 1, not one line of `a` and another
+ * over 1. Elements that are not objects never match; a missing field or one that is not a list
+ * never matches.
+ */
+export interface DocumentAny {
+  readonly any: string;
+  readonly where: readonly DocumentWhere[];
+}
+
+/** A part of a query's conditions: a condition, or a condition on the elements of a list. */
+export type DocumentWhere = DocumentCondition | DocumentAny;
+
 /** A sort key. */
 export interface DocumentOrder {
   readonly path: string;
@@ -29,7 +45,7 @@ export interface DocumentOrder {
 
 /** What `find` reads: conditions joined with AND, the order and the window. */
 export interface DocumentQuery {
-  readonly where?: readonly DocumentCondition[];
+  readonly where?: readonly DocumentWhere[];
   readonly orderBy?: readonly DocumentOrder[];
   readonly limit?: number;
   readonly offset?: number;
@@ -121,8 +137,8 @@ export class QueryCheck {
    * `leyyo.document.invalid-window`.
    */
   query(query: DocumentQuery): void {
-    for (const condition of query.where ?? []) {
-      this.condition(condition);
+    for (const part of query.where ?? []) {
+      this.where(part);
     }
     for (const order of query.orderBy ?? []) {
       this.path(order.path);
@@ -138,6 +154,26 @@ export class QueryCheck {
           { [name]: value },
         );
       }
+    }
+  }
+
+  /**
+   * Checks a part of the conditions; the conditions of an `any` need at least one.
+   * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`.
+   */
+  where(part: DocumentWhere): void {
+    if (!('any' in part)) {
+      this.condition(part);
+      return;
+    }
+    this.path(part.any);
+    if (part.where.length === 0) {
+      throw new DeveloperError('leyyo.document.invalid-condition', 'any needs a condition', {
+        path: part.any,
+      });
+    }
+    for (const inner of part.where) {
+      this.where(inner);
     }
   }
 
