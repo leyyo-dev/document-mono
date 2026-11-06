@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { attachGuard, DeveloperError } from '@leyyo/core';
 import type { DocumentStore } from './store.ts';
 import { documents, type DocumentPoolImpl } from './pool.ts';
 
@@ -30,11 +30,17 @@ export class DocumentSetup<S extends DocumentStore, O extends object = object> {
 
   /**
    * Creates the store and adds it to the pool; it opens at bootstrap.
-   * @throws {DeveloperError} `leyyo.document.attached`, `leyyo.document.duplicate-name` and the
+   * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.document.attached`, `leyyo.document.duplicate-name` and the
    * checks of the store.
    */
   attach(): S {
     this._assertOpen();
+    attachGuard.check({
+      kind: 'document store',
+      name: this._name ?? 'default',
+      owner: '@leyyo/document',
+    });
     this._isUsed = true;
     const store = this._create(this._options, this._name);
     storePool.add(this, store);
