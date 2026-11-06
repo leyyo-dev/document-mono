@@ -29,7 +29,7 @@ import type {
   TransactionAttemptContext,
   TransactionGetResult,
 } from 'couchbase';
-import { CouchbaseConfig } from './couchbase.config.ts';
+import { CouchbaseConfig } from './config/couchbase.config.ts';
 import { CouchbaseSql } from './sql.ts';
 
 /** The options of `.couchbase(...)`: the SDK's connect options and where the collections live. */

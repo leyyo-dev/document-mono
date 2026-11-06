@@ -1,6 +1,6 @@
 import './guard.ts';
 
-export { CouchbaseConfig } from './couchbase.config.ts';
+export { CouchbaseConfig } from './config/couchbase.config.ts';
 export {
   CouchbaseCollection,
   CouchbaseSetup,
