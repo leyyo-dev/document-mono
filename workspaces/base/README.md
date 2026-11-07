@@ -77,7 +77,7 @@ The operators of a condition are those of the `pag` rule; every operator except 
 A unique index (`unique: true`) lets no two documents that match its `where` have the same
 values of its fields; a document missing one of them is left out. A write that breaks it fails
 with `DocumentExistsError`, the index's name in its params (`index`), also inside a transaction.
-MongoDB, PostgreSQL and the memory store enforce them (`hasUniqueIndexes`); the other stores refuse
+MongoDB and the memory store enforce them (`hasUniqueIndexes`); the other stores refuse
 one (`leyyo.document.no-unique-indexes`).
 
 `@leyyo/document/testing` has `MemoryDocumentStore` (for tests of code that uses a store; with

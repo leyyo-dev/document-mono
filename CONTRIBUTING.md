@@ -18,10 +18,8 @@ never as references to them.
   of every package, and a dev dependency for its own tests.
 - `@leyyo/document` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
 - The library of a driver is installed by that driver only and re-exported from it.
-- A driver on a system another Leyyo package already connects to builds on that package instead, as
-  a peer dependency: `document-postgres` on `@leyyo/sql-postgres` (a database of its pool).
-- A driver on a relational database keeps every collection in a table `(key, value, cas)`, the
-  layout of `document-postgres`; `docs/design.md` section 2.
+- Relational databases are not document stores: there is no driver on them here
+  (`docs/design.md` section 2).
 - There is no `document-contracts` and no `document-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/document-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
@@ -44,8 +42,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - Every driver runs the shared suite of `@leyyo/document/testing` (`documentSuite`) against a real
   server when its URL is set (`COUCHBASE_URL` and the rest of `COUCHBASE_*`; the bucket is
   `leyyo_test` unless `COUCHBASE_BUCKET` says otherwise; `MONGODB_URL`, a replica set, with the
-  database `leyyo_test` unless `MONGODB_DATABASE` says otherwise; `POSTGRES_URL`,
-  `postgres://user:password@host:5432/database`; `FIRESTORE_EMULATOR_HOST`, the emulator's `host:port`;
+  database `leyyo_test` unless `MONGODB_DATABASE` says otherwise; `FIRESTORE_EMULATOR_HOST`, the emulator's `host:port`;
   `DYNAMODB_ENDPOINT`, DynamoDB Local's `http://host:port`), and is skipped otherwise.
 - The local Couchbase is shared with other projects: tests use only the `leyyo_test` bucket,
   never `infra` or `infra_test`.

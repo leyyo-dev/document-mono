@@ -25,7 +25,6 @@
     "workspaces/base",
     "workspaces/couchbase",
     "workspaces/mongodb",
-    "workspaces/postgres",
     "workspaces/firestore",
     "workspaces/dynamodb"
   ],

@@ -10,7 +10,7 @@ The open questions of 1.4 took the proposed answers until decided: the scan limi
 
 `@leyyo/document` has one query AST: 32 operators, `any` over list elements, order, `limit` and
 `offset`, `count`, groups with `count`, `sum`, `avg`, `min`, `max` and HAVING. The three drivers
-written so far (Couchbase, MongoDB, PostgreSQL) compile all of it into their own query language,
+written first (Couchbase, MongoDB, and PostgreSQL until section 2) compile all of it into their own query language,
 so every query runs in the store.
 
 The next stores of `workspaces.md` cannot do that. Their callers get the same AST all the same: a
@@ -86,7 +86,7 @@ No new capability flag: whether the store groups a query is a fourth hook, like 
 protected canGroup(query: DocumentGroupQuery): boolean;
 ```
 
-Couchbase, MongoDB, PostgreSQL and the memory store keep the default. Firestore says yes only
+Couchbase, MongoDB and the memory store keep the default. Firestore says yes only
 for `count`, `sum` and `avg` without `groupBy` and HAVING; DynamoDB never. `DocumentCapabilities`
 stays as it is.
 
@@ -137,23 +137,16 @@ starting with `_`. `get`, `find` and the transaction return the original key.
 1. The scan limit: 10 000 by default and on, or `0` (off) by default so every scan is opted into?
 2. Cosmos DB and CouchDB: keep them in `workspaces.md` as stores without transactions, or drop
    them until a project needs one?
-3. Unique indexes: decided and built on 2026-11-07. `DocumentIndex.unique`; MongoDB, PostgreSQL
+3. Unique indexes: decided and built on 2026-11-07. `DocumentIndex.unique`; MongoDB
    and the memory store enforce it and report `hasUniqueIndexes: true`, the other stores refuse
    it; a duplicate is `DocumentExistsError` with `index` in its params; `documentUniqueSuite`
    checks every driver.
 
-## 2. Drivers on relational databases
+## 2. No drivers on relational databases
 
-Status: decided by the user on 2026-11-07; `@leyyo/document-postgres` follows it.
+Status: decided by the user on 2026-11-07, the same day `@leyyo/document-postgres` was written
+and published (4.1.17 to 4.1.21, which stay on the registry); it was removed from the repository.
 
-- Every driver on a relational database (PostgreSQL now; MySQL, MSSQL, Oracle and SQLite later)
-  uses the table layout of `@leyyo/document-postgres`: one table per collection,
-  `(key text PRIMARY KEY, value <json type> NOT NULL, cas text NOT NULL)`.
-- The json type is the database's own: `jsonb` on PostgreSQL, `json` on MySQL, `nvarchar(max)`
-  with `ISJSON` on MSSQL, `json` (or a `blob` checked as JSON) on Oracle, `text` with the JSON1
-  functions on SQLite. Each driver compiles the query AST onto that type's functions.
-- No typed column per field: the tables are not meant for BI. The columns are named `key`,
-  `value` and `cas`, never `id` or `doc`, the names of `DocumentRecord` and of Couchbase; an `id`
-  of a caller stays inside the document.
-- Each driver builds on the database of its `@leyyo/sql-*` package (CONTRIBUTING,
-  "Dependencies"), as `document-postgres` does on `@leyyo/sql-postgres`.
+- PostgreSQL, MySQL, MSSQL and Oracle are SQL databases, not document stores: this repository has
+  no driver on them. Storing documents in their tables, with the `(key, value, cas)` layout, is the
+  business of leyyo/entity-mono's adapters on `@leyyo/sql-*`.
