@@ -23,7 +23,9 @@
   "type": "module",
   "workspaces": [
     "workspaces/base",
-    "workspaces/couchbase"
+    "workspaces/couchbase",
+    "workspaces/mongodb",
+    "workspaces/postgres"
   ],
   "engines": {
     "node": ">=26"

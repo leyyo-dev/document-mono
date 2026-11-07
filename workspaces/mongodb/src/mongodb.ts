@@ -1,0 +1,716 @@
+import { BaseError, config, DeveloperError } from '@leyyo/core';
+import {
+  DocumentChangedError,
+  DocumentCollection,
+  DocumentExistsError,
+  DocumentMissingError,
+  DocumentSetup,
+  DocumentStore,
+  DocumentUnavailableError,
+  type DocumentCapabilities,
+  type DocumentGroup,
+  type DocumentGroupQuery,
+  type DocumentGroupResult,
+  type DocumentHaving,
+  type DocumentIndex,
+  type DocumentPatch,
+  type DocumentQuery,
+  type DocumentRecord,
+  type DocumentTransaction,
+  type DocumentValue,
+  type DocumentWhere,
+  type DocumentWriteOptions,
+} from '@leyyo/document';
+import {
+  MongoClient,
+  MongoClientClosedError,
+  MongoNetworkError,
+  MongoNotConnectedError,
+  MongoOperationTimeoutError,
+  MongoServerClosedError,
+  MongoServerError,
+  MongoServerSelectionError,
+  ObjectId,
+  type ClientSession,
+  type Collection,
+  type Db,
+  type Document,
+  type Filter,
+  type MongoClientOptions,
+} from 'mongodb';
+import { MongoConfig } from './config/mongo.config.ts';
+import { MongoFilter } from './filter.ts';
+
+/** The options of `.mongo(...)`: the driver's client options and the database of the collections. */
+export interface MongoOptions extends MongoClientOptions {
+  /** The connection string; `MONGODB_URL` when missing. */
+  readonly url?: string;
+  /** The database; `MONGODB_DATABASE` when missing. */
+  readonly database?: string;
+}
+
+/** Options a MongoDB setup collects, by setup method. */
+export interface MongoSetupOptions {
+  readonly mongo?: MongoOptions;
+}
+
+/** The setup of `MongoStore`: `.mongo(...)`, `.attach()`. */
+export class MongoSetup extends DocumentSetup<MongoStore, MongoSetupOptions> {
+  /** The driver's client options and the database of the collections. */
+  mongo(options: MongoOptions): this {
+    return this.set('mongo', options);
+  }
+}
+
+/** A document as MongoDB keeps it: the key in `_id`, the CAS in `_cas`, then the body. */
+export interface MongoDocument extends Document {
+  _id: string;
+  _cas?: string;
+}
+
+interface Connected {
+  readonly client: MongoClient;
+  readonly db: Db;
+}
+
+// The key of a document and the CAS that changes on every write; a body never holds them.
+const RESERVED = ['_id', '_cas'];
+const DUPLICATE_KEY = 11000;
+
+const UNAVAILABLE = [
+  MongoNetworkError,
+  MongoServerSelectionError,
+  MongoNotConnectedError,
+  MongoServerClosedError,
+  MongoClientClosedError,
+  MongoOperationTimeoutError,
+];
+
+/** Turns a driver error into the error of the document base; unknown ones stay as they are. */
+function mapError(e: unknown, params: Record<string, unknown>): unknown {
+  if (e instanceof BaseError) {
+    return e;
+  }
+  if (e instanceof MongoServerError && e.code === DUPLICATE_KEY) {
+    return new DocumentExistsError(params);
+  }
+  if (UNAVAILABLE.some((cls) => e instanceof cls)) {
+    return DocumentUnavailableError.from(e, params);
+  }
+  return e;
+}
+
+/** A new CAS. */
+function newCas(): string {
+  return new ObjectId().toHexString();
+}
+
+/**
+ * Refuses a body or paths that name the reserved fields.
+ * @throws {DeveloperError} `leyyo.document.mongodb.reserved-field`.
+ */
+function checkFields(fields: readonly string[], collection: string): void {
+  const reserved = fields.filter((f) => RESERVED.includes(f.split('.')[0] ?? ''));
+  if (reserved.length > 0) {
+    throw new DeveloperError(
+      'leyyo.document.mongodb.reserved-field',
+      'A document of the MongoDB store never writes _id or _cas; the key and the CAS are kept there',
+      { collection, fields: reserved },
+    );
+  }
+}
+
+/** A stored document as a record: `_id` is the key, `_cas` the CAS, the rest the body. */
+function toRecord(found: MongoDocument): DocumentRecord {
+  const { _id: id, _cas: cas, ...value } = found;
+  return { key: id, value, ...(typeof cas === 'string' ? { cas } : {}) };
+}
+
+/** The filter of a key, and of its CAS when one is given. */
+function byKey(key: string, cas?: string): Filter<MongoDocument> {
+  return cas === undefined ? { _id: key } : { _id: key, _cas: cas };
+}
+
+/**
+ * A document store on MongoDB: `MongoStore.create('main').mongo({ database }).attach()`. Missing
+ * options come from `MONGODB_*` when it connects. A document is stored with its key in `_id` (a
+ * string) and its CAS in `_cas`; collections are created by MongoDB on the first write, indexes
+ * by a command.
+ */
+export class MongoStore extends DocumentStore<MongoClient> {
+  private readonly _options: MongoOptions;
+  private _connected: Connected | undefined;
+
+  /** The setup of a MongoDB store. */
+  static create(name?: string): MongoSetup {
+    return new MongoSetup(name, (o, n) => new MongoStore(n, o));
+  }
+
+  protected constructor(name: string | undefined, options: Readonly<MongoSetupOptions>) {
+    super('mongodb', name);
+    this._options = options.mongo ?? {};
+  }
+
+  /**
+   * The driver's client.
+   * @throws {DeveloperError} `leyyo.document.mongodb.not-connected` before `connect`.
+   */
+  get native(): MongoClient {
+    return this.connected.client;
+  }
+
+  /**
+   * The client and the database.
+   * @throws {DeveloperError} `leyyo.document.mongodb.not-connected` before `connect`.
+   */
+  get connected(): Connected {
+    if (this._connected === undefined) {
+      throw new DeveloperError(
+        'leyyo.document.mongodb.not-connected',
+        'The MongoDB client exists once the store is connected',
+        { store: this.name },
+      );
+    }
+    return this._connected;
+  }
+
+  /**
+   *
+   */
+  get isConnected(): boolean {
+    return this._connected !== undefined;
+  }
+
+  /**
+   * Transactions need a replica set or a sharded cluster; a standalone server refuses them.
+   */
+  get capabilities(): DocumentCapabilities {
+    return { hasUniqueIndexes: false, hasTransactions: true, hasDateType: false };
+  }
+
+  /**
+   * Connects the client and opens the database.
+   * @throws {DeveloperError} `leyyo.document.mongodb.missing-options` when the URL or the
+   * database is given neither in code nor in `MONGODB_*`.
+   */
+  async connect(): Promise<void> {
+    if (this._connected !== undefined) {
+      return;
+    }
+    const { url, database, ...client } = this._options;
+    // The section is read only when the code leaves out the URL or the database, so a store set
+    // up fully in code needs no MONGODB_* keys; its credentials are in the URL or in `auth`.
+    const section: Partial<MongoConfig> =
+      url !== undefined && database !== undefined ? {} : config.get(MongoConfig);
+    const target = { url: url ?? section.url, database: database ?? section.database };
+    if (target.url === undefined || target.database === undefined) {
+      throw new DeveloperError(
+        'leyyo.document.mongodb.missing-options',
+        'Give the MongoDB URL and database in .mongo({ url, database }) or MONGODB_*',
+        {
+          store: this.name,
+          missing: Object.keys(target).filter((k) => target[k as 'url'] === undefined),
+        },
+      );
+    }
+    const auth =
+      client.auth === undefined && section.username !== undefined
+        ? {
+            auth: {
+              username: section.username,
+              ...(section.password === undefined ? {} : { password: section.password }),
+            },
+          }
+        : {};
+    const opened = new MongoClient(target.url, { ...client, ...auth });
+    try {
+      await opened.connect();
+    } catch (e) {
+      await opened.close().catch(() => undefined);
+      throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
+    }
+    this._connected = { client: opened, db: opened.db(target.database) };
+  }
+
+  /**
+   *
+   */
+  async close(): Promise<void> {
+    const connected = this._connected;
+    this._connected = undefined;
+    await connected?.client.close();
+  }
+
+  /**
+   *
+   */
+  collection(name: string): MongoCollection {
+    return new MongoCollection(this, name);
+  }
+
+  protected async sendPing(): Promise<void> {
+    try {
+      await this.connected.db.command({ ping: 1 });
+    } catch (e) {
+      throw mapError(e, { store: this.name, op: 'ping' });
+    }
+  }
+
+  protected async runTransaction<T>(work: (tx: DocumentTransaction) => Promise<T>): Promise<T> {
+    const session = this.native.startSession();
+    try {
+      // The driver runs the work again on a transient error, as Couchbase does.
+      return await session.withTransaction(() => work(new MongoTransaction(session)));
+    } catch (e) {
+      throw mapError(e, { store: this.name, op: 'transaction' });
+    } finally {
+      await session.endSession();
+    }
+  }
+}
+
+/** The work of a MongoDB transaction; every call goes through its session. */
+class MongoTransaction implements DocumentTransaction {
+  private readonly _session: ClientSession;
+  private readonly _reads = new WeakSet<DocumentRecord>();
+
+  constructor(session: ClientSession) {
+    this._session = session;
+  }
+
+  async get(collection: DocumentCollection, key: string): Promise<DocumentRecord | undefined> {
+    const found = await this._call(collection, key, () =>
+      this._native(collection).findOne({ _id: key }, { session: this._session }),
+    );
+    if (found === null) {
+      return undefined;
+    }
+    const record = toRecord(found);
+    this._reads.add(record);
+    return record;
+  }
+
+  async insert(collection: DocumentCollection, key: string, value: DocumentValue): Promise<void> {
+    checkFields(Object.keys(value), collection.name);
+    await this._call(collection, key, () =>
+      this._native(collection).insertOne(
+        { ...value, _id: key, _cas: newCas() },
+        { session: this._session },
+      ),
+    );
+  }
+
+  async replace(
+    collection: DocumentCollection,
+    record: DocumentRecord,
+    value: DocumentValue,
+  ): Promise<void> {
+    checkFields(Object.keys(value), collection.name);
+    const filter = this._read(collection, record);
+    const result = await this._call(collection, record.key, () =>
+      this._native(collection).replaceOne(
+        filter,
+        { ...value, _cas: newCas() },
+        {
+          session: this._session,
+        },
+      ),
+    );
+    if (result.matchedCount === 0) {
+      throw new DocumentChangedError({ key: record.key, collection: collection.name });
+    }
+  }
+
+  async remove(collection: DocumentCollection, record: DocumentRecord): Promise<void> {
+    const filter = this._read(collection, record);
+    const result = await this._call(collection, record.key, () =>
+      this._native(collection).deleteOne(filter, { session: this._session }),
+    );
+    if (result.deletedCount === 0) {
+      throw new DocumentChangedError({ key: record.key, collection: collection.name });
+    }
+  }
+
+  private _native(collection: DocumentCollection): Collection<MongoDocument> {
+    return (collection as MongoCollection).native;
+  }
+
+  /** The filter of a record read by this transaction, guarded by its CAS. */
+  private _read(collection: DocumentCollection, record: DocumentRecord): Filter<MongoDocument> {
+    if (!this._reads.has(record)) {
+      throw new DeveloperError(
+        'leyyo.document.mongodb.not-read',
+        'A transaction replaces or removes only records it read itself',
+        { key: record.key, collection: collection.name },
+      );
+    }
+    return { _id: record.key, _cas: record.cas ?? { $exists: false } };
+  }
+
+  private async _call<T>(
+    collection: DocumentCollection,
+    key: string,
+    call: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await call();
+    } catch (e) {
+      throw mapError(e, { key, collection: collection.name });
+    }
+  }
+}
+
+/** A collection of `MongoStore`. */
+export class MongoCollection extends DocumentCollection<Collection<MongoDocument>> {
+  private readonly _store: MongoStore;
+
+  /** Takes the store and the name. */
+  constructor(store: MongoStore, name: string) {
+    super(store, name);
+    this._store = store;
+  }
+
+  /**
+   *
+   */
+  get native(): Collection<MongoDocument> {
+    return this._store.connected.db.collection<MongoDocument>(this.name);
+  }
+
+  protected async readOne(key: string): Promise<DocumentRecord | undefined> {
+    const found = await this._call(key, () => this.native.findOne({ _id: key }));
+    return found === null ? undefined : toRecord(found);
+  }
+
+  protected async readMany(keys: readonly string[]): Promise<(DocumentRecord | undefined)[]> {
+    const found = await this._call(undefined, () =>
+      this.native.find({ _id: { $in: [...keys] } }).toArray(),
+    );
+    const byId = new Map(found.map((d) => [d._id, toRecord(d)]));
+    return keys.map((k) => byId.get(k));
+  }
+
+  protected async checkExists(key: string): Promise<boolean> {
+    return this._call(
+      key,
+      async () => (await this.native.countDocuments({ _id: key }, { limit: 1 })) > 0,
+    );
+  }
+
+  protected async writeNew(key: string, value: DocumentValue): Promise<string | undefined> {
+    checkFields(Object.keys(value), this.name);
+    const cas = newCas();
+    await this._call(key, () => this.native.insertOne({ ...value, _id: key, _cas: cas }));
+    return cas;
+  }
+
+  protected async writeReplace(
+    key: string,
+    value: DocumentValue,
+    options: DocumentWriteOptions,
+  ): Promise<string | undefined> {
+    checkFields(Object.keys(value), this.name);
+    const cas = newCas();
+    const result = await this._call(key, () =>
+      this.native.replaceOne(byKey(key, options.cas), { ...value, _cas: cas }),
+    );
+    await this._matched(key, result.matchedCount);
+    return cas;
+  }
+
+  protected async writeUpsert(key: string, value: DocumentValue): Promise<string | undefined> {
+    checkFields(Object.keys(value), this.name);
+    const cas = newCas();
+    await this._call(key, () =>
+      this.native.replaceOne({ _id: key }, { ...value, _cas: cas }, { upsert: true }),
+    );
+    return cas;
+  }
+
+  protected async writePatch(
+    key: string,
+    patch: DocumentPatch,
+    options: DocumentWriteOptions,
+  ): Promise<string | undefined> {
+    const set = patch.set ?? {};
+    const unset = patch.unset ?? [];
+    checkFields([...Object.keys(set), ...unset], this.name);
+    const cas = newCas();
+    const update = {
+      $set: { ...set, _cas: cas },
+      ...(unset.length === 0 ? {} : { $unset: Object.fromEntries(unset.map((p) => [p, ''])) }),
+    };
+    const result = await this._call(key, () =>
+      this.native.updateOne(byKey(key, options.cas), update),
+    );
+    await this._matched(key, result.matchedCount);
+    return cas;
+  }
+
+  protected async writeRemove(key: string, options: DocumentWriteOptions): Promise<void> {
+    const result = await this._call(key, () => this.native.deleteOne(byKey(key, options.cas)));
+    await this._matched(key, result.deletedCount);
+  }
+
+  /** A counter is a document `{ value }`; the update runs on the server, so it is atomic. */
+  protected async writeIncrement(key: string, delta: number, initial: number): Promise<number> {
+    const update = [
+      {
+        $set: {
+          value: {
+            $cond: [
+              { $eq: [{ $type: '$value' }, 'missing'] },
+              initial,
+              { $add: ['$value', delta] },
+            ],
+          },
+          _cas: newCas(),
+        },
+      },
+    ];
+    const run = (): Promise<MongoDocument | null> =>
+      this.native.findOneAndUpdate({ _id: key }, update, {
+        upsert: true,
+        returnDocument: 'after',
+      });
+    const found = await this._call(key, async () => {
+      try {
+        return await run();
+      } catch (e) {
+        // Two first increments race to insert; the loser adds to the winner's counter.
+        if (e instanceof MongoServerError && e.code === DUPLICATE_KEY) {
+          return run();
+        }
+        throw e;
+      }
+    });
+    return found?.['value'] as number;
+  }
+
+  protected async readQuery(query: DocumentQuery): Promise<DocumentRecord[]> {
+    // MongoDB reads a limit of 0 as no limit.
+    if (query.limit === 0) {
+      return [];
+    }
+    const filter = new MongoFilter().filter(query.where ?? []);
+    const sort = Object.fromEntries(
+      (query.orderBy ?? []).map((o) => [o.path, o.direction === 'asc' ? 1 : -1] as const),
+    );
+    const found = await this._call(undefined, () =>
+      this.native
+        .find(filter, {
+          sort,
+          ...(query.offset === undefined ? {} : { skip: query.offset }),
+          ...(query.limit === undefined ? {} : { limit: query.limit }),
+        })
+        .toArray(),
+    );
+    return found.map((d) => toRecord(d));
+  }
+
+  protected async readCount(where: readonly DocumentWhere[]): Promise<number> {
+    const filter = new MongoFilter().filter(where);
+    return this._call(undefined, () => this.native.countDocuments(filter));
+  }
+
+  protected async readGroups(query: DocumentGroupQuery): Promise<DocumentGroupResult> {
+    const builder = new MongoFilter();
+    const values = query.values.map((v, i) => builder.accumulators(v, i));
+    const id =
+      query.groupBy.length === 0
+        ? null
+        : Object.fromEntries(
+            query.groupBy.map((p, i) => [
+              `g${String(i)}`,
+              { $ifNull: [builder.path(p, '$$CURRENT'), null] },
+            ]),
+          );
+    // A sum without a number in its group is null, like the other values.
+    const sums = Object.fromEntries(
+      query.values.flatMap((v, i) =>
+        v.fn === 'sum' && v.path !== undefined
+          ? [[`a${String(i)}`, { $cond: [{ $gt: [`$n${String(i)}`, 0] }, `$a${String(i)}`, null] }]]
+          : [],
+      ),
+    );
+    const grouped: Document[] = [
+      { $match: builder.filter(query.where ?? []) },
+      { $group: Object.assign({ _id: id }, ...values) as Document },
+      ...(Object.keys(sums).length === 0 ? [] : [{ $set: sums }]),
+    ];
+    const toGroup = (r: Document): DocumentGroup => ({
+      keys: query.groupBy.map((_p, i): unknown => (r['_id'] as Document)[`g${String(i)}`] ?? null),
+      values: Object.fromEntries(
+        query.values.map((v, i) => {
+          const value: unknown = r[`a${String(i)}`];
+          return [v.as, typeof value === 'number' ? value : null];
+        }),
+      ),
+    });
+    if (query.groupBy.length === 0) {
+      return this._whole(query, grouped, toGroup);
+    }
+    const having = (query.having ?? []).map((h) => ({
+      $let: {
+        vars: { x: `$a${String(query.values.findIndex((v) => v.as === h.as))}` },
+        in: builder.compare('$$x', h),
+      },
+    }));
+    const sort = Object.fromEntries(
+      (query.orderBy ?? []).map((o) => {
+        const at = query.groupBy.indexOf(o.by);
+        const field =
+          at === -1
+            ? `a${String(query.values.findIndex((v) => v.as === o.by))}`
+            : `_id.g${String(at)}`;
+        return [field, o.direction === 'asc' ? 1 : -1] as const;
+      }),
+    );
+    const window: Document[] = [
+      ...(Object.keys(sort).length === 0 ? [] : [{ $sort: sort }]),
+      { $skip: query.offset ?? 0 },
+      ...(query.limit === undefined ? [] : [{ $limit: query.limit }]),
+    ];
+    const [result] = await this._call(undefined, () =>
+      this.native
+        .aggregate<{ rows: Document[]; total: { n: number }[] }>([
+          ...grouped,
+          ...(having.length === 0 ? [] : [{ $match: { $expr: { $and: having } } }]),
+          {
+            $facet: {
+              rows: query.limit === 0 ? [{ $limit: 1 }, { $skip: 1 }] : window,
+              total: [{ $count: 'n' }],
+            },
+          },
+        ])
+        .toArray(),
+    );
+    return {
+      groups: (result?.rows ?? []).map(toGroup),
+      total: result?.total[0]?.n ?? 0,
+    };
+  }
+
+  protected async writeIndex(index: DocumentIndex): Promise<void> {
+    const partial = new MongoFilter().partial(index);
+    await this._call(undefined, () =>
+      this.native.createIndex(
+        Object.fromEntries(index.fields.map((f) => [f, 1])),
+        {
+          name: index.name,
+          ...(partial === undefined ? {} : { partialFilterExpression: partial }),
+        },
+        undefined,
+      ),
+    );
+  }
+
+  /**
+   * Groups of all the documents: MongoDB gives no group when nothing matches, while the contract
+   * gives one with a count of 0. The one group goes through HAVING and the window here.
+   */
+  private async _whole(
+    query: DocumentGroupQuery,
+    grouped: Document[],
+    toGroup: (r: Document) => DocumentGroup,
+  ): Promise<DocumentGroupResult> {
+    const rows = await this._call(undefined, () => this.native.aggregate(grouped).toArray());
+    const group =
+      rows[0] === undefined
+        ? {
+            keys: [],
+            values: Object.fromEntries(
+              query.values.map((v) => [v.as, v.fn === 'count' ? 0 : null]),
+            ),
+          }
+        : toGroup(rows[0]);
+    const isKept = (query.having ?? []).every((h) => this._having(group.values[h.as] ?? null, h));
+    const offset = query.offset ?? 0;
+    const limit = query.limit ?? 1;
+    return {
+      groups: isKept && offset === 0 && limit > 0 ? [group] : [],
+      total: isKept ? 1 : 0,
+    };
+  }
+
+  /** A HAVING condition on a value of a group. */
+  private _having(value: number | null, having: DocumentHaving): boolean {
+    const [first = 0, second = 0] = (having.values ?? []) as number[];
+    if (having.op === 'null') {
+      return value === null;
+    }
+    if (value === null) {
+      return false;
+    }
+    switch (having.op) {
+      case 'not-null':
+        return true;
+      case 'eq':
+        return value === first;
+      case 'not-eq':
+        return value !== first;
+      case 'gt':
+        return value > first;
+      case 'gte':
+        return value >= first;
+      case 'lt':
+        return value < first;
+      case 'lte':
+        return value <= first;
+      case 'between':
+        return value >= first && value <= second;
+      case 'not-between':
+        return value < first || value > second;
+      // The checks of the base let no other operator into a HAVING.
+      case 'undefined':
+      case 'not-undefined':
+      case 'true':
+      case 'false':
+      case 'empty-array':
+      case 'not-empty-array':
+      case 'starts':
+      case 'not-starts':
+      case 'ends':
+      case 'not-ends':
+      case 'matches':
+      case 'not-matches':
+      case 'contains':
+      case 'not-contains':
+      case 'in':
+      case 'not-in':
+      case 'includes':
+      case 'not-includes':
+      case 'intersects':
+      case 'not-intersects':
+      case 'exists':
+      case 'not-exists':
+        return false;
+    }
+  }
+
+  /**
+   * Turns a write that matched nothing into the reason.
+   * @throws {DocumentMissingError} When there is no document of the key.
+   * @throws {DocumentChangedError} When there is one, with another CAS.
+   */
+  private async _matched(key: string, matched: number): Promise<void> {
+    if (matched > 0) {
+      return;
+    }
+    if (await this.checkExists(key)) {
+      throw new DocumentChangedError({ key, collection: this.name });
+    }
+    throw new DocumentMissingError({ key, collection: this.name });
+  }
+
+  private async _call<T>(key: string | undefined, call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (e) {
+      throw mapError(e, {
+        ...(key === undefined ? { store: this._store.name, op: 'query' } : { key }),
+        collection: this.name,
+      });
+    }
+  }
+}

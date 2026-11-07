@@ -12,6 +12,8 @@ banner) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a
   of every package, and a dev dependency for its own tests.
 - `@leyyo/document` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
 - The library of a driver is installed by that driver only and re-exported from it.
+- A driver on a system another Leyyo package already connects to builds on that package instead, as
+  a peer dependency: `document-postgres` on `@leyyo/sql-postgres` (a database of its pool).
 - There is no `document-contracts` and no `document-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/document-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
@@ -33,7 +35,9 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
 - Every driver runs the shared suite of `@leyyo/document/testing` (`documentSuite`) against a real
   server when its URL is set (`COUCHBASE_URL` and the rest of `COUCHBASE_*`; the bucket is
-  `leyyo_test` unless `COUCHBASE_BUCKET` says otherwise), and is skipped otherwise.
+  `leyyo_test` unless `COUCHBASE_BUCKET` says otherwise; `MONGODB_URL`, a replica set, with the
+  database `leyyo_test` unless `MONGODB_DATABASE` says otherwise; `POSTGRES_URL`,
+  `postgres://user:password@host:5432/database`), and is skipped otherwise.
 - The local Couchbase is shared with other projects: tests use only the `leyyo_test` bucket,
   never `infra` or `infra_test`.
 
