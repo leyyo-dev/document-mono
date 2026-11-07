@@ -109,9 +109,10 @@ Both get the same shape from a base helper, `BufferedTransaction`:
 
 #### D6. Stores without transactions
 
-Cosmos DB has transactions only inside one partition key, CouchDB none: both report
-`hasTransactions: false`, and `transaction` fails with `leyyo.document.no-transactions`. A caller
-that needs transactions checks `capabilities.hasTransactions` when it resolves its store.
+CouchDB has none: it reports `hasTransactions: false`, and `transaction` fails with
+`leyyo.document.no-transactions`. A caller that needs transactions checks
+`capabilities.hasTransactions` when it resolves its store. Cosmos DB was here too until section 3
+gave it transactions inside one partition key value.
 
 #### D7. Keys
 
@@ -136,8 +137,9 @@ starting with `_`. `get`, `find` and the transaction return the original key.
 
 1. The scan limit: on, 10 000 by default (decided on 2026-11-07, the user left it to the
    maintainer). A store whose callers must never scan sets `.scanLimit(0)`.
-2. Stores without transactions: Cosmos DB is written (`@leyyo/document-cosmos`, 2026-11-07);
-   CouchDB stays in `workspaces.md` until a project needs it.
+2. Stores without transactions: Cosmos DB is written (`@leyyo/document-cosmos`, 2026-11-07)
+   and has transactions since section 3; CouchDB stays in `workspaces.md` until a project needs
+   it.
 3. Unique indexes: decided and built on 2026-11-07. `DocumentIndex.unique`; MongoDB
    and the memory store enforce it and report `hasUniqueIndexes: true`, the other stores refuse
    it; a duplicate is `DocumentExistsError` with `index` in its params; `documentUniqueSuite`
@@ -151,3 +153,51 @@ and published (4.1.17 to 4.1.21, which stay on the registry); it was removed fro
 - PostgreSQL, MySQL, MSSQL and Oracle are SQL databases, not document stores: this repository has
   no driver on them. Storing documents in their tables, with the `(key, value, cas)` layout, is the
   business of leyyo/entity-mono's adapters on `@leyyo/sql-*`.
+
+## 3. Cosmos DB: one container, transactions inside a partition
+
+Status: decided by the user on 2026-11-07 for leyyo/entity-mono, whose records are written with
+their unique keys, trash records and outbox events in one transaction; built the same day and
+run against the Linux emulator (`vnext-preview`).
+
+### 3.1 The problem
+
+A transactional batch of Cosmos DB stays inside one partition key value of one container, with at
+most 100 operations and 2 MB. With a container per collection partitioned by `/id`, no
+transaction could hold two documents, so the driver reported `hasTransactions: false`.
+
+### 3.2 Options weighed
+
+1. **One container per store, a partitioner (chosen).** Every collection lives in one container
+   partitioned by `/pk`; the setup's partitioner gives each document its value. A transaction may
+   span collections, within one value.
+2. One container, one fixed value for every document: every transaction works, but the store is
+   one logical partition (20 GB, about 10 000 RU/s).
+3. A container per collection and transactions built in the client (locks, intents, rollback):
+   readers see half-applied writes, and every write costs several requests.
+4. No transactions here; Cosmos DB's MongoDB API (vCore) through `@leyyo/document-mongodb`.
+
+### 3.3 Decisions
+
+- **Layout.** A store has one container (`.cosmos({ container })`, `COSMOS_CONTAINER`,
+  `documents` by default), partitioned by `/pk`. An item is `{ id, pk, c, k, v }`: `c` the
+  collection, `k` the key, `v` the body; the id is `{collection}:{key}`, hashed when Cosmos DB
+  would refuse it (D7). Every query of a collection has `c = @collection`.
+- **Partitioner.** `.partitioner((collection, key) => string)` on the setup, the same value for a
+  key every time; without one, every document has `_` (option 2). A partitioner that gives no
+  string, or an empty one, is `leyyo.document.cosmos.invalid-partition`. Point reads and writes
+  name their partition; queries go across partitions.
+- **Transactions.** The work runs on `BufferedTransaction` (D5) and commits as one
+  transactional batch: an insert is a create, a replace or remove goes under the ETag it read.
+  Documents of more than one partition key value are refused before anything is sent
+  (`leyyo.document.cosmos.cross-partition`); past 100 documents, or 2 MB,
+  `leyyo.document.cosmos.transaction-too-large`; a collection of another store,
+  `leyyo.document.cosmos.foreign-collection`. All three are developer errors: the shape of the
+  work is wrong, not the data.
+- **Reads checked.** A document read and not written is checked under its ETag: the batch
+  ignores the ETag of a read (seen on the emulator), so the check is a patch that sets `k` to its
+  own value under the ETag. The body stays, but the ETag changes, so a caller holding the old one
+  then gets `DocumentChangedError`. A document missing when read is not checked; an insert of it
+  still fails when it exists.
+- **Limits** a caller lives with: 20 GB per partition key value, 100 documents and 2 MB per
+  transaction.

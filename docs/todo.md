@@ -13,8 +13,10 @@
   of `@leyyo/document-couchbase` have not run since the scan path, the metrics and the unique
   suite came in; run them with `COUCHBASE_URL` and the credentials of the local Couchbase, in
   `leyyo_test` only.
-- **Cosmos DB against an account** (postponed by the user on 2026-11-07): the shared suite of `@leyyo/document-cosmos` has run only as
-  text checks of its SQL; run it with `COSMOS_ENDPOINT` once an account (or a lighter host for the
-  emulator) is at hand.
+- **Cosmos DB against an account**: the shared suite of `@leyyo/document-cosmos` passes on the
+  Linux emulator (`vnext-preview`, `my-cosmos`, 2026-11-07), which is a separate implementation
+  on PostgreSQL. Run it once on a real account (`COSMOS_ENDPOINT`, `COSMOS_KEY`): the ETag on a
+  batch delete, the read checks by patch (`docs/design.md` section 3) and `BETWEEN` in
+  parentheses were seen only there.
 - **DynamoDB through indexes**: queries on a global secondary index (`Query` instead of `Scan`) when
   a condition names its key; `ensureIndex` creates nothing until then.

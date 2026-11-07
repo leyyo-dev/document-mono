@@ -85,7 +85,8 @@ export class CosmosSql {
       [...new Set(values.map(String))]
         .map((k) => `IS_DEFINED(${x}[${this.value(k)}])`)
         .join(' AND ');
-    const between = (): string => `${x} BETWEEN ${this.value(first)} AND ${this.value(second)}`;
+    // In parentheses: the emulator reads `a AND x BETWEEN b AND c` wrongly without them.
+    const between = (): string => `(${x} BETWEEN ${this.value(first)} AND ${this.value(second)})`;
     const regex = (): string =>
       `RegexMatch(${x}, ${this.value(queryCheck.pattern(String(first)).source)})`;
     switch (condition.op) {
@@ -121,7 +122,7 @@ export class CosmosSql {
       case 'between':
         return `${isTyped} AND ${between()}`;
       case 'not-between':
-        return `${isTyped} AND NOT (${between()})`;
+        return `${isTyped} AND NOT ${between()}`;
       case 'starts':
         return `${isString} AND STARTSWITH(${x}, ${this.value(first)}, false)`;
       case 'not-starts':

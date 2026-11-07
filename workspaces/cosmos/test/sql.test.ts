@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { idOf } from '../src/cosmos.ts';
+import { idOf, itemIdOf } from '../src/cosmos.ts';
 import { CosmosSql } from '../src/sql.ts';
 
 // The SQL is checked as text: these tests need no server (the Cosmos DB emulator is too heavy for
@@ -79,5 +79,11 @@ describe('[4.2] keys as item ids', () => {
     }
     expect(idOf('a/b')).not.toBe(idOf('a/c'));
     expect(idOf('k'.repeat(255))).toBe('k'.repeat(255));
+  });
+
+  it('[4.2.2] the id in the shared container carries the collection', () => {
+    expect(itemIdOf('orders', 'o1')).toBe('orders:o1');
+    expect(itemIdOf('orders', 'o1')).not.toBe(itemIdOf('lines', 'o1'));
+    expect(itemIdOf('orders', 'a/b')).toMatch(/^~[0-9a-f]{64}$/);
   });
 });

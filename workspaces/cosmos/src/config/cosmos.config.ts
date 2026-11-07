@@ -12,4 +12,6 @@ export class CosmosConfig {
   @Field('text | undefined') @Secret() key: string | undefined;
   /** The database of the containers (`COSMOS_DATABASE`). */
   @Field('text | undefined') database: string | undefined;
+  /** The container of every collection of the store (`COSMOS_CONTAINER`); `documents` when missing. */
+  @Field('text | undefined') container: string | undefined;
 }

@@ -27,13 +27,22 @@ describe('[3.1] setup without a server', () => {
     expect((error as DeveloperError).params['missing']).toEqual(['endpoint', 'database']);
   });
 
-  it('[3.1.3] re-exports the SDK; no transactions and no unique indexes', () => {
+  it('[3.1.3] re-exports the SDK; transactions and no unique indexes', () => {
     expect(typeof cosmos.CosmosClient).toBe('function');
     const store = CosmosStore.create('caps').attach();
     expect(store.capabilities).toEqual({
       hasUniqueIndexes: false,
-      hasTransactions: false,
+      hasTransactions: true,
       hasDateType: false,
     });
+  });
+
+  it('[3.1.4] a partitioner that gives no value is a developer error', () => {
+    const store = CosmosStore.create('bad-partition')
+      .partitioner(() => '')
+      .attach();
+    expect(() => store.partitionOf('items', 'k')).toThrow(DeveloperError);
+    const fixed = CosmosStore.create('fixed-partition').attach();
+    expect(fixed.partitionOf('items', 'k')).toBe('_');
   });
 });
