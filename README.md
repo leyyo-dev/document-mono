@@ -39,15 +39,16 @@ transactions. All workspaces share one version.
 | mongodb   | `workspaces/mongodb`   | `@leyyo/document-mongodb`   | the MongoDB driver: filters, aggregations, transactions       |
 | firestore | `workspaces/firestore` | `@leyyo/document-firestore` | the Firestore driver: native filters, the rest scanned        |
 | dynamodb  | `workspaces/dynamodb`  | `@leyyo/document-dynamodb`  | the DynamoDB driver: filtered scans, conditional transactions |
+| cosmos    | `workspaces/cosmos`    | `@leyyo/document-cosmos`    | the Azure Cosmos DB (NoSQL API) driver                        |
 
 ## Commands
 
-| Command                    | What it does                                                                                                                             |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run check`            | typecheck, lint, format check, knip and the tests                                                                                        |
-| `npm run build`            | builds every workspace into its `dist/`                                                                                                  |
-| `npm test`                 | runs the tests; the driver suites run only when `COUCHBASE_URL` / `MONGODB_URL` / `FIRESTORE_EMULATOR_HOST` / `DYNAMODB_ENDPOINT` is set |
-| `npm run test:dist`        | runs the tests against the built `dist/` output                                                                                          |
-| `npm run fix`              | formats and fixes lint problems                                                                                                          |
-| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed                                                                   |
-| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks                                                                   |
+| Command                    | What it does                                                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                                                                                                            |
+| `npm run build`            | builds every workspace into its `dist/`                                                                                                                      |
+| `npm test`                 | runs the tests; the driver suites run only when `COUCHBASE_URL` / `MONGODB_URL` / `FIRESTORE_EMULATOR_HOST` / `DYNAMODB_ENDPOINT` / `COSMOS_ENDPOINT` is set |
+| `npm run test:dist`        | runs the tests against the built `dist/` output                                                                                                              |
+| `npm run fix`              | formats and fixes lint problems                                                                                                                              |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed                                                                                       |
+| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks                                                                                       |

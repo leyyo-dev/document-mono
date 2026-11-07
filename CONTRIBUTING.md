@@ -43,7 +43,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
   server when its URL is set (`COUCHBASE_URL` and the rest of `COUCHBASE_*`; the bucket is
   `leyyo_test` unless `COUCHBASE_BUCKET` says otherwise; `MONGODB_URL`, a replica set, with the
   database `leyyo_test` unless `MONGODB_DATABASE` says otherwise; `FIRESTORE_EMULATOR_HOST`, the emulator's `host:port`;
-  `DYNAMODB_ENDPOINT`, DynamoDB Local's `http://host:port`), and is skipped otherwise.
+  `DYNAMODB_ENDPOINT`, DynamoDB Local's `http://host:port`; `COSMOS_ENDPOINT` with `COSMOS_KEY`,
+  an account or the emulator), and is skipped otherwise.
+- A store whose server is too heavy for the local Docker host (the Cosmos DB emulator) checks its
+  query compiler as text in unit tests; its shared suite runs when an account is at hand.
 - The local Couchbase is shared with other projects: tests use only the `leyyo_test` bucket,
   never `infra` or `infra_test`.
 

@@ -350,7 +350,10 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
   });
 
   describe(`[${n}.3] transactions`, () => {
-    it(`[${n}.3.1] commits every write of the work`, async () => {
+    it(`[${n}.3.1] commits every write of the work`, async (ctx) => {
+      if (!col.store.capabilities.hasTransactions) {
+        ctx.skip();
+      }
       await col.store.transaction(async (tx) => {
         await tx.insert(col, 't1', { v: 1 });
         await tx.insert(col, 't2', { v: 2 });
@@ -363,7 +366,10 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
       expect((await col.get('k2'))?.value).toEqual({ a: 'tx' });
     });
 
-    it(`[${n}.3.2] a failing write rolls back the others and comes out as it was`, async () => {
+    it(`[${n}.3.2] a failing write rolls back the others and comes out as it was`, async (ctx) => {
+      if (!col.store.capabilities.hasTransactions) {
+        ctx.skip();
+      }
       const error = await col.store
         .transaction(async (tx) => {
           await tx.insert(col, 't3', { v: 3 });
@@ -382,7 +388,10 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
       expect(await col.exists('t1')).toBe(true);
     });
 
-    it(`[${n}.3.3] a failed transaction keeps the writes others made meanwhile`, async () => {
+    it(`[${n}.3.3] a failed transaction keeps the writes others made meanwhile`, async (ctx) => {
+      if (!col.store.capabilities.hasTransactions) {
+        ctx.skip();
+      }
       await col.insert('o1', { v: 1 });
       const error = await col.store
         .transaction(async (tx) => {
@@ -400,6 +409,13 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
       expect(await col.exists('t4')).toBe(false);
       expect(await col.exists('o1')).toBe(false);
       expect(await col.exists('o2')).toBe(true);
+    });
+
+    it(`[${n}.3.4] a store without transactions refuses one`, async (ctx) => {
+      if (col.store.capabilities.hasTransactions) {
+        ctx.skip();
+      }
+      await expect(col.store.transaction(() => Promise.resolve())).rejects.toThrow(DeveloperError);
     });
   });
 

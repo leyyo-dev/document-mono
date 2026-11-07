@@ -26,7 +26,8 @@
     "workspaces/couchbase",
     "workspaces/mongodb",
     "workspaces/firestore",
-    "workspaces/dynamodb"
+    "workspaces/dynamodb",
+    "workspaces/cosmos"
   ],
   "engines": {
     "node": ">=26"
