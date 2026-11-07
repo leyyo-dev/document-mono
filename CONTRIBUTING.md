@@ -4,7 +4,8 @@ Leyyo monorepo of document stores (the leyyo `mon` rules). The base package `@le
 `workspaces/base`; every driver is `@leyyo/document-{role}` in `workspaces/{role}`. The root
 `workspaces` field lists them in build order. The developer tools (version, commit, publish,
 banner) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
-`workspaces.md` lists the drivers planned.
+`workspaces.md` lists the drivers planned; `docs/design.md` holds the design and its decisions,
+`docs/todo.md` the later phases.
 
 ## Dependencies
 

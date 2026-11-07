@@ -1,10 +1,12 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
-import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
+import { BaseError, DeveloperError, logger } from '@leyyo/core';
+import { DocumentScanLimitError, DocumentStoreError, DocumentUnavailableError } from './errors.ts';
+import { documentMatcher } from './matcher.ts';
 import {
   queryCheck,
   type DocumentCondition,
   type DocumentGroupQuery,
   type DocumentGroupResult,
+  type DocumentOrder,
   type DocumentQuery,
   type DocumentWhere,
 } from './query.ts';
@@ -45,8 +47,17 @@ export interface DocumentIndex {
   readonly where?: readonly DocumentCondition[];
 }
 
+/** The conditions a store answers itself, and the rest the base checks on a scan. */
+export interface DocumentSplit {
+  readonly native: readonly DocumentWhere[];
+  readonly rest: readonly DocumentWhere[];
+}
+
 const NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 const MAX_KEY_BYTES = 250;
+const log = logger.named('leyyo.document');
+// The shapes of scans logged so far: one line per shape and process.
+const announced = new Set<string>();
 
 /**
  * A collection of a store. Drivers extend it and implement the protected methods; the public
@@ -182,7 +193,16 @@ export abstract class DocumentCollection<N = unknown> {
   /** The documents that match the query. */
   async find(query: DocumentQuery = {}): Promise<DocumentRecord[]> {
     queryCheck.query(query);
-    return this._run('find', () => this.readQuery(query));
+    const { native, rest } = this.splitWhere(query.where ?? []);
+    const orderBy = query.orderBy ?? [];
+    if (rest.length === 0 && (this.canOrder?.(orderBy) ?? true)) {
+      return this._run('find', () => this.readQuery({ ...query, where: native }));
+    }
+    return this._run('find', async () => {
+      const found = await this._scan('find', native, rest, query.isConsistent === true, orderBy);
+      found.sort((a, b) => documentMatcher.compare(a.value, b.value, orderBy));
+      return documentMatcher.window(found, query.offset, query.limit);
+    });
   }
 
   /** How many documents match the conditions. */
@@ -191,7 +211,15 @@ export abstract class DocumentCollection<N = unknown> {
     options: Pick<DocumentQuery, 'isConsistent'> = {},
   ): Promise<number> {
     queryCheck.query({ where });
-    return this._run('count', () => this.readCount(where, options.isConsistent === true));
+    const isConsistent = options.isConsistent === true;
+    const { native, rest } = this.splitWhere(where);
+    if (rest.length === 0) {
+      return this._run('count', () => this.readCount(native, isConsistent));
+    }
+    return this._run(
+      'count',
+      async () => (await this._scan('count', native, rest, isConsistent)).length,
+    );
   }
 
   /**
@@ -200,7 +228,17 @@ export abstract class DocumentCollection<N = unknown> {
    */
   async aggregate(query: DocumentGroupQuery): Promise<DocumentGroupResult> {
     queryCheck.group(query);
-    return this._run('aggregate', () => this.readGroups(query));
+    const { native, rest } = this.splitWhere(query.where ?? []);
+    if (rest.length === 0 && (this.canGroup?.(query) ?? true)) {
+      return this._run('aggregate', () => this.readGroups({ ...query, where: native }));
+    }
+    return this._run('aggregate', async () => {
+      const found = await this._scan('aggregate', native, rest, query.isConsistent === true);
+      return documentMatcher.group(
+        found.map((r) => r.value),
+        query,
+      );
+    });
   }
 
   /**
@@ -219,6 +257,31 @@ export abstract class DocumentCollection<N = unknown> {
     queryCheck.query({ where: index.where ?? [] });
     await this._run('ensureIndex', () => this.writeIndex(index));
   }
+
+  /**
+   * Splits checked conditions into what the store answers exactly (`native`) and the rest, which
+   * the base checks on a scan. `native` may hold looser conditions standing for some of the rest,
+   * as long as they find at least its documents. All native by default.
+   */
+  protected splitWhere(where: readonly DocumentWhere[]): DocumentSplit {
+    return { native: where, rest: [] };
+  }
+
+  /** Whether the store sorts and windows a query of this order itself; true when left out. */
+  protected canOrder?(orderBy: readonly DocumentOrder[]): boolean;
+
+  /** Whether the store runs this query of groups itself; true when left out. */
+  protected canGroup?(query: DocumentGroupQuery): boolean;
+
+  /**
+   * The documents that match the native conditions, unordered; the base reads it when the store
+   * cannot answer a query, at most `store.scanLimit` documents. A driver that returns no rest and
+   * orders and groups everything needs none.
+   */
+  protected scan?(
+    native: readonly DocumentWhere[],
+    isConsistent: boolean,
+  ): AsyncIterable<DocumentRecord>;
 
   /** Reads a document. */
   protected abstract readOne(key: string): Promise<DocumentRecord | undefined>;
@@ -274,6 +337,67 @@ export abstract class DocumentCollection<N = unknown> {
         collection: this.name,
       });
     }
+  }
+
+  /**
+   * The documents of the scan that match the rest.
+   * @throws {DocumentScanLimitError} When it reads more than the store's scan limit.
+   * @throws {DeveloperError} `leyyo.document.no-scan` when the driver has no scan.
+   */
+  private async _scan(
+    op: string,
+    native: readonly DocumentWhere[],
+    rest: readonly DocumentWhere[],
+    isConsistent: boolean,
+    orderBy: readonly DocumentOrder[] = [],
+  ): Promise<DocumentRecord[]> {
+    const limit = this.store.scanLimit;
+    const params = { store: this.store.name, collection: this.name, op, limit };
+    if (limit === 0) {
+      throw new DocumentScanLimitError(params);
+    }
+    if (this.scan === undefined) {
+      throw new DeveloperError(
+        'leyyo.document.no-scan',
+        'This driver left a query to the base but cannot scan its collection',
+        { store: this.store.name, tech: this.store.tech, collection: this.name, op },
+      );
+    }
+    this._announce(op, rest, orderBy);
+    const found: DocumentRecord[] = [];
+    let read = 0;
+    for await (const record of this.scan(native, isConsistent)) {
+      if (++read > limit) {
+        throw new DocumentScanLimitError(params);
+      }
+      if (documentMatcher.matches(record.value, rest)) {
+        found.push(record);
+      }
+    }
+    return found;
+  }
+
+  /** Logs the first scan of each shape, so a developer sees which queries the store cannot run. */
+  private _announce(
+    op: string,
+    rest: readonly DocumentWhere[],
+    orderBy: readonly DocumentOrder[],
+  ): void {
+    const ops = rest.map((w) => ('any' in w ? `any:${w.any}` : `${w.path}:${w.op}`));
+    const order = orderBy.map((o) => o.path);
+    const shape = JSON.stringify([this.store.name, this.name, op, ops, order]);
+    if (announced.has(shape)) {
+      return;
+    }
+    announced.add(shape);
+    log.info('the store cannot run this query; the base scans', {
+      store: this.store.name,
+      tech: this.store.tech,
+      collection: this.name,
+      op,
+      rest: ops,
+      orderBy: order,
+    });
   }
 
   private async _run<T>(op: string, call: () => Promise<T>): Promise<T> {

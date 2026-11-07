@@ -1,11 +1,18 @@
 import './guard.ts';
 
 export {
+  BufferedTransaction,
+  type BufferedRead,
+  type BufferedReader,
+  type BufferedWrite,
+} from './buffered.ts';
+export {
   DocumentCollection,
   type DocumentIncrement,
   type DocumentIndex,
   type DocumentPatch,
   type DocumentRecord,
+  type DocumentSplit,
   type DocumentValue,
   type DocumentWriteOptions,
 } from './collection.ts';
@@ -15,10 +22,12 @@ export {
   DocumentChangedError,
   DocumentExistsError,
   DocumentMissingError,
+  DocumentScanLimitError,
   DocumentStoreError,
   DocumentUnavailableError,
 } from './errors.ts';
 export { DocumentHost } from './host.ts';
+export { DocumentMatcher, documentMatcher } from './matcher.ts';
 export { documents, type DocumentPool } from './pool.ts';
 export {
   QueryCheck,

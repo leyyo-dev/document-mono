@@ -5,6 +5,7 @@ import {
   DocumentAggregateItems,
   DocumentMissingError,
   DocumentOpItems,
+  DocumentScanLimitError,
   DocumentStoreError,
   DocumentUnavailableError,
 } from '@leyyo/document';
@@ -28,6 +29,7 @@ describe('[4.1] en texts', () => {
       DocumentChangedError,
       DocumentExistsError,
       DocumentMissingError,
+      DocumentScanLimitError,
       DocumentStoreError,
       DocumentUnavailableError,
     ]) {

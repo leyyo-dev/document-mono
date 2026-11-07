@@ -1,0 +1,67 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { DeveloperError } from '@leyyo/core';
+import { documents, DocumentScanLimitError } from '@leyyo/document';
+import { documentSuite, MemoryDocumentStore } from '@leyyo/document/testing';
+
+// The shared suite on a store that answers nothing itself: every query runs on the scan path of
+// the base and every transaction is buffered, so both paths pass what the drivers pass.
+documentSuite(7, async (name) => {
+  const store = MemoryDocumentStore.create(name.replaceAll('_', '-')).narrow().attach();
+  await store.connect();
+  return { collection: store.collection(name) };
+});
+
+describe('[7.5] scan limit', () => {
+  afterEach(() => {
+    documents.$testReset();
+  });
+
+  const filled = async (name: string, limit?: number) => {
+    const setup = MemoryDocumentStore.create(name).narrow();
+    const store = (limit === undefined ? setup : setup.scanLimit(limit)).attach();
+    await store.connect();
+    const col = store.collection('items');
+    for (const n of [1, 2, 3]) {
+      await col.insert(`k${String(n)}`, { n });
+    }
+    return col;
+  };
+
+  it('[7.5.1] a scan reads at most the limit, and fails past it', async () => {
+    const col = await filled('limited', 3);
+    expect(col.store.scanLimit).toBe(3);
+    expect(await col.count([{ path: 'n', op: 'gt', values: [1] }])).toBe(2);
+    await col.insert('k4', { n: 4 });
+    const error = await col.find({ where: [{ path: 'n', op: 'gt', values: [3] }] }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(DocumentScanLimitError);
+    expect((error as DocumentScanLimitError).params).toMatchObject({ limit: 3, op: 'find' });
+  });
+
+  it('[7.5.2] 0 refuses every scan; the default is 10 000', async () => {
+    const refused = await filled('refused', 0);
+    await expect(refused.count([{ path: 'n', op: 'eq', values: [1] }])).rejects.toThrow(
+      DocumentScanLimitError,
+    );
+    // No conditions leave nothing to the base, so even a narrow store counts without a scan.
+    expect(await refused.count([])).toBe(3);
+    expect((await filled('default')).store.scanLimit).toBe(10_000);
+  });
+
+  it('[7.5.3] the limit is a non-negative integer, given once', () => {
+    expect(() => MemoryDocumentStore.create('bad').scanLimit(-1)).toThrow(DeveloperError);
+    expect(() => MemoryDocumentStore.create('twice').scanLimit(1).scanLimit(2)).toThrow(
+      DeveloperError,
+    );
+  });
+
+  it('[7.5.4] a query the store answers needs no scan, whatever the limit', async () => {
+    const store = MemoryDocumentStore.create('wide').scanLimit(0).attach();
+    await store.connect();
+    const col = store.collection('items');
+    await col.insert('k1', { n: 1 });
+    expect(await col.count([{ path: 'n', op: 'eq', values: [1] }])).toBe(1);
+  });
+});

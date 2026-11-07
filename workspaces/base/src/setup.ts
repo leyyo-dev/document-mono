@@ -1,5 +1,5 @@
 import { attachGuard, DeveloperError } from '@leyyo/core';
-import type { DocumentStore } from './store.ts';
+import { scanLimits, type DocumentStore } from './store.ts';
 import { documents, type DocumentPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
@@ -20,6 +20,7 @@ export class DocumentSetup<S extends DocumentStore, O extends object = object> {
   private readonly _create: DocumentFactory<S, O>;
   private readonly _options: Partial<O> = {};
   private _isUsed = false;
+  private _scanLimit: number | undefined;
 
   /** Takes the name given to `create` and how the store is made. */
   constructor(name: string | undefined, create: DocumentFactory<S, O>) {
@@ -43,8 +44,37 @@ export class DocumentSetup<S extends DocumentStore, O extends object = object> {
     });
     this._isUsed = true;
     const store = this._create(this._options, this._name);
+    if (this._scanLimit !== undefined) {
+      scanLimits.set(store, this._scanLimit);
+    }
     storePool.add(this, store);
     return store;
+  }
+
+  /**
+   * The most documents one call may read when the base answers a query the store cannot;
+   * 10 000 when left out, `0` refuses every such query.
+   * @throws {DeveloperError} `leyyo.document.invalid-scan-limit`,
+   * `leyyo.document.repeated-option`, `leyyo.document.attached`.
+   */
+  scanLimit(limit: number): this {
+    this._assertOpen();
+    if (this._scanLimit !== undefined) {
+      throw new DeveloperError(
+        'leyyo.document.repeated-option',
+        '.scanLimit() can be called once on a document setup',
+        { method: 'scanLimit' },
+      );
+    }
+    if (!Number.isSafeInteger(limit) || limit < 0) {
+      throw new DeveloperError(
+        'leyyo.document.invalid-scan-limit',
+        'A scan limit is a non-negative integer',
+        { limit },
+      );
+    }
+    this._scanLimit = limit;
+    return this;
   }
 
   /**

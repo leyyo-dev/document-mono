@@ -59,11 +59,21 @@ whose paths start at the element, and it nests:
 `{ any: 'lines', where: [{ path: 'sku', op: 'eq', values: ['a'] }, { path: 'qty', op: 'gt', values: [1] }] }`.
 
 Errors: `DocumentExistsError` and `DocumentChangedError` (409), `DocumentMissingError` (404),
-`DocumentUnavailableError` (503), `DocumentStoreError` for anything else.
+`DocumentScanLimitError` (422), `DocumentUnavailableError` (503), `DocumentStoreError` for
+anything else.
+
+What a store cannot run itself, the base runs: the driver splits the conditions (`splitWhere`)
+and may say it cannot order or group a query (`canOrder`, `canGroup`); the base then reads the
+driver's `scan` and applies the rest with `documentMatcher`, the same evaluator the memory store
+uses. One call reads at most `store.scanLimit` documents (10 000, `.scanLimit(n)` on the setup,
+`0` refuses), else `DocumentScanLimitError`; the first scan of each shape is logged at `info`.
+Drivers whose stores take no interactive transactions use `BufferedTransaction`: reads at once,
+writes kept and committed by the driver under the CAS they read.
 
 The operators of a condition are those of the `pag` rule; every operator except `null`,
 `not-null`, `undefined` and `not-undefined` is false for a missing or `null` field, also the
 `not-` ones, and comparisons match only fields of the value's own type.
 
-`@leyyo/document/testing` has `MemoryDocumentStore` (for tests of code that uses a store) and
-`documentSuite`, the tests every driver passes.
+`@leyyo/document/testing` has `MemoryDocumentStore` (for tests of code that uses a store; with
+`.narrow()` it answers nothing itself, so every query takes the scan path and every transaction
+is buffered) and `documentSuite`, the tests every driver passes.

@@ -32,6 +32,10 @@ export interface DocumentTransaction {
 }
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+const DEFAULT_SCAN_LIMIT = 10_000;
+
+/** The scan limits given to setups (`.scanLimit(n)`), by store; not exported from the package. */
+export const scanLimits = new WeakMap<DocumentStore, number>();
 
 /**
  * A named connection to a document store. Drivers extend it; the lifecycle opens it at bootstrap
@@ -60,6 +64,15 @@ export abstract class DocumentStore<N = unknown> {
     }
     this.tech = tech;
     this.name = given;
+  }
+
+  /**
+   * The most documents one call may read when the base answers a query the store cannot (the
+   * scan path of `DocumentCollection`); 10 000 unless the setup says otherwise, `0` refuses
+   * every scan.
+   */
+  get scanLimit(): number {
+    return scanLimits.get(this) ?? DEFAULT_SCAN_LIMIT;
   }
 
   /** The client of the driver's library, for what Leyyo does not offer. */

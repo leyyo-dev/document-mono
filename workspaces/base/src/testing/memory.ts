@@ -5,18 +5,19 @@ import {
   DocumentMissingError,
   DocumentSetup,
   DocumentStore,
-  queryCheck,
+  BufferedTransaction,
+  documentMatcher,
+  type BufferedRead,
+  type BufferedWrite,
   type DocumentCapabilities,
-  type DocumentCondition,
-  type DocumentGroup,
   type DocumentGroupQuery,
   type DocumentGroupResult,
-  type DocumentOrder,
   type DocumentPatch,
   type DocumentQuery,
   type DocumentRecord,
   type DocumentTransaction,
   type DocumentValue,
+  type DocumentSplit,
   type DocumentWhere,
   type DocumentWriteOptions,
 } from '@leyyo/document';
@@ -28,22 +29,8 @@ interface Stored {
 
 type Data = Map<string, Map<string, Stored>>;
 
-const MISSING = Symbol('missing');
-
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** The value at the path, or `MISSING`. */
-function valueAt(doc: DocumentValue, path: string): unknown {
-  let current: unknown = doc;
-  for (const segment of path.split('.')) {
-    if (!isObject(current) || !Object.hasOwn(current, segment)) {
-      return MISSING;
-    }
-    current = current[segment];
-  }
-  return current;
-}
 
 /** The parent segments of a checked path and its last segment. */
 function splitPath(path: string): [string[], string] {
@@ -51,167 +38,23 @@ function splitPath(path: string): [string[], string] {
   return at === -1 ? [[], path] : [path.slice(0, at).split('.'), path.slice(at + 1)];
 }
 
-/** A value of a group: `count` of documents (or of those with a value), else over numbers only. */
-function valueOf(
-  docs: readonly DocumentValue[],
-  value: { readonly fn: string; readonly path?: string },
-): number | null {
-  const path = value.path;
-  if (value.fn === 'count') {
-    return path === undefined
-      ? docs.length
-      : docs.filter((d) => {
-          const v = valueAt(d, path);
-          return v !== MISSING && v !== null;
-        }).length;
-  }
-  const numbers = docs
-    .map((d) => (path === undefined ? MISSING : valueAt(d, path)))
-    .filter((v): v is number => typeof v === 'number');
-  if (numbers.length === 0) {
-    return null;
-  }
-  const sum = numbers.reduce((a, b) => a + b, 0);
-  switch (value.fn) {
-    case 'sum':
-      return sum;
-    case 'avg':
-      return sum / numbers.length;
-    case 'min':
-      return Math.min(...numbers);
-    default:
-      return Math.max(...numbers);
-  }
-}
-
-/** Whether a document matches a part of the conditions; the semantics of `DocumentAny` too. */
-function matchesWhere(doc: DocumentValue, part: DocumentWhere): boolean {
-  if (!('any' in part)) {
-    return matches(doc, part);
-  }
-  const list = valueAt(doc, part.any);
-  return (
-    Array.isArray(list) &&
-    list.some(
-      (item: unknown) =>
-        isObject(item) && part.where.every((c) => matchesWhere(item as DocumentValue, c)),
-    )
-  );
-}
-
-/** Whether a document matches a condition; the semantics of `DocumentCondition`. */
-function matches(doc: DocumentValue, condition: DocumentCondition): boolean {
-  const x = valueAt(doc, condition.path);
-  const values = condition.values ?? [];
-  const v = values[0];
-  if (condition.op === 'null') {
-    return x === null;
-  }
-  if (condition.op === 'not-null') {
-    return x !== MISSING && x !== null;
-  }
-  if (condition.op === 'undefined') {
-    return x === MISSING;
-  }
-  if (condition.op === 'not-undefined') {
-    return x !== MISSING;
-  }
-  if (x === MISSING || x === null) {
-    return false;
-  }
-  const sameType = typeof x === typeof v;
-  const str = typeof x === 'string' ? x : undefined;
-  const arr = Array.isArray(x) ? (x as unknown[]) : undefined;
-  switch (condition.op) {
-    case 'true':
-      return x === true;
-    case 'false':
-      return x === false;
-    case 'empty-array':
-      return arr?.length === 0;
-    case 'not-empty-array':
-      return arr !== undefined && arr.length > 0;
-    case 'eq':
-      return x === v;
-    case 'not-eq':
-      return x !== v;
-    case 'gt':
-      return sameType && (x as number) > (v as number);
-    case 'gte':
-      return sameType && (x as number) >= (v as number);
-    case 'lt':
-      return sameType && (x as number) < (v as number);
-    case 'lte':
-      return sameType && (x as number) <= (v as number);
-    case 'between':
-    case 'not-between': {
-      const inside = (x as number) >= (v as number) && (x as number) <= (values[1] as number);
-      return sameType && (condition.op === 'between' ? inside : !inside);
-    }
-    case 'starts':
-      return str?.startsWith(v as string) === true;
-    case 'not-starts':
-      return str !== undefined && !str.startsWith(v as string);
-    case 'ends':
-      return str?.endsWith(v as string) === true;
-    case 'not-ends':
-      return str !== undefined && !str.endsWith(v as string);
-    case 'contains':
-      return str?.includes(v as string) === true;
-    case 'not-contains':
-      return str !== undefined && !str.includes(v as string);
-    case 'matches':
-      return str !== undefined && queryCheck.pattern(v as string).test(str);
-    case 'not-matches':
-      return str !== undefined && !queryCheck.pattern(v as string).test(str);
-    case 'in':
-      return values.includes(x as string);
-    case 'not-in':
-      return !values.includes(x as string);
-    case 'includes':
-      return arr !== undefined && values.every((i) => arr.includes(i));
-    case 'not-includes':
-      return arr !== undefined && !values.every((i) => arr.includes(i));
-    case 'intersects':
-      return arr !== undefined && values.some((i) => arr.includes(i));
-    case 'not-intersects':
-      return arr !== undefined && !values.some((i) => arr.includes(i));
-    case 'exists':
-      return isObject(x) && values.every((k) => Object.hasOwn(x, k as string));
-    case 'not-exists':
-      return isObject(x) && !values.every((k) => Object.hasOwn(x, k as string));
-    default:
-      return false;
-  }
-}
-
-/** The collation rank of SQL++: missing, null, false, true, numbers, strings, arrays, objects. */
-function rank(x: unknown): number {
-  if (x === MISSING) return 0;
-  if (x === null) return 1;
-  if (x === false) return 2;
-  if (x === true) return 3;
-  if (typeof x === 'number') return 4;
-  if (typeof x === 'string') return 5;
-  return Array.isArray(x) ? 6 : 7;
-}
-
-function compare(a: DocumentValue, b: DocumentValue, orders: readonly DocumentOrder[]): number {
-  for (const order of orders) {
-    const x = valueAt(a, order.path);
-    const y = valueAt(b, order.path);
-    let result = rank(x) - rank(y);
-    if (result === 0 && (typeof x === 'number' || typeof x === 'string')) {
-      result = x < (y as typeof x) ? -1 : x > (y as typeof x) ? 1 : 0;
-    }
-    if (result !== 0) {
-      return order.direction === 'asc' ? result : -result;
-    }
-  }
-  return 0;
-}
-
 const copy = (value: DocumentValue): DocumentValue => structuredClone(value);
+
+/** Options a memory setup collects, by setup method. */
+interface MemorySetupOptions {
+  readonly narrow?: boolean;
+}
+
+/** The setup of `MemoryDocumentStore`: `.narrow()`, `.attach()`. */
+export class MemorySetup extends DocumentSetup<MemoryDocumentStore, MemorySetupOptions> {
+  /**
+   * Acts like a store that answers nothing itself: every query goes through the scan path of the
+   * base and transactions are buffered (`BufferedTransaction`); for the shared tests of those paths.
+   */
+  narrow(): this {
+    return this.set('narrow', true);
+  }
+}
 
 /**
  * A document store in the process's memory, for tests of code that uses a document store:
@@ -225,13 +68,17 @@ export class MemoryDocumentStore extends DocumentStore<Data> {
   private _isConnected = false;
   private _cas = 0;
 
+  /** Whether the store acts as one that answers nothing itself (`.narrow()`). */
+  readonly isNarrow: boolean;
+
   /** The setup of a memory document store. */
-  static create(name?: string): DocumentSetup<MemoryDocumentStore> {
-    return new DocumentSetup<MemoryDocumentStore>(name, (_o, n) => new MemoryDocumentStore(n));
+  static create(name?: string): MemorySetup {
+    return new MemorySetup(name, (o, n) => new MemoryDocumentStore(n, o.narrow === true));
   }
 
-  protected constructor(name: string | undefined) {
+  protected constructor(name: string | undefined, isNarrow: boolean) {
     super('memory', name);
+    this.isNarrow = isNarrow;
   }
 
   /**
@@ -307,6 +154,12 @@ export class MemoryDocumentStore extends DocumentStore<Data> {
   }
 
   protected async runTransaction<T>(work: (tx: DocumentTransaction) => Promise<T>): Promise<T> {
+    if (this.isNarrow) {
+      const tx = new BufferedTransaction((collection, key) => collection.get(key));
+      const result = await work(tx);
+      this._commit(tx.writes, tx.reads);
+      return result;
+    }
     // What each key held before the transaction first wrote it; restored in reverse on failure.
     const undo: [Map<string, Stored>, string, Stored | undefined][] = [];
     const touched = new Set<string>();
@@ -348,6 +201,43 @@ export class MemoryDocumentStore extends DocumentStore<Data> {
         }
       }
       throw e;
+    }
+  }
+
+  /**
+   * Commits buffered writes: every precondition first, then every write, so all or none happen.
+   * @throws {DocumentExistsError} For an insert of an existing key.
+   * @throws {DocumentChangedError} For a document changed or removed since it was read.
+   */
+  private _commit(writes: readonly BufferedWrite[], reads: readonly BufferedRead[]): void {
+    const at = (collection: DocumentCollection, key: string): Stored | undefined =>
+      this.docs(collection.name).get(key);
+    for (const read of reads) {
+      const found = at(read.collection, read.key);
+      if (
+        (found !== undefined) !== read.isFound ||
+        (found !== undefined && found.cas !== read.cas)
+      ) {
+        throw new DocumentChangedError({ key: read.key, collection: read.collection.name });
+      }
+    }
+    for (const write of writes) {
+      const found = at(write.collection, write.key);
+      const params = { key: write.key, collection: write.collection.name };
+      if (write.op === 'insert' && found !== undefined) {
+        throw new DocumentExistsError(params);
+      }
+      if (write.op !== 'insert' && (found === undefined || found.cas !== write.cas)) {
+        throw new DocumentChangedError(params);
+      }
+    }
+    for (const write of writes) {
+      const docs = this.docs(write.collection.name);
+      if (write.op === 'remove') {
+        docs.delete(write.key);
+      } else {
+        docs.set(write.key, { value: copy(write.value ?? {}), cas: this.nextCas() });
+      }
     }
   }
 }
@@ -419,7 +309,10 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
     }
     for (const path of patch.unset ?? []) {
       const [parents, last] = splitPath(path);
-      const parent = parents.length === 0 ? value : valueAt(value, parents.join('.'));
+      let parent: unknown = value;
+      for (const segment of parents) {
+        parent = isObject(parent) ? parent[segment] : undefined;
+      }
       if (isObject(parent)) {
         Reflect.deleteProperty(parent, last);
       }
@@ -440,72 +333,51 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
   protected readQuery(query: DocumentQuery): Promise<DocumentRecord[]> {
     const where = query.where ?? [];
     const found = [...this.native]
-      .filter(([, d]) => where.every((c) => matchesWhere(d.value, c)))
-      .sort(([, a], [, b]) => compare(a.value, b.value, query.orderBy ?? []));
-    const offset = query.offset ?? 0;
-    const window = found.slice(
-      offset,
-      query.limit === undefined ? undefined : offset + query.limit,
+      .filter(([, d]) => documentMatcher.matches(d.value, where))
+      .sort(([, a], [, b]) => documentMatcher.compare(a.value, b.value, query.orderBy ?? []));
+    return Promise.resolve(
+      documentMatcher
+        .window(found, query.offset, query.limit)
+        .map(([key, d]) => ({ key, value: copy(d.value), cas: d.cas })),
     );
-    return Promise.resolve(window.map(([key, d]) => ({ key, value: copy(d.value), cas: d.cas })));
   }
 
   protected readCount(where: readonly DocumentWhere[]): Promise<number> {
     return Promise.resolve(
-      [...this.native.values()].filter((d) => where.every((c) => matchesWhere(d.value, c))).length,
+      [...this.native.values()].filter((d) => documentMatcher.matches(d.value, where)).length,
     );
   }
 
   protected readGroups(query: DocumentGroupQuery): Promise<DocumentGroupResult> {
     const where = query.where ?? [];
-    const docs = [...this.native.values()]
+    const values = [...this.native.values()]
       .map((d) => d.value)
-      .filter((d) => where.every((c) => matchesWhere(d, c)));
-    const byKey = new Map<string, { keys: unknown[]; docs: DocumentValue[] }>();
-    for (const doc of docs) {
-      const keys = query.groupBy.map((p) => {
-        const v = valueAt(doc, p);
-        return v === MISSING ? null : v;
-      });
-      const id = JSON.stringify(keys);
-      const group = byKey.get(id) ?? { keys, docs: [] };
-      group.docs.push(doc);
-      byKey.set(id, group);
+      .filter((d) => documentMatcher.matches(d, where));
+    return Promise.resolve(documentMatcher.group(values, query));
+  }
+
+  /** A narrow store answers nothing itself: every condition is left to the base. */
+  protected override splitWhere(where: readonly DocumentWhere[]): DocumentSplit {
+    return this._store.isNarrow ? { native: [], rest: where } : { native: where, rest: [] };
+  }
+
+  protected override canOrder(): boolean {
+    return !this._store.isNarrow;
+  }
+
+  protected override canGroup(): boolean {
+    return !this._store.isNarrow;
+  }
+
+  /**
+   * Every document, as a driver's scan of no native conditions gives them.
+   * @yields {DocumentRecord} Each document with its key and CAS.
+   */
+  protected override async *scan(): AsyncIterable<DocumentRecord> {
+    for (const [key, d] of [...this.native]) {
+      await Promise.resolve();
+      yield { key, value: copy(d.value), cas: d.cas };
     }
-    // Without groupBy, all documents are one group, also none.
-    if (query.groupBy.length === 0 && byKey.size === 0) {
-      byKey.set('[]', { keys: [], docs: [] });
-    }
-    // A row per group, so the conditions and the order of documents apply to it.
-    const rows = [...byKey.values()].map(({ keys, docs: members }) => ({
-      keys: Object.fromEntries(keys.map((k, i) => [`g${String(i)}`, k])),
-      values: Object.fromEntries(query.values.map((v) => [v.as, valueOf(members, v)])),
-    })) as DocumentValue[];
-    const orders = (query.orderBy ?? []).map((o) => {
-      const at = query.groupBy.indexOf(o.by);
-      return { path: at === -1 ? `values.${o.by}` : `keys.g${String(at)}`, direction: o.direction };
-    });
-    const found = rows
-      .filter((r) =>
-        (query.having ?? []).every((h) =>
-          matches(r, {
-            path: `values.${h.as}`,
-            op: h.op,
-            ...(h.values === undefined ? {} : { values: h.values }),
-          }),
-        ),
-      )
-      .sort((a, b) => compare(a, b, orders));
-    const offset = query.offset ?? 0;
-    const window = found.slice(
-      offset,
-      query.limit === undefined ? undefined : offset + query.limit,
-    );
-    const groups: DocumentGroup[] = window.map((r) => ({
-      keys: query.groupBy.map((_p, i) => (r['keys'] as Record<string, unknown>)[`g${String(i)}`]),
-      values: r['values'] as Record<string, number | null>,
-    }));
-    return Promise.resolve({ groups, total: found.length });
   }
 
   // The memory store needs no indexes; the base has already checked the definition.

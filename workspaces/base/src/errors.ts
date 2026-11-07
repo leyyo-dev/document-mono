@@ -4,6 +4,7 @@ import {
   ErrorDef,
   NotFoundError,
   ServiceUnavailableError,
+  UnprocessableContentError,
 } from '@leyyo/core';
 
 /** `insert` found a document with the key already. */
@@ -33,6 +34,16 @@ export class DocumentMissingError extends NotFoundError {}
   fqn: 'leyyo.document.DocumentUnavailableError',
 })
 export class DocumentUnavailableError extends ServiceUnavailableError {}
+
+/**
+ * A query needs more documents read than the store's scan limit: the store cannot answer it
+ * itself, and the base would have to read too many. Narrow the query, or index what it needs.
+ */
+@ErrorDef({
+  message: 'The query reads more than {{limit}} documents of {{collection}} ({{op}})',
+  fqn: 'leyyo.document.DocumentScanLimitError',
+})
+export class DocumentScanLimitError extends UnprocessableContentError {}
 
 /** Any other failure of the store or its library. */
 @ErrorDef({
