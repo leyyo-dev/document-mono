@@ -3,7 +3,7 @@
 ## 1. Drivers whose stores answer less than the query AST
 
 Status: D1 to D5 built on 2026-11-07 in the base, with `canOrder` given the native conditions
-too; D7 in the Firestore driver; D6 waits for entity-mono.
+too; D6 and D7 in the Firestore and DynamoDB drivers.
 The open questions of 1.4 took the proposed answers until decided: the scan limit is on, 10 000.
 
 ### 1.1 The problem
@@ -13,10 +13,10 @@ The open questions of 1.4 took the proposed answers until decided: the scan limi
 written so far (Couchbase, MongoDB, PostgreSQL) compile all of it into their own query language,
 so every query runs in the store.
 
-The next stores of `workspaces.md` cannot do that. Their callers get the same AST all the same:
-leyyo/entity-mono passes the filters of a list endpoint (`pag`, chosen by the end user) to `find`,
-`count` and `aggregate` as they are, and writes every record together with its outbox event and
-its unique-key documents in one `transaction`.
+The next stores of `workspaces.md` cannot do that. Their callers get the same AST all the same: a
+caller may pass on the filters of a list endpoint (`pag`, chosen by the end user) as they are, and
+may write several documents in one `transaction`. The package is the DI layer and its drivers
+only; what a caller builds on it lives elsewhere.
 
 ### 1.2 What each store does natively
 
@@ -73,8 +73,7 @@ documents read per call, 10 000 by default, set on the setup (`.scanLimit(n)`, a
 
 - Past the limit the call fails with `DocumentScanLimitError` (a new class of the base, extending
   `UnprocessableContentError`, 422): the query is too wide for this store; narrow it or index it.
-  It is the caller's query, so not a developer error; the entity layer turns it into its own list
-  error.
+  It is the caller's query, so not a developer error; a caller may turn it into its own error.
 - The first scan of a shape (collection, operators, order) logs `info` once per process, with the
   conditions that went to `rest`, so a developer sees which filters are not native.
 
@@ -108,13 +107,11 @@ Both get the same shape from a base helper, `BufferedTransaction`:
   `leyyo.document.dynamodb.transaction-too-large` (a developer error: the work is too big, not the
   data).
 
-#### D6. Stores without transactions, and the entity layer
+#### D6. Stores without transactions
 
 Cosmos DB has transactions only inside one partition key, CouchDB none: both report
-`hasTransactions: false`. They are fine for plain document storage, but a repository of
-`@leyyo/entity` cannot run on them (outbox and unique keys need a transaction). entity-mono checks
-`hasTransactions` when a repository first resolves its store and fails with a developer error
-instead of failing on the first write; that check is a change of entity-mono.
+`hasTransactions: false`, and `transaction` fails with `leyyo.document.no-transactions`. A caller
+that needs transactions checks `capabilities.hasTransactions` when it resolves its store.
 
 #### D7. Keys
 
@@ -140,8 +137,7 @@ starting with `_`. `get`, `find` and the transaction return the original key.
 1. The scan limit: 10 000 by default and on, or `0` (off) by default so every scan is opted into?
 2. Cosmos DB and CouchDB: keep them in `workspaces.md` as stores without transactions, or drop
    them until a project needs one?
-3. Unique indexes: entity-mono's design expects MongoDB and PostgreSQL to enforce unique fields
-   natively, but `DocumentIndex` has no `unique` flag, so both drivers report
-   `hasUniqueIndexes: false` and the entity layer writes key documents everywhere. Add
+3. Unique indexes: MongoDB and PostgreSQL could enforce unique fields natively, but
+   `DocumentIndex` has no `unique` flag, so both drivers report `hasUniqueIndexes: false`. Add
    `unique?: boolean` to `DocumentIndex` (and `DocumentExistsError` with the index on a
-   violation) as a task of its own?
+   violation) when a caller needs it?

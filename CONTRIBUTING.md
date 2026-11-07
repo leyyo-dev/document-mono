@@ -7,6 +7,11 @@ banner) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a
 `workspaces.md` lists the drivers planned; `docs/design.md` holds the design and its decisions,
 `docs/todo.md` the later phases.
 
+The repository is the DI layer of document stores and their drivers, nothing more: connections,
+the pool, the lifecycle, the query AST and the drivers. It knows nothing of what callers build on
+it (leyyo/entity-mono's repositories, for one); their needs come here as plain store features,
+never as references to them.
+
 ## Dependencies
 
 - `@leyyo/core` comes from the registry (leyyo/common-mono publishes it). It is a peer dependency

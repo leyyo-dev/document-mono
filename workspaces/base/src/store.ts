@@ -3,7 +3,7 @@ import type { DocumentCollection, DocumentRecord, DocumentValue } from './collec
 import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
 import { documentMetrics, type DocumentResult } from './metrics.ts';
 
-/** What a driver can do natively; the entity layer works around what it cannot. */
+/** What a driver can do natively; a caller checks it before it relies on one of them. */
 export interface DocumentCapabilities {
   /** The store enforces unique fields with indexes. */
   readonly hasUniqueIndexes: boolean;
