@@ -25,23 +25,26 @@ import {
   type DocumentWhere,
   type DocumentWriteOptions,
 } from '@leyyo/document';
-import {
-  AggregateField,
-  FieldPath,
-  FieldValue,
-  Firestore,
-  GrpcStatus,
-  Timestamp,
-  type CollectionReference,
-  type DocumentReference,
-  type DocumentSnapshot,
-  type Query,
-  type Settings,
-  type Transaction,
-  type WhereFilterOp,
+import firestoreSdk from '@google-cloud/firestore';
+import type {
+  CollectionReference,
+  DocumentReference,
+  DocumentSnapshot,
+  Query,
+  Settings,
+  Transaction,
+  WhereFilterOp,
 } from '@google-cloud/firestore';
-import { v1 } from '@google-cloud/firestore-api';
+import firestoreApi from '@google-cloud/firestore-api';
 import { FirestoreConfig } from './config/firestore.config.ts';
+
+// Both SDK packages are CommonJS: Node loads them only through their default export, never by
+// named imports (the source passes under Vitest, the build would fail at its first import).
+const { AggregateField, FieldPath, FieldValue, Firestore, GrpcStatus, Timestamp } = firestoreSdk;
+const { v1 } = firestoreApi;
+type FieldPath = InstanceType<typeof FieldPath>;
+type Firestore = InstanceType<typeof Firestore>;
+type Timestamp = InstanceType<typeof Timestamp>;
 
 /** The options of `.firestore(...)`: the SDK's settings, and the emulator for local runs. */
 export interface FirestoreOptions extends Settings {
