@@ -41,13 +41,19 @@ npm install @leyyo/core @leyyo/document @leyyo/document-firestore
 ```
 
 ```ts
-FirestoreStore.create('main').attach(); // FIRESTORE_PROJECT_ID, _DATABASE_ID, _EMULATOR_HOST
-FirestoreStore.create('archive').firestore({ projectId, databaseId: 'archive' }).attach();
+import { DOCUMENT_FIRESTORE_CONFIG, DocumentFirestore } from '@leyyo/document-firestore';
+
+DocumentFirestore.create().configure(DOCUMENT_FIRESTORE_CONFIG).attach(); // DOCUMENT_FIRESTORE_*
+DocumentFirestore.create('archive')
+  .configure({ projectId, databaseId: 'archive' })
+  .native({ keyFilename }) // the SDK's settings
+  .attach();
 ```
 
-- `.firestore({ ... })` takes the SDK's settings as well. `FirestoreConfig` (`FIRESTORE_*`) is
-  read only when the code gives no `projectId`. Credentials come from Application Default
-  Credentials or the settings (`keyFilename`, `credentials`).
+- `DocumentFirestoreConfig` reads `DOCUMENT_FIRESTORE_PROJECT_ID` (or `GOOGLE_CLOUD_PROJECT`),
+  `_DATABASE_ID`, `_EMULATOR_HOST` (or `FIRESTORE_EMULATOR_HOST`) and `_SCAN_LIMIT`; every field is
+  optional. Credentials come from Application Default Credentials or `.native(...)`
+  (`keyFilename`, `credentials`).
 - A collection is a root collection, a key a document id, the CAS the document's update time.
   Firestore takes no `/`, `.`, `..` or `__x__` as an id: such keys (and `%`) are escaped, and come
   back as they were.
@@ -68,7 +74,7 @@ FirestoreStore.create('archive').firestore({ projectId, databaseId: 'archive' })
   left out. The index builds after the call returns. Not run against production yet.
 - Firestore keeps no arrays inside arrays and nests at most 20 levels; a document is at most
   1 MiB.
-- Tests: `FIRESTORE_EMULATOR_HOST=127.0.0.1:58180 npm test` runs the shared suite on the
+- Tests: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8180 npm test` runs the shared suite on the
   emulator:
 
   ```bash
@@ -77,3 +83,34 @@ FirestoreStore.create('archive').firestore({ projectId, databaseId: 'archive' })
 
   On a busy Docker host the emulator stalls now and then (single calls of seconds to minutes),
   and tests time out; run them again.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                | Type                 | Default    | Secret | Aliases                   |
+| ---------------------------------- | -------------------- | ---------- | ------ | ------------------------- |
+| `DOCUMENT_FIRESTORE_PROJECT_ID`    | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT`    |
+| `DOCUMENT_FIRESTORE_DATABASE_ID`   | text \| undefined    | (optional) |        |                           |
+| `DOCUMENT_FIRESTORE_EMULATOR_HOST` | text \| undefined    | (optional) |        | `FIRESTORE_EMULATOR_HOST` |
+| `DOCUMENT_FIRESTORE_SCAN_LIMIT`    | integer \| undefined | (optional) |        |                           |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                      | Message                                                 |
+| ------------------------- | ------------------------------------------------------- |
+| `leyyo.document.not-open` | The Firestore client exists once the store is connected |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

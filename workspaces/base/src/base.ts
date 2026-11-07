@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError, sourceSettings, type SourceSettings } from '@leyyo/core';
 import type { DocumentCollection, DocumentRecord, DocumentValue } from './collection.ts';
 import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
 import { documentMetrics, type DocumentResult } from './metrics.ts';
@@ -35,25 +35,66 @@ export interface DocumentTransaction {
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const DEFAULT_SCAN_LIMIT = 10_000;
 
-/** The scan limits given to setups (`.scanLimit(n)`), by store; not exported from the package. */
-export const scanLimits = new WeakMap<DocumentStore, number>();
+/** The options every document driver's options extend. */
+export interface DocumentOptions {
+  /**
+   * The most documents one call may read when the base answers a query the store cannot; 10 000
+   * when missing, `0` refuses every such query.
+   */
+  readonly scanLimit?: number | undefined;
+}
+
+/** The name of a store created without one. */
+export const DOCUMENT_DEFAULT_NAME = 'main';
+
+/**
+ * Where a store takes its settings from, given by its setup: the options themselves, or the config
+ * section to read them from at bootstrap (`SourceSettings` of `@leyyo/core`).
+ */
+export type DocumentSettings<O extends object, C extends object> = SourceSettings<O, C>;
+
+/**
+ * What only the packages of leyyo use of a store (`nam.1.6`), e.g. a package that shares an
+ * attached store.
+ * @internal
+ */
+export interface DocumentBaseLeyyo<O> {
+  /** The options of the store, read from its config on the first call (after the load). */
+  options(): O;
+  /** What `.native(...)` gave the driver; `undefined` without it. */
+  readonly library: unknown;
+}
 
 /**
  * A named connection to a document store. Drivers extend it; the lifecycle opens it at bootstrap
  * and closes it at shutdown.
  */
-export abstract class DocumentStore<N = unknown> {
+export abstract class DocumentBase<
+  N = unknown,
+  O extends DocumentOptions = DocumentOptions,
+  C extends object = O,
+> {
   /** The name of the store, unique among the document stores of the process. */
   readonly name: string;
   /** The driver, e.g. `couchbase`. */
   readonly tech: string;
+  private readonly _sourceSettings: DocumentSettings<O, C>;
+  private readonly _libraryGiven: unknown;
+  private _resolved: O | undefined;
+  private _leyyo: DocumentBaseLeyyo<O> | undefined;
 
   /**
-   * Takes the driver and the name.
-   * @throws {DeveloperError} `leyyo.document.invalid-name`.
+   * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
+   * given in code are checked here; a config when it is read.
+   * @throws {DeveloperError} `leyyo.document.invalid-name`, `leyyo.document.invalid-scan-limit`.
    */
-  protected constructor(tech: string, name: string | undefined) {
-    const given = name ?? 'default';
+  protected constructor(
+    tech: string,
+    name: string | undefined,
+    settings: DocumentSettings<O, C>,
+    library?: unknown,
+  ) {
+    const given = name ?? DOCUMENT_DEFAULT_NAME;
     if (!NAME.test(given)) {
       throw new DeveloperError(
         'leyyo.document.invalid-name',
@@ -65,18 +106,70 @@ export abstract class DocumentStore<N = unknown> {
     }
     this.tech = tech;
     this.name = given;
+    this._sourceSettings = settings;
+    this._libraryGiven = library;
+    if ('options' in settings) {
+      this._checkScanLimit(settings.options);
+    }
+  }
+
+  /**
+   * The view of the store for the packages of leyyo.
+   * @internal
+   */
+  get $leyyo(): DocumentBaseLeyyo<O> {
+    this._leyyo ??= { options: () => this.resolved(), library: this._libraryGiven };
+    return this._leyyo;
   }
 
   /**
    * The most documents one call may read when the base answers a query the store cannot (the
-   * scan path of `DocumentCollection`); 10 000 unless the setup says otherwise, `0` refuses
+   * scan path of `DocumentCollection`); 10 000 unless the options say otherwise, `0` refuses
    * every scan.
    */
   get scanLimit(): number {
-    return scanLimits.get(this) ?? DEFAULT_SCAN_LIMIT;
+    return this.resolved().scanLimit ?? DEFAULT_SCAN_LIMIT;
   }
 
-  /** The client of the driver's library, for what Leyyo does not offer. */
+  /**
+   * The options, resolved once: those given in code, or the values of the config, read after the
+   * config is loaded. Drivers read them when they connect.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.document.wrong-config`,
+   * `leyyo.document.invalid-scan-limit`.
+   */
+  protected resolved(): O {
+    if (this._resolved === undefined) {
+      const read = sourceSettings.read(this._sourceSettings, { area: 'document', name: this.name });
+      const options = 'options' in read ? read.options : this.toOptions(read.config);
+      this._checkScanLimit(options);
+      this._resolved = options;
+    }
+    return this._resolved;
+  }
+
+  /**
+   * The options of a config: the config itself by default, since the config class implements the
+   * options interface (`C` = `O`). A driver whose config differs (`dsr.3.5`) turns it here.
+   */
+  protected toOptions(values: C): O {
+    return values as unknown as O;
+  }
+
+  private _checkScanLimit(options: O): void {
+    const limit = options.scanLimit;
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) {
+      throw new DeveloperError(
+        'leyyo.document.invalid-scan-limit',
+        'A scan limit is a non-negative integer',
+        { limit },
+      );
+    }
+  }
+
+  /**
+   * The client of the driver's library, for what Leyyo does not offer.
+   * @throws {DeveloperError} `leyyo.document.not-open` before the store is connected.
+   */
   abstract get native(): N;
 
   /** Whether the connection is open. */

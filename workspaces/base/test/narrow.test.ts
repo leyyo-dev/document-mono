@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DeveloperError } from '@leyyo/core';
 import { documents, DocumentScanLimitError } from '@leyyo/document';
-import { documentSuite, documentUniqueSuite, MemoryDocumentStore } from '@leyyo/document/testing';
+import { documentSuite, documentUniqueSuite, DocumentMemory } from '@leyyo/document/testing';
 
 // The shared suite on a store that answers nothing itself: every query runs on the scan path of
 // the base and every transaction is buffered, so both paths pass what the drivers pass.
 const narrow = async (name: string) => {
-  const store = MemoryDocumentStore.create(name.replaceAll('_', '-')).narrow().attach();
+  const store = DocumentMemory.create(name.replaceAll('_', '-'))
+    .configure({ isNarrow: true })
+    .attach();
   await store.connect();
   return { collection: store.collection(name) };
 };
@@ -19,8 +21,9 @@ describe('[7.5] scan limit', () => {
   });
 
   const filled = async (name: string, limit?: number) => {
-    const setup = MemoryDocumentStore.create(name).narrow();
-    const store = (limit === undefined ? setup : setup.scanLimit(limit)).attach();
+    const store = DocumentMemory.create(name)
+      .configure({ isNarrow: true, ...(limit === undefined ? {} : { scanLimit: limit }) })
+      .attach();
     await store.connect();
     const col = store.collection('items');
     for (const n of [1, 2, 3]) {
@@ -49,18 +52,20 @@ describe('[7.5] scan limit', () => {
     );
     // No conditions leave nothing to the base, so even a narrow store counts without a scan.
     expect(await refused.count([])).toBe(3);
-    expect((await filled('default')).store.scanLimit).toBe(10_000);
+    expect((await filled('unlimited')).store.scanLimit).toBe(10_000);
   });
 
-  it('[7.5.3] the limit is a non-negative integer, given once', () => {
-    expect(() => MemoryDocumentStore.create('bad').scanLimit(-1)).toThrow(DeveloperError);
-    expect(() => MemoryDocumentStore.create('twice').scanLimit(1).scanLimit(2)).toThrow(
+  it('[7.5.3] the limit is a non-negative integer of the options, given once', () => {
+    expect(() => DocumentMemory.create('bad').configure({ scanLimit: -1 }).attach()).toThrow(
       DeveloperError,
     );
+    expect(() =>
+      DocumentMemory.create('twice').configure({ scanLimit: 1 }).configure({ scanLimit: 2 }),
+    ).toThrow(DeveloperError);
   });
 
   it('[7.5.4] a query the store answers needs no scan, whatever the limit', async () => {
-    const store = MemoryDocumentStore.create('wide').scanLimit(0).attach();
+    const store = DocumentMemory.create('wide').configure({ scanLimit: 0 }).attach();
     await store.connect();
     const col = store.collection('items');
     await col.insert('k1', { n: 1 });

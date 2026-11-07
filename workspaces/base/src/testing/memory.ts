@@ -4,7 +4,7 @@ import {
   DocumentExistsError,
   DocumentMissingError,
   DocumentSetup,
-  DocumentStore,
+  DocumentBase,
   BufferedTransaction,
   documentMatcher,
   type BufferedRead,
@@ -13,6 +13,8 @@ import {
   type DocumentGroupQuery,
   type DocumentIndex,
   type DocumentGroupResult,
+  type DocumentOptions,
+  type DocumentSettings,
   type DocumentPatch,
   type DocumentQuery,
   type DocumentRecord,
@@ -60,46 +62,50 @@ function splitPath(path: string): [string[], string] {
 
 const copy = (value: DocumentValue): DocumentValue => structuredClone(value);
 
-/** Options a memory setup collects, by setup method. */
-interface MemorySetupOptions {
-  readonly narrow?: boolean;
-}
-
-/** The setup of `MemoryDocumentStore`: `.narrow()`, `.attach()`. */
-export class MemorySetup extends DocumentSetup<MemoryDocumentStore, MemorySetupOptions> {
+/** The options of a memory store. */
+export interface DocumentMemoryOptions extends DocumentOptions {
   /**
    * Acts like a store that answers nothing itself: every query goes through the scan path of the
    * base and transactions are buffered (`BufferedTransaction`); for the shared tests of those paths.
    */
-  narrow(): this {
-    return this.set('narrow', true);
-  }
+  readonly isNarrow?: boolean | undefined;
 }
+
+/** The setup of `DocumentMemory`: `.configure({ isNarrow?, scanLimit? })`, `.attach()`. */
+export class DocumentMemorySetup extends DocumentSetup<DocumentMemory, DocumentMemoryOptions> {}
 
 /**
  * A document store in the process's memory, for tests of code that uses a document store:
- * `MemoryDocumentStore.create().attach()`. Queries follow the semantics of `DocumentCondition`,
+ * `DocumentMemory.create().configure({}).attach()`. It has no config: `.configure(...)` takes only
+ * options. Queries follow the semantics of `DocumentCondition`,
  * like the Couchbase driver; when the work of a transaction fails, its own writes are undone and
  * writes made meanwhile by others stay.
  */
-export class MemoryDocumentStore extends DocumentStore<Data> {
+export class DocumentMemory extends DocumentBase<Data> {
   private readonly _data: Data = new Map();
   private readonly _counters = new Map<string, number>();
   private readonly _uniques = new Map<string, Map<string, DocumentIndex>>();
   private _isConnected = false;
   private _cas = 0;
 
-  /** Whether the store acts as one that answers nothing itself (`.narrow()`). */
+  /** Whether the store acts as one that answers nothing itself (`isNarrow` of the options). */
   readonly isNarrow: boolean;
 
   /** The setup of a memory document store. */
-  static create(name?: string): MemorySetup {
-    return new MemorySetup(name, (o, n) => new MemoryDocumentStore(n, o.narrow === true));
+  static create(name?: string): DocumentMemorySetup {
+    return new DocumentMemorySetup(
+      name,
+      (settings, n) => new DocumentMemory(n, settings),
+      undefined,
+    );
   }
 
-  protected constructor(name: string | undefined, isNarrow: boolean) {
-    super('memory', name);
-    this.isNarrow = isNarrow;
+  protected constructor(
+    name: string,
+    settings: DocumentSettings<DocumentMemoryOptions, DocumentMemoryOptions>,
+  ) {
+    super('memory', name, settings);
+    this.isNarrow = 'options' in settings && settings.options.isNarrow === true;
   }
 
   /**
@@ -320,12 +326,12 @@ export class MemoryDocumentStore extends DocumentStore<Data> {
   }
 }
 
-/** A collection of `MemoryDocumentStore`. */
+/** A collection of `DocumentMemory`. */
 export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
-  private readonly _store: MemoryDocumentStore;
+  private readonly _store: DocumentMemory;
 
   /** Takes the store and the name. */
-  constructor(store: MemoryDocumentStore, name: string) {
+  constructor(store: DocumentMemory, name: string) {
     super(store, name);
     this._store = store;
   }

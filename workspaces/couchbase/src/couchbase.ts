@@ -1,11 +1,12 @@
-import { BaseError, config, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
   DocumentExistsError,
   DocumentMissingError,
   DocumentSetup,
-  DocumentStore,
+  type DocumentSettings,
+  DocumentBase,
   DocumentUnavailableError,
   documentMatcher,
   type DocumentCapabilities,
@@ -31,36 +32,27 @@ import type {
   TransactionAttemptContext,
   TransactionGetResult,
 } from 'couchbase';
-import { CouchbaseConfig } from './config/couchbase.config.ts';
+import { DocumentCouchbaseConfig, type DocumentCouchbaseOptions } from './config.ts';
 import { CouchbaseSql } from './sql.ts';
 
-/** The options of `.couchbase(...)`: the SDK's connect options and where the collections live. */
-export interface CouchbaseOptions extends ConnectOptions {
-  /** The connection string; `COUCHBASE_URL` when missing. */
-  readonly url?: string;
-  /** The bucket; `COUCHBASE_BUCKET` when missing. */
-  readonly bucket?: string;
-  /** The scope; `COUCHBASE_SCOPE` (`_default`) when missing. */
-  readonly scope?: string;
+/** What `.native(...)` takes: the SDK's connect options and the durability of transactions. */
+export type DocumentCouchbaseNative = ConnectOptions & {
   /**
    * Durability of transactions; `none` by default, which suits a single node. Use `majority` on
    * a cluster with replicas.
    */
   readonly durability?: couchbase.DurabilityLevel;
-}
+};
 
-/** Options a Couchbase setup collects, by setup method. */
-export interface CouchbaseSetupOptions {
-  readonly couchbase?: CouchbaseOptions;
-}
-
-/** The setup of `CouchbaseStore`: `.couchbase(...)`, `.attach()`. */
-export class CouchbaseSetup extends DocumentSetup<CouchbaseStore, CouchbaseSetupOptions> {
-  /** The SDK's connect options and the bucket and scope of the collections. */
-  couchbase(options: CouchbaseOptions): this {
-    return this.set('couchbase', options);
-  }
-}
+/**
+ * The setup of `DocumentCouchbase`: `.configure(...)`, `.native(...)` with the SDK's connect options and the durability of transactions, `.attach()`.
+ */
+export class DocumentCouchbaseSetup extends DocumentSetup<
+  DocumentCouchbase,
+  DocumentCouchbaseOptions,
+  DocumentCouchbaseOptions,
+  DocumentCouchbaseNative
+> {}
 
 interface Connected {
   readonly cluster: Cluster;
@@ -99,27 +91,35 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
 }
 
 /**
- * A document store on Couchbase: `CouchbaseStore.create('main').couchbase({ bucket }).attach()`.
+ * A document store on Couchbase: `DocumentCouchbase.create('main').couchbase({ bucket }).attach()`.
  * Missing options come from `COUCHBASE_*` when it connects. Collections must exist; they are
  * created by a command, like the indexes.
  */
-export class CouchbaseStore extends DocumentStore<Cluster> {
-  private readonly _options: CouchbaseOptions;
+export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOptions> {
+  private readonly _library: DocumentCouchbaseNative;
   private _connected: Connected | undefined;
 
   /** The setup of a Couchbase store. */
-  static create(name?: string): CouchbaseSetup {
-    return new CouchbaseSetup(name, (o, n) => new CouchbaseStore(n, o));
+  static create(name?: string): DocumentCouchbaseSetup {
+    return new DocumentCouchbaseSetup(
+      name,
+      (settings, n, library) => new DocumentCouchbase(n, settings, library),
+      DocumentCouchbaseConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<CouchbaseSetupOptions>) {
-    super('couchbase', name);
-    this._options = options.couchbase ?? {};
+  protected constructor(
+    name: string,
+    settings: DocumentSettings<DocumentCouchbaseOptions, DocumentCouchbaseOptions>,
+    library: DocumentCouchbaseNative | undefined,
+  ) {
+    super('couchbase', name, settings, library);
+    this._library = library ?? {};
   }
 
   /**
    * The SDK's cluster.
-   * @throws {DeveloperError} `leyyo.document.couchbase.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.document.not-open` before `connect`.
    */
   get native(): Cluster {
     return this.connected.cluster;
@@ -127,12 +127,12 @@ export class CouchbaseStore extends DocumentStore<Cluster> {
 
   /**
    * The cluster, bucket and scope.
-   * @throws {DeveloperError} `leyyo.document.couchbase.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.document.not-open` before `connect`.
    */
   get connected(): Connected {
     if (this._connected === undefined) {
       throw new DeveloperError(
-        'leyyo.document.couchbase.not-connected',
+        'leyyo.document.not-open',
         'The Couchbase cluster exists once the store is connected',
         { store: this.name },
       );
@@ -155,51 +155,25 @@ export class CouchbaseStore extends DocumentStore<Cluster> {
   }
 
   /**
-   * Connects to the cluster and opens the bucket.
-   * @throws {DeveloperError} `leyyo.document.couchbase.missing-options` when the URL or the
-   * bucket is given neither in code nor in `COUCHBASE_*`.
+   * Connects to the cluster of the options and opens their bucket and scope.
+   * @throws {ConfigLoadError} when the config of the store is missing or wrong.
    */
   async connect(): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
-    const { url, bucket, scope, ...rest } = this._options;
+    const { url, bucket, scope, username, password } = this.resolved();
     // Durability is for transactions; the rest goes to the SDK's connect.
-    const connect: ConnectOptions = { ...rest };
+    const connect: ConnectOptions = { ...this._library };
     delete (connect as { durability?: unknown }).durability;
-    // The section is read only for what the code leaves out, so a store set up fully in code
-    // needs no COUCHBASE_* keys.
-    const isComplete = [url, bucket, scope, connect.username, connect.password].every(
-      (v) => v !== undefined,
-    );
-    const section: Partial<CouchbaseConfig> = isComplete ? {} : config.get(CouchbaseConfig);
-    const target = { url: url ?? section.url, bucket: bucket ?? section.bucket };
-    if (target.url === undefined || target.bucket === undefined) {
-      throw new DeveloperError(
-        'leyyo.document.couchbase.missing-options',
-        'Give the Couchbase URL and bucket in .couchbase({ url, bucket }) or COUCHBASE_*',
-        {
-          store: this.name,
-          missing: Object.keys(target).filter((k) => target[k as 'url'] === undefined),
-        },
-      );
-    }
     try {
-      const cluster = await couchbase.connect(target.url, {
+      const cluster = await couchbase.connect(url, {
         ...connect,
-        ...(connect.username === undefined && section.username !== undefined
-          ? { username: section.username }
-          : {}),
-        ...(connect.password === undefined && section.password !== undefined
-          ? { password: section.password }
-          : {}),
+        username,
+        ...(password === undefined ? {} : { password }),
       });
-      const opened = cluster.bucket(target.bucket);
-      this._connected = {
-        cluster,
-        bucket: opened,
-        scope: opened.scope(scope ?? section.scope ?? '_default'),
-      };
+      const opened = cluster.bucket(bucket);
+      this._connected = { cluster, bucket: opened, scope: opened.scope(scope ?? '_default') };
     } catch (e) {
       throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
     }
@@ -236,7 +210,7 @@ export class CouchbaseStore extends DocumentStore<Cluster> {
         async (ctx) => {
           result = await work(new CouchbaseTransaction(ctx));
         },
-        { durabilityLevel: this._options.durability ?? couchbase.DurabilityLevel.None },
+        { durabilityLevel: this._library.durability ?? couchbase.DurabilityLevel.None },
       );
     } catch (e) {
       const cause = (e as { cause?: unknown }).cause;
@@ -309,12 +283,12 @@ class CouchbaseTransaction implements DocumentTransaction {
   }
 }
 
-/** A collection of `CouchbaseStore`. */
+/** A collection of `DocumentCouchbase`. */
 export class CouchbaseCollection extends DocumentCollection<Collection> {
-  private readonly _store: CouchbaseStore;
+  private readonly _store: DocumentCouchbase;
 
   /** Takes the store and the name. */
-  constructor(store: CouchbaseStore, name: string) {
+  constructor(store: DocumentCouchbase, name: string) {
     super(store, name);
     this._store = store;
   }

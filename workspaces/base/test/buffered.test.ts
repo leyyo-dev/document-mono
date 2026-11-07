@@ -8,7 +8,7 @@ import {
   type DocumentCollection,
   type DocumentRecord,
 } from '@leyyo/document';
-import { MemoryDocumentStore } from '@leyyo/document/testing';
+import { DocumentMemory } from '@leyyo/document/testing';
 
 let col: DocumentCollection;
 let tx: BufferedTransaction;
@@ -23,7 +23,7 @@ const must = (record: DocumentRecord | undefined): DocumentRecord => {
 
 beforeEach(async () => {
   documents.$testReset();
-  const store = MemoryDocumentStore.create('buffered').attach();
+  const store = DocumentMemory.create('buffered').configure({}).attach();
   await store.connect();
   col = store.collection('items');
   await col.insert('a', { v: 1 });

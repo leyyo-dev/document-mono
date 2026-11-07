@@ -3,7 +3,7 @@ import { config } from '@leyyo/core';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import { DocumentHost, documents } from '@leyyo/document';
-import { MemoryDocumentStore } from '@leyyo/document/testing';
+import { DocumentMemory } from '@leyyo/document/testing';
 
 afterEach(() => {
   documents.$testReset();
@@ -14,7 +14,7 @@ afterEach(() => {
 describe('[6.1] health checks', () => {
   it('[6.1.1] every store gets a non-critical check once @leyyo/app-infra is loaded', async () => {
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
-    const main = MemoryDocumentStore.create('main').attach();
+    const main = DocumentMemory.create('main').configure({}).attach();
     const host = new DocumentHost();
     await host.connect();
     expect((await health.check()).components['document-main']).toMatchObject({

@@ -40,20 +40,18 @@ npm install @leyyo/core @leyyo/document @leyyo/document-couchbase
 ```
 
 ```ts
-CouchbaseStore.create('main').attach(); // COUCHBASE_URL, _USERNAME, _PASSWORD, _BUCKET, _SCOPE
-CouchbaseStore.create('archive')
-  .couchbase({
-    url,
-    username,
-    password,
-    bucket: 'archive',
-    durability: couchbase.DurabilityLevel.Majority,
-  })
+import { couchbase, DOCUMENT_COUCHBASE_CONFIG, DocumentCouchbase } from '@leyyo/document-couchbase';
+
+DocumentCouchbase.create().configure(DOCUMENT_COUCHBASE_CONFIG).attach(); // DOCUMENT_COUCHBASE_*
+DocumentCouchbase.create('archive')
+  .configure({ url, username, password, bucket: 'archive' })
+  .native({ durability: couchbase.DurabilityLevel.Majority }) // the SDK's connect options
   .attach();
 ```
 
-- What `.couchbase({ ... })` leaves out comes from `CouchbaseConfig` (`COUCHBASE_*`) when the
-  store connects; the password is a secret.
+- `DocumentCouchbaseConfig` reads `DOCUMENT_COUCHBASE_URL`, `_USERNAME`, `_PASSWORD` (a secret),
+  `_BUCKET`, `_SCOPE` (`_default`) and `_SCAN_LIMIT`; the SDK reads no variable of its own.
+  `.native(...)` takes the SDK's connect options and the durability of transactions.
 - Transactions use durability `none` by default, which suits a single node; set `majority` on a
   cluster with replicas.
 - `collection.ensureCollection()` creates the collection in the store's scope and waits until it
@@ -62,5 +60,39 @@ CouchbaseStore.create('archive')
 - `exists` and `not-exists` compile to `TYPE(x) = "object"` and `ARRAY_INTERSECT`, never
   `IS_OBJECT(x) AND EVERY ... OBJECT_NAMES(x)`: the planner of Couchbase 7.6 overflows its stack on
   that form and the query service dies.
-- Tests: `COUCHBASE_URL=couchbase://localhost COUCHBASE_USERNAME=... COUCHBASE_PASSWORD=... npm test`
+- Tests: `DOCUMENT_COUCHBASE_URL=couchbase://localhost DOCUMENT_COUCHBASE_USERNAME=... DOCUMENT_COUCHBASE_PASSWORD=... npm test`
   runs the shared suite in a collection of its own in `leyyo_test`, dropped at the end.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                             | Type                 | Default    | Secret | Aliases |
+| ------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `DOCUMENT_COUCHBASE_URL`        | text                 | (required) |        |         |
+| `DOCUMENT_COUCHBASE_USERNAME`   | text                 | (required) |        |         |
+| `DOCUMENT_COUCHBASE_PASSWORD`   | text \| undefined    | (optional) | secret |         |
+| `DOCUMENT_COUCHBASE_BUCKET`     | text                 | (required) |        |         |
+| `DOCUMENT_COUCHBASE_SCOPE`      | text                 | '_default' |        |         |
+| `DOCUMENT_COUCHBASE_SCAN_LIMIT` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                | Message                                                       |
+| ----------------------------------- | ------------------------------------------------------------- |
+| `leyyo.document.couchbase.not-read` | A transaction replaces or removes only records it read itself |
+| `leyyo.document.not-open`           | The Couchbase cluster exists once the store is connected      |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

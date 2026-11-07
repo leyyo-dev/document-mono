@@ -68,8 +68,8 @@ protected scan(native: readonly DocumentWhere[], isConsistent: boolean): AsyncIt
 #### D3. A scan has a limit
 
 A scan holds the matching documents in memory, so a store has a scan limit: at most this many
-documents read per call, 10 000 by default, set on the setup (`.scanLimit(n)`, a method of
-`DocumentSetup`, so every driver has it; `0` refuses every scan).
+documents read per call, 10 000 by default, set in the options (`scanLimit`, a field of
+`DocumentOptions`, so every driver has it; `0` refuses every scan).
 
 - Past the limit the call fails with `DocumentScanLimitError` (a new class of the base, extending
   `UnprocessableContentError`, 422): the query is too wide for this store; narrow it or index it.
@@ -136,7 +136,7 @@ starting with `_`. `get`, `find` and the transaction return the original key.
 ### 1.4 Questions, decided
 
 1. The scan limit: on, 10 000 by default (decided on 2026-11-07, the user left it to the
-   maintainer). A store whose callers must never scan sets `.scanLimit(0)`.
+   maintainer). A store whose callers must never scan sets `scanLimit: 0`.
 2. Stores without transactions: Cosmos DB is written (`@leyyo/document-cosmos`, 2026-11-07)
    and has transactions since section 3; CouchDB stays in `workspaces.md` until a project needs
    it.
@@ -179,11 +179,11 @@ transaction could hold two documents, so the driver reported `hasTransactions: f
 
 ### 3.3 Decisions
 
-- **Layout.** A store has one container (`.cosmos({ container })`, `COSMOS_CONTAINER`,
+- **Layout.** A store has one container (`container` of the options, `DOCUMENT_COSMOS_CONTAINER`,
   `documents` by default), partitioned by `/pk`. An item is `{ id, pk, c, k, v }`: `c` the
   collection, `k` the key, `v` the body; the id is `{collection}:{key}`, hashed when Cosmos DB
   would refuse it (D7). Every query of a collection has `c = @collection`.
-- **Partitioner.** `.partitioner((collection, key) => string)` on the setup, the same value for a
+- **Partitioner.** `partitioner: (collection, key) => string` of `.native(...)`, the same value for a
   key every time; without one, every document has `_` (option 2). A partitioner that gives no
   string, or an empty one, is `leyyo.document.cosmos.invalid-partition`. Point reads and writes
   name their partition; queries go across partitions.

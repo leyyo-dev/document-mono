@@ -4,14 +4,14 @@ import {
   documentUniqueSuite,
   type DocumentSuiteFactory,
 } from '@leyyo/document/testing';
-import { CouchbaseStore } from '@leyyo/document-couchbase';
+import { DocumentCouchbase } from '@leyyo/document-couchbase';
 
-// Runs against a real server when COUCHBASE_URL is set (e.g. the local docker Couchbase), with
-// COUCHBASE_USERNAME, COUCHBASE_PASSWORD and COUCHBASE_BUCKET; skipped otherwise. Each run creates
+// Runs against a real server when DOCUMENT_COUCHBASE_URL is set (e.g. the local docker Couchbase), with
+// DOCUMENT_COUCHBASE_USERNAME, DOCUMENT_COUCHBASE_PASSWORD and DOCUMENT_COUCHBASE_BUCKET; skipped otherwise. Each run creates
 // a collection of its own and drops it at the end.
 const env = process.env;
-const url = env['COUCHBASE_URL'];
-const bucket = env['COUCHBASE_BUCKET'] ?? 'leyyo_test';
+const url = env['DOCUMENT_COUCHBASE_URL'];
+const bucket = env['DOCUMENT_COUCHBASE_BUCKET'] ?? 'leyyo_test';
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -19,13 +19,13 @@ const wait = (ms: number): Promise<void> =>
   });
 
 const create: DocumentSuiteFactory = async (name) => {
-  const store = CouchbaseStore.create(name.replaceAll('_', '-'))
-    .couchbase({
+  const store = DocumentCouchbase.create(name.replaceAll('_', '-'))
+    .configure({
       url: url ?? '',
       bucket,
       scope: '_default',
-      username: env['COUCHBASE_USERNAME'] ?? '',
-      password: env['COUCHBASE_PASSWORD'] ?? '',
+      username: env['DOCUMENT_COUCHBASE_USERNAME'] ?? '',
+      password: env['DOCUMENT_COUCHBASE_PASSWORD'] ?? '',
     })
     .attach();
   await store.connect();

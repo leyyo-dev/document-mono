@@ -1,4 +1,4 @@
-import { BaseError, config, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError } from '@leyyo/core';
 import {
   BufferedTransaction,
   DocumentChangedError,
@@ -6,7 +6,8 @@ import {
   DocumentExistsError,
   DocumentMissingError,
   DocumentSetup,
-  DocumentStore,
+  type DocumentSettings,
+  DocumentBase,
   DocumentUnavailableError,
   documentMatcher,
   type BufferedRead,
@@ -42,27 +43,18 @@ import {
   type ScanCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'node:crypto';
-import { DynamoConfig } from './config/dynamo.config.ts';
+import { DocumentDynamodbConfig, type DocumentDynamodbOptions } from './config.ts';
 import { BODY, DynamoExpression, MAX_IN } from './expression.ts';
 
-/** The options of `.dynamo(...)`: the SDK's client config and the prefix of the tables. */
-export interface DynamoOptions extends DynamoDBClientConfig {
-  /** Put before every collection's table name; `DYNAMODB_TABLE_PREFIX` (none) when missing. */
-  readonly tablePrefix?: string;
-}
-
-/** Options a DynamoDB setup collects, by setup method. */
-export interface DynamoSetupOptions {
-  readonly dynamo?: DynamoOptions;
-}
-
-/** The setup of `DynamoStore`: `.dynamo(...)`, `.attach()`. */
-export class DynamoSetup extends DocumentSetup<DynamoStore, DynamoSetupOptions> {
-  /** The SDK's client config (region, endpoint, credentials, ...) and the prefix of the tables. */
-  dynamo(options: DynamoOptions): this {
-    return this.set('dynamo', options);
-  }
-}
+/**
+ * The setup of `DocumentDynamodb`: `.configure(...)`, `.native(...)` with the SDK's client config (credentials, retries, ...), `.attach()`.
+ */
+export class DocumentDynamodbSetup extends DocumentSetup<
+  DocumentDynamodb,
+  DocumentDynamodbOptions,
+  DocumentDynamodbOptions,
+  DynamoDBClientConfig
+> {}
 
 /** An item of a collection's table. */
 interface Item {
@@ -166,29 +158,40 @@ function patched(value: DocumentValue, patch: DocumentPatch): DocumentValue {
 }
 
 /**
- * A document store on Amazon DynamoDB: `DynamoStore.create('main').dynamo({ region }).attach()`.
+ * A document store on Amazon DynamoDB: `DocumentDynamodb.create('main').dynamo({ region }).attach()`.
  * Missing options come from `DYNAMODB_*` when it connects. A collection is a table with the key as
  * its partition key (`pk`), the body in `v` and the CAS in `cas`; `collection.ensureCollection()`
  * creates it. Queries run as scans with a filter: DynamoDB filters natively, but never sorts or
  * groups a scan, so those run on the scan path of the base.
  */
-export class DynamoStore extends DocumentStore<DynamoDBDocumentClient> {
-  private readonly _options: DynamoOptions;
+export class DocumentDynamodb extends DocumentBase<
+  DynamoDBDocumentClient,
+  DocumentDynamodbOptions
+> {
+  private readonly _library: DynamoDBClientConfig;
   private _connected: Connected | undefined;
 
-  /** The setup of a DynamoDB store. */
-  static create(name?: string): DynamoSetup {
-    return new DynamoSetup(name, (o, n) => new DynamoStore(n, o));
+  /** The setup of a Dynamodb store. */
+  static create(name?: string): DocumentDynamodbSetup {
+    return new DocumentDynamodbSetup(
+      name,
+      (settings, n, library) => new DocumentDynamodb(n, settings, library),
+      DocumentDynamodbConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<DynamoSetupOptions>) {
-    super('dynamodb', name);
-    this._options = options.dynamo ?? {};
+  protected constructor(
+    name: string,
+    settings: DocumentSettings<DocumentDynamodbOptions, DocumentDynamodbOptions>,
+    library: DynamoDBClientConfig | undefined,
+  ) {
+    super('dynamodb', name, settings, library);
+    this._library = library ?? {};
   }
 
   /**
    * The SDK's document client.
-   * @throws {DeveloperError} `leyyo.document.dynamodb.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.document.not-open` before `connect`.
    */
   get native(): DynamoDBDocumentClient {
     return this.connected.client;
@@ -196,12 +199,12 @@ export class DynamoStore extends DocumentStore<DynamoDBDocumentClient> {
 
   /**
    * The clients and the prefix of the tables.
-   * @throws {DeveloperError} `leyyo.document.dynamodb.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.document.not-open` before `connect`.
    */
   get connected(): Connected {
     if (this._connected === undefined) {
       throw new DeveloperError(
-        'leyyo.document.dynamodb.not-connected',
+        'leyyo.document.not-open',
         'The DynamoDB client exists once the store is connected',
         { store: this.name },
       );
@@ -223,18 +226,17 @@ export class DynamoStore extends DocumentStore<DynamoDBDocumentClient> {
     return { hasUniqueIndexes: false, hasTransactions: true, hasDateType: false };
   }
 
-  /** Creates the client and lists one table, so a store that cannot be reached fails here. */
+  /**
+   * Creates the client and lists one table, so a store that cannot be reached fails here.
+   * @throws {ConfigLoadError} when the config of the store is wrong.
+   */
   async connect(): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
-    const { tablePrefix, ...settings } = this._options;
-    const section: Partial<DynamoConfig> =
-      settings.region === undefined || tablePrefix === undefined ? config.get(DynamoConfig) : {};
-    const region = settings.region ?? section.region;
-    const endpoint = settings.endpoint ?? section.endpoint;
+    const { region, endpoint, tablePrefix } = this.resolved();
     const raw = new DynamoDBClient({
-      ...settings,
+      ...this._library,
       ...(region === undefined ? {} : { region }),
       ...(endpoint === undefined ? {} : { endpoint }),
     });
@@ -250,7 +252,7 @@ export class DynamoStore extends DocumentStore<DynamoDBDocumentClient> {
         throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
       }
     }
-    this._connected = { raw, client, tablePrefix: tablePrefix ?? section.tablePrefix ?? '' };
+    this._connected = { raw, client, tablePrefix: tablePrefix ?? '' };
   }
 
   /**
@@ -384,15 +386,15 @@ export class DynamoStore extends DocumentStore<DynamoDBDocumentClient> {
   }
 }
 
-/** A collection of `DynamoStore`: a table. */
+/** A collection of `DocumentDynamodb`: a table. */
 export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient> {
-  private readonly _store: DynamoStore;
+  private readonly _store: DocumentDynamodb;
 
   /**
    * Takes the store and the name.
    * @throws {DeveloperError} `leyyo.document.invalid-collection`.
    */
-  constructor(store: DynamoStore, name: string) {
+  constructor(store: DocumentDynamodb, name: string) {
     super(store, name);
     this._store = store;
   }

@@ -30,9 +30,14 @@ The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: 
 every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
 standard TC39 decorators, `@leyyo/core` imported first.
 
-- Document stores are not providers (`prv.6.1`): a driver extends `DocumentStore` and
-  `DocumentCollection`, its setup `DocumentSetup`; `.attach()` adds the store to the pool
-  (`documents.get(name)`), and `DocumentHost` opens and closes them with the lifecycle.
+- Document stores are not providers (`prv.6.1`); the drivers follow the leyyo `dsr` rule. A
+  driver `Document{Driver}` extends `DocumentBase<N, O, C>` and `DocumentCollection`, its setup
+  `Document{Driver}Setup` extends `DocumentSetup`; it has an options type with `scanLimit`, an
+  on-demand config class `Document{Driver}Config` (`DOCUMENT_{DRIVER}_*`, the library's own
+  variables as aliases, never for secrets) and its FQN. `.configure(...)` takes the options or the
+  config, `.native(...)` the library's own options; `.attach()` adds the store to the pool
+  (`documents.get(name)`, `main` without a name), and `DocumentHost` opens and closes them with the
+  lifecycle. The memory store, `DocumentMemory`, has no config.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 
@@ -40,11 +45,14 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
 - Every driver runs the shared suite of `@leyyo/document/testing` (`documentSuite`) against a real
-  server when its URL is set (`COUCHBASE_URL` and the rest of `COUCHBASE_*`; the bucket is
-  `leyyo_test` unless `COUCHBASE_BUCKET` says otherwise; `MONGODB_URL`, a replica set, with the
-  database `leyyo_test` unless `MONGODB_DATABASE` says otherwise; `FIRESTORE_EMULATOR_HOST`, the emulator's `host:port`;
-  `DYNAMODB_ENDPOINT`, DynamoDB Local's `http://host:port`; `COSMOS_ENDPOINT` with `COSMOS_KEY`,
-  an account or the emulator), and is skipped otherwise.
+  server when its address is set (`DOCUMENT_COUCHBASE_URL` and the rest of `DOCUMENT_COUCHBASE_*`;
+  the bucket is `leyyo_test` unless `DOCUMENT_COUCHBASE_BUCKET` says otherwise;
+  `DOCUMENT_MONGODB_URL`, a replica set, with the database `leyyo_test` unless
+  `DOCUMENT_MONGODB_DATABASE` says otherwise; `FIRESTORE_EMULATOR_HOST`, the emulator's
+  `host:port`; `DOCUMENT_DYNAMODB_ENDPOINT`, DynamoDB Local's `http://host:port`;
+  `DOCUMENT_COSMOS_ENDPOINT` with `DOCUMENT_COSMOS_KEY`, an account or the emulator), and is
+  skipped otherwise. The values of the local containers are in the Env blocks of
+  `~/projects/manage/docker/README.md`.
 - A store whose server is too heavy for the local Docker host (the Cosmos DB emulator) checks its
   query compiler as text in unit tests; its shared suite runs when an account is at hand.
 - The local Couchbase is shared with other projects: tests use only the `leyyo_test` bucket,

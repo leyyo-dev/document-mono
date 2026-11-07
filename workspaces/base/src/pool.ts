@@ -1,27 +1,27 @@
 import { DeveloperError } from '@leyyo/core';
-import type { DocumentStore } from './store.ts';
+import { DOCUMENT_DEFAULT_NAME, type DocumentBase } from './base.ts';
 
 /** The document stores of the process, by name. */
 export interface DocumentPool {
   /**
-   * The store of the name (`default` when none is given).
+   * The store of the name (`main` when none is given).
    * @throws {DeveloperError} `leyyo.document.not-found` when there is none.
    */
-  get(name?: string): DocumentStore;
+  get(name?: string): DocumentBase;
   /** The store of the name, or `undefined`. */
-  find(name?: string): DocumentStore | undefined;
+  find(name?: string): DocumentBase | undefined;
   /** Every store, in the order they were attached. */
-  list(): DocumentStore[];
+  list(): DocumentBase[];
   /** Only for tests: forgets every store and setup without closing them. */
   $testReset(): void;
 }
 
 /** The pool with the methods the package uses itself; not exported from the package. */
 export class DocumentPoolImpl implements DocumentPool {
-  private readonly _connections = new Map<string, DocumentStore>();
+  private readonly _connections = new Map<string, DocumentBase>();
   private readonly _pending = new Set<object>();
 
-  get(name = 'default'): DocumentStore {
+  get(name = DOCUMENT_DEFAULT_NAME): DocumentBase {
     const found = this._connections.get(name);
     if (found === undefined) {
       throw new DeveloperError('leyyo.document.not-found', 'No document store of this name', {
@@ -31,11 +31,11 @@ export class DocumentPoolImpl implements DocumentPool {
     return found;
   }
 
-  find(name = 'default'): DocumentStore | undefined {
+  find(name = DOCUMENT_DEFAULT_NAME): DocumentBase | undefined {
     return this._connections.get(name);
   }
 
-  list(): DocumentStore[] {
+  list(): DocumentBase[] {
     return [...this._connections.values()];
   }
 
@@ -49,11 +49,16 @@ export class DocumentPoolImpl implements DocumentPool {
     this._pending.add(setup);
   }
 
+  /** Forgets a setup that was built outside the pool (`DocumentSetup.$leyyo.build()`). */
+  untrack(setup: object): void {
+    this._pending.delete(setup);
+  }
+
   /**
    * Adds an attached store.
    * @throws {DeveloperError} `leyyo.document.duplicate-name`.
    */
-  add(setup: object, connection: DocumentStore): void {
+  add(setup: object, connection: DocumentBase): void {
     this._pending.delete(setup);
     if (this._connections.has(connection.name)) {
       throw new DeveloperError(

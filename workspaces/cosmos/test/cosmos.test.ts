@@ -6,26 +6,24 @@ import {
   documentUniqueSuite,
   type DocumentSuiteFactory,
 } from '@leyyo/document/testing';
-import { CosmosStore } from '@leyyo/document-cosmos';
+import { DocumentCosmos, type DocumentCosmosOptions } from '@leyyo/document-cosmos';
 
-// Runs against an account or the emulator when COSMOS_ENDPOINT is set, with COSMOS_KEY and
-// COSMOS_DATABASE (`leyyo_test` by default); skipped otherwise. Each run creates a container of
+// Runs against an account or the emulator when DOCUMENT_COSMOS_ENDPOINT is set, with DOCUMENT_COSMOS_KEY and
+// DOCUMENT_COSMOS_DATABASE (`leyyo_test` by default); skipped otherwise. Each run creates a container of
 // its own and deletes it at the end. The Linux emulator (vnext-preview) runs it locally:
-// COSMOS_ENDPOINT=http://localhost:8081 and its well-known key.
+// DOCUMENT_COSMOS_ENDPOINT=http://localhost:8081 and its well-known key.
 const env = process.env;
-const endpoint = env['COSMOS_ENDPOINT'];
+const endpoint = env['DOCUMENT_COSMOS_ENDPOINT'];
 
-const options = (
-  container: string,
-): Parameters<ReturnType<typeof CosmosStore.create>['cosmos']>[0] => ({
+const options = (container: string): DocumentCosmosOptions => ({
   endpoint: endpoint ?? '',
-  key: env['COSMOS_KEY'] ?? '',
-  database: env['COSMOS_DATABASE'] ?? 'leyyo_test',
+  key: env['DOCUMENT_COSMOS_KEY'] ?? '',
+  database: env['DOCUMENT_COSMOS_DATABASE'] ?? 'leyyo_test',
   container,
 });
 
 const create: DocumentSuiteFactory = async (name) => {
-  const store = CosmosStore.create(name.replaceAll('_', '-')).cosmos(options(name)).attach();
+  const store = DocumentCosmos.create(name.replaceAll('_', '-')).configure(options(name)).attach();
   await store.connect();
   const collection = store.collection(name);
   await collection.ensureCollection();
@@ -46,10 +44,10 @@ describe.skipIf(endpoint === undefined)(
 
     describe('[2.6] partitions', () => {
       // Keys are `{tenant}::{id}`; the tenant is the partition key value.
-      const partitioned = async (name: string): Promise<CosmosStore> => {
-        const store = CosmosStore.create(name)
-          .cosmos(options(name.replaceAll('-', '_')))
-          .partitioner((_, key) => key.split('::')[0] ?? key)
+      const partitioned = async (name: string): Promise<DocumentCosmos> => {
+        const store = DocumentCosmos.create(name)
+          .configure(options(name.replaceAll('-', '_')))
+          .native({ partitioner: (_, key) => key.split('::')[0] ?? key })
           .attach();
         await store.connect();
         await store.collection('records').ensureCollection();

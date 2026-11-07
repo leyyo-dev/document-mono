@@ -51,5 +51,13 @@ export {
   type DocumentScalar,
   type DocumentWhere,
 } from './query.ts';
-export { DocumentSetup, type DocumentFactory } from './setup.ts';
-export { DocumentStore, type DocumentCapabilities, type DocumentTransaction } from './store.ts';
+export { DocumentSetup, type DocumentFactory, type DocumentSetupLeyyo } from './setup.ts';
+export {
+  DOCUMENT_DEFAULT_NAME,
+  DocumentBase,
+  type DocumentBaseLeyyo,
+  type DocumentCapabilities,
+  type DocumentOptions,
+  type DocumentSettings,
+  type DocumentTransaction,
+} from './base.ts';

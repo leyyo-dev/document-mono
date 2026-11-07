@@ -1,12 +1,15 @@
 import './guard.ts';
 
-export { CouchbaseConfig } from './config/couchbase.config.ts';
+export {
+  DOCUMENT_COUCHBASE_CONFIG,
+  DocumentCouchbaseConfig,
+  type DocumentCouchbaseOptions,
+} from './config.ts';
 export {
   CouchbaseCollection,
-  CouchbaseSetup,
-  CouchbaseStore,
-  type CouchbaseOptions,
-  type CouchbaseSetupOptions,
+  DocumentCouchbase,
+  DocumentCouchbaseSetup,
+  type DocumentCouchbaseNative,
 } from './couchbase.ts';
 // The only Couchbase SDK of the process; applications import it from here.
 export { default as couchbase } from 'couchbase';

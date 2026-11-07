@@ -44,13 +44,19 @@ npm install @leyyo/core @leyyo/document @leyyo/document-mongodb
 ```
 
 ```ts
-MongoStore.create('main').attach(); // MONGODB_URL, _DATABASE, _USERNAME, _PASSWORD
-MongoStore.create('archive').mongo({ url, database: 'archive', maxPoolSize: 20 }).attach();
+import { DOCUMENT_MONGODB_CONFIG, DocumentMongodb } from '@leyyo/document-mongodb';
+
+DocumentMongodb.create().configure(DOCUMENT_MONGODB_CONFIG).attach(); // DOCUMENT_MONGODB_*
+DocumentMongodb.create('archive')
+  .configure({ url, database: 'archive' })
+  .native({ maxPoolSize: 20 }) // the driver's client options
+  .attach();
 ```
 
-- `.mongo({ ... })` takes the driver's client options as well. `MongoConfig` (`MONGODB_*`) is
-  read only when the code leaves out the URL or the database; the URL and the password are
-  secrets.
+- `DocumentMongodbConfig` reads `DOCUMENT_MONGODB_URL`, `_DATABASE`, `_USERNAME`, `_PASSWORD` and
+  `_SCAN_LIMIT`; the URL and the password are secrets, and the driver reads no variable of its
+  own, so there are no aliases. `.native(...)` takes the driver's client options (`auth`, TLS,
+  pool sizes).
 - A document is kept as `{ _id: key, _cas, ...body }`. A body or a patch never writes `_id` or
   `_cas` (`leyyo.document.mongodb.reserved-field`). A document written by another program without
   `_cas` reads without a CAS and gets one on its next write. Keys are strings; documents with an
@@ -69,7 +75,7 @@ MongoStore.create('archive').mongo({ url, database: 'archive', maxPoolSize: 20 }
 - Transactions need a replica set or a sharded cluster; a standalone server refuses them.
 - Sorting follows MongoDB: a list sorts by its least or greatest element, and types sort in BSON
   order.
-- Tests: `MONGODB_URL='mongodb://127.0.0.1:57027/?directConnection=true' npm test` runs the shared
+- Tests: `DOCUMENT_MONGODB_URL='mongodb://127.0.0.1:27017/?directConnection=true' npm test` runs the shared
   suite in a collection of its own in `leyyo_test`, dropped at the end. A single-node replica set
   for it:
 
@@ -77,3 +83,38 @@ MongoStore.create('archive').mongo({ url, database: 'archive', maxPoolSize: 20 }
   docker run -d --name documentmono-mongo -p 57027:27017 mongo:8 --replSet rs0 --bind_ip_all
   docker exec documentmono-mongo mongosh --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
   ```
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                           | Type                 | Default    | Secret | Aliases |
+| ----------------------------- | -------------------- | ---------- | ------ | ------- |
+| `DOCUMENT_MONGODB_URL`        | text                 | (required) | secret |         |
+| `DOCUMENT_MONGODB_DATABASE`   | text                 | (required) |        |         |
+| `DOCUMENT_MONGODB_USERNAME`   | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_MONGODB_PASSWORD`   | text \| undefined    | (optional) | secret |         |
+| `DOCUMENT_MONGODB_SCAN_LIMIT` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                      | Message                                                                                      |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `leyyo.document.mongodb.not-read`         | A transaction replaces or removes only records it read itself                                |
+| `leyyo.document.mongodb.reserved-field`   | A document of the MongoDB store never writes _id or _cas; the key and the CAS are kept there |
+| `leyyo.document.mongodb.unique-condition` | A unique index of MongoDB takes equality, booleans, ranges and presence as its conditions    |
+| `leyyo.document.not-open`                 | The MongoDB client exists once the store is connected                                        |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

@@ -1,11 +1,12 @@
-import { BaseError, config, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
   DocumentExistsError,
   DocumentMissingError,
   DocumentSetup,
-  DocumentStore,
+  type DocumentSettings,
+  DocumentBase,
   DocumentStoreError,
   DocumentUnavailableError,
   BufferedTransaction,
@@ -36,19 +37,8 @@ import {
   type OperationResponse,
 } from '@azure/cosmos';
 import { createHash } from 'node:crypto';
-import { CosmosConfig } from './config/cosmos.config.ts';
+import { DocumentCosmosConfig, type DocumentCosmosOptions } from './config.ts';
 import { BODY, CosmosSql } from './sql.ts';
-
-/**
- * The options of `.cosmos(...)`: the SDK's client options, the database and the container of the
- * store.
- */
-export interface CosmosOptions extends Partial<CosmosClientOptions> {
-  /** The database; `COSMOS_DATABASE` when missing. */
-  readonly database?: string;
-  /** The container of every collection; `COSMOS_CONTAINER`, else `documents`, when missing. */
-  readonly container?: string;
-}
 
 /**
  * The partition key value of a document, from its collection and key. Documents of one value
@@ -56,27 +46,26 @@ export interface CosmosOptions extends Partial<CosmosClientOptions> {
  */
 export type CosmosPartitioner = (collection: string, key: string) => string;
 
-/** Options a Cosmos DB setup collects, by setup method. */
-export interface CosmosSetupOptions {
-  readonly cosmos?: CosmosOptions;
-  readonly partitioner?: CosmosPartitioner;
-}
-
-/** The setup of `CosmosStore`: `.cosmos(...)`, `.partitioner(...)`, `.attach()`. */
-export class CosmosSetup extends DocumentSetup<CosmosStore, CosmosSetupOptions> {
-  /** The SDK's client options (endpoint, key or credentials, ...), the database and the container. */
-  cosmos(options: CosmosOptions): this {
-    return this.set('cosmos', options);
-  }
-
+/** What `.native(...)` takes: the SDK's client options and the partitioner of the documents. */
+export interface DocumentCosmosNative {
+  /** The SDK's client options (Entra ID credentials, connection policy, ...). */
+  readonly client?: Partial<CosmosClientOptions>;
   /**
    * The partition key value of each document; one value for every document (`_`) when missing.
    * It must give the same value for a key every time.
    */
-  partitioner(partitioner: CosmosPartitioner): this {
-    return this.set('partitioner', partitioner);
-  }
+  readonly partitioner?: CosmosPartitioner;
 }
+
+/**
+ * The setup of `DocumentCosmos`: `.configure(...)`, `.native(...)` with the SDK's client options and the partitioner, `.attach()`.
+ */
+export class DocumentCosmosSetup extends DocumentSetup<
+  DocumentCosmos,
+  DocumentCosmosOptions,
+  DocumentCosmosOptions,
+  DocumentCosmosNative
+> {}
 
 /** An item of the container: the id, the partition, the collection, the key and the body. */
 interface Item {
@@ -212,31 +201,39 @@ function patched(value: DocumentValue, patch: DocumentPatch): DocumentValue {
 
 /**
  * A document store on Azure Cosmos DB, NoSQL API:
- * `CosmosStore.create('main').cosmos({ endpoint, key, database }).attach()`. Missing options come
+ * `DocumentCosmos.create('main').cosmos({ endpoint, key, database }).attach()`. Missing options come
  * from `COSMOS_*` when it connects. Every collection of the store lives in one container
  * partitioned by `/pk`; the partitioner of the setup gives each document its value. A transaction
  * is one transactional batch: it may span collections, but only documents of one partition key
  * value. The CAS is the item's ETag.
  */
-export class CosmosStore extends DocumentStore<CosmosClient> {
-  private readonly _options: CosmosOptions;
+export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOptions> {
+  private readonly _library: DocumentCosmosNative;
   private readonly _partitioner: CosmosPartitioner;
   private _connected: Connected | undefined;
 
-  /** The setup of a Cosmos DB store. */
-  static create(name?: string): CosmosSetup {
-    return new CosmosSetup(name, (o, n) => new CosmosStore(n, o));
+  /** The setup of a Cosmos store. */
+  static create(name?: string): DocumentCosmosSetup {
+    return new DocumentCosmosSetup(
+      name,
+      (settings, n, library) => new DocumentCosmos(n, settings, library),
+      DocumentCosmosConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<CosmosSetupOptions>) {
-    super('cosmos', name);
-    this._options = options.cosmos ?? {};
-    this._partitioner = options.partitioner ?? (() => COSMOS_DEFAULT_PARTITION);
+  protected constructor(
+    name: string,
+    settings: DocumentSettings<DocumentCosmosOptions, DocumentCosmosOptions>,
+    library: DocumentCosmosNative | undefined,
+  ) {
+    super('cosmos', name, settings, library);
+    this._library = library ?? {};
+    this._partitioner = this._library.partitioner ?? (() => COSMOS_DEFAULT_PARTITION);
   }
 
   /**
    * The SDK's client.
-   * @throws {DeveloperError} `leyyo.document.cosmos.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.document.not-open` before `connect`.
    */
   get native(): CosmosClient {
     return this.connected.client;
@@ -261,12 +258,12 @@ export class CosmosStore extends DocumentStore<CosmosClient> {
 
   /**
    * The client, the database and the container.
-   * @throws {DeveloperError} `leyyo.document.cosmos.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.document.not-open` before `connect`.
    */
   get connected(): Connected {
     if (this._connected === undefined) {
       throw new DeveloperError(
-        'leyyo.document.cosmos.not-connected',
+        'leyyo.document.not-open',
         'The Cosmos DB client exists once the store is connected',
         { store: this.name },
       );
@@ -291,35 +288,16 @@ export class CosmosStore extends DocumentStore<CosmosClient> {
 
   /**
    * Creates the client and reads the account, so a store that cannot be reached fails here.
-   * @throws {DeveloperError} `leyyo.document.cosmos.missing-options` when the endpoint or the
-   * database is given neither in code nor in `COSMOS_*`.
+   * @throws {ConfigLoadError} when the config of the store is missing or wrong.
    */
   async connect(): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
-    const { database, ...options } = this._options;
-    const { container, ...rest } = options;
-    const section: Partial<CosmosConfig> =
-      rest.endpoint === undefined || database === undefined || container === undefined
-        ? config.get(CosmosConfig)
-        : {};
-    const endpoint = rest.endpoint ?? section.endpoint;
-    const target = { endpoint, database: database ?? section.database };
-    if (target.endpoint === undefined || target.database === undefined) {
-      throw new DeveloperError(
-        'leyyo.document.cosmos.missing-options',
-        'Give the Cosmos DB endpoint and database in .cosmos({ endpoint, database }) or COSMOS_*',
-        {
-          store: this.name,
-          missing: Object.keys(target).filter((k) => target[k as 'endpoint'] === undefined),
-        },
-      );
-    }
-    const key = rest.key ?? section.key;
+    const { endpoint, key, database, container } = this.resolved();
     const client = new CosmosClient({
-      ...rest,
-      endpoint: target.endpoint,
+      ...this._library.client,
+      endpoint,
       ...(key === undefined ? {} : { key }),
     });
     try {
@@ -328,11 +306,11 @@ export class CosmosStore extends DocumentStore<CosmosClient> {
       client.dispose();
       throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
     }
-    const db = client.database(target.database);
+    const db = client.database(database);
     this._connected = {
       client,
       database: db,
-      container: db.container(container ?? section.container ?? DEFAULT_CONTAINER),
+      container: db.container(container ?? DEFAULT_CONTAINER),
     };
   }
 
@@ -526,17 +504,17 @@ export class CosmosStore extends DocumentStore<CosmosClient> {
 }
 
 /**
- * A collection of `CosmosStore`: the items of the store's container whose `c` is its name, each
+ * A collection of `DocumentCosmos`: the items of the store's container whose `c` is its name, each
  * in the partition the store's partitioner gives it.
  */
 export class CosmosCollection extends DocumentCollection<Container> {
-  private readonly _store: CosmosStore;
+  private readonly _store: DocumentCosmos;
 
   /**
    * Takes the store and the name.
    * @throws {DeveloperError} `leyyo.document.invalid-collection`.
    */
-  constructor(store: CosmosStore, name: string) {
+  constructor(store: DocumentCosmos, name: string) {
     super(store, name);
     this._store = store;
   }

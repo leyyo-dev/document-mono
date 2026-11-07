@@ -1,11 +1,12 @@
-import { BaseError, config, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
   DocumentExistsError,
   DocumentMissingError,
   DocumentSetup,
-  DocumentStore,
+  type DocumentSettings,
+  DocumentBase,
   DocumentUnavailableError,
   documentMatcher,
   type DocumentCapabilities,
@@ -39,29 +40,19 @@ import {
   type Filter,
   type MongoClientOptions,
 } from 'mongodb';
-import { MongoConfig } from './config/mongo.config.ts';
+import { DocumentMongodbConfig, type DocumentMongodbOptions } from './config.ts';
 import { MongoFilter } from './filter.ts';
 
-/** The options of `.mongo(...)`: the driver's client options and the database of the collections. */
-export interface MongoOptions extends MongoClientOptions {
-  /** The connection string; `MONGODB_URL` when missing. */
-  readonly url?: string;
-  /** The database; `MONGODB_DATABASE` when missing. */
-  readonly database?: string;
-}
-
-/** Options a MongoDB setup collects, by setup method. */
-export interface MongoSetupOptions {
-  readonly mongo?: MongoOptions;
-}
-
-/** The setup of `MongoStore`: `.mongo(...)`, `.attach()`. */
-export class MongoSetup extends DocumentSetup<MongoStore, MongoSetupOptions> {
-  /** The driver's client options and the database of the collections. */
-  mongo(options: MongoOptions): this {
-    return this.set('mongo', options);
-  }
-}
+/**
+ * The setup of `DocumentMongodb`: `.configure(...)`, `.native(...)` with the driver's client
+ * options (`auth`, TLS, pool sizes, ...), `.attach()`.
+ */
+export class DocumentMongodbSetup extends DocumentSetup<
+  DocumentMongodb,
+  DocumentMongodbOptions,
+  DocumentMongodbOptions,
+  MongoClientOptions
+> {}
 
 /** A document as MongoDB keeps it: the key in `_id`, the CAS in `_cas`, then the body. */
 export interface MongoDocument extends Document {
@@ -139,28 +130,36 @@ function byKey(key: string, cas?: string): Filter<MongoDocument> {
 }
 
 /**
- * A document store on MongoDB: `MongoStore.create('main').mongo({ database }).attach()`. Missing
- * options come from `MONGODB_*` when it connects. A document is stored with its key in `_id` (a
+ * A document store on MongoDB: `DocumentMongodb.create().configure(DOCUMENT_MONGODB_CONFIG).attach()`
+ * reads `DOCUMENT_MONGODB_*`, `.configure({ url, database })` takes the options. A document is stored with its key in `_id` (a
  * string) and its CAS in `_cas`; collections are created by MongoDB on the first write, indexes
  * by a command.
  */
-export class MongoStore extends DocumentStore<MongoClient> {
-  private readonly _options: MongoOptions;
+export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOptions> {
+  private readonly _library: MongoClientOptions;
   private _connected: Connected | undefined;
 
   /** The setup of a MongoDB store. */
-  static create(name?: string): MongoSetup {
-    return new MongoSetup(name, (o, n) => new MongoStore(n, o));
+  static create(name?: string): DocumentMongodbSetup {
+    return new DocumentMongodbSetup(
+      name,
+      (settings, n, library) => new DocumentMongodb(n, settings, library),
+      DocumentMongodbConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<MongoSetupOptions>) {
-    super('mongodb', name);
-    this._options = options.mongo ?? {};
+  protected constructor(
+    name: string,
+    settings: DocumentSettings<DocumentMongodbOptions, DocumentMongodbOptions>,
+    library: MongoClientOptions | undefined,
+  ) {
+    super('mongodb', name, settings, library);
+    this._library = library ?? {};
   }
 
   /**
    * The driver's client.
-   * @throws {DeveloperError} `leyyo.document.mongodb.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.document.not-open` before `connect`.
    */
   get native(): MongoClient {
     return this.connected.client;
@@ -168,12 +167,12 @@ export class MongoStore extends DocumentStore<MongoClient> {
 
   /**
    * The client and the database.
-   * @throws {DeveloperError} `leyyo.document.mongodb.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.document.not-open` before `connect`.
    */
   get connected(): Connected {
     if (this._connected === undefined) {
       throw new DeveloperError(
-        'leyyo.document.mongodb.not-connected',
+        'leyyo.document.not-open',
         'The MongoDB client exists once the store is connected',
         { store: this.name },
       );
@@ -196,39 +195,20 @@ export class MongoStore extends DocumentStore<MongoClient> {
   }
 
   /**
-   * Connects the client and opens the database.
-   * @throws {DeveloperError} `leyyo.document.mongodb.missing-options` when the URL or the
-   * database is given neither in code nor in `MONGODB_*`.
+   * Connects the client and opens the database of the options.
+   * @throws {ConfigLoadError} when the config of the store is missing or wrong.
    */
   async connect(): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
-    const { url, database, ...client } = this._options;
-    // The section is read only when the code leaves out the URL or the database, so a store set
-    // up fully in code needs no MONGODB_* keys; its credentials are in the URL or in `auth`.
-    const section: Partial<MongoConfig> =
-      url !== undefined && database !== undefined ? {} : config.get(MongoConfig);
-    const target = { url: url ?? section.url, database: database ?? section.database };
-    if (target.url === undefined || target.database === undefined) {
-      throw new DeveloperError(
-        'leyyo.document.mongodb.missing-options',
-        'Give the MongoDB URL and database in .mongo({ url, database }) or MONGODB_*',
-        {
-          store: this.name,
-          missing: Object.keys(target).filter((k) => target[k as 'url'] === undefined),
-        },
-      );
-    }
+    const { url, database, username, password } = this.resolved();
+    const client = this._library;
     const auth =
-      client.auth === undefined && section.username !== undefined
-        ? {
-            auth: {
-              username: section.username,
-              ...(section.password === undefined ? {} : { password: section.password }),
-            },
-          }
+      client.auth === undefined && username !== undefined
+        ? { auth: { username, ...(password === undefined ? {} : { password }) } }
         : {};
+    const target = { url, database };
     const opened = new MongoClient(target.url, { ...client, ...auth });
     try {
       await opened.connect();
@@ -367,12 +347,12 @@ class MongoTransaction implements DocumentTransaction {
   }
 }
 
-/** A collection of `MongoStore`. */
+/** A collection of `DocumentMongodb`. */
 export class MongoCollection extends DocumentCollection<Collection<MongoDocument>> {
-  private readonly _store: MongoStore;
+  private readonly _store: DocumentMongodb;
 
   /** Takes the store and the name. */
-  constructor(store: MongoStore, name: string) {
+  constructor(store: DocumentMongodb, name: string) {
     super(store, name);
     this._store = store;
   }

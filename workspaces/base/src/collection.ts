@@ -11,7 +11,7 @@ import {
   type DocumentQuery,
   type DocumentWhere,
 } from './query.ts';
-import type { DocumentStore } from './store.ts';
+import type { DocumentBase } from './base.ts';
 
 /** The body of a document: a JSON object. */
 export type DocumentValue = Record<string, unknown>;
@@ -76,13 +76,13 @@ export abstract class DocumentCollection<N = unknown> {
   /** The name of the collection in its store; snake_case. */
   readonly name: string;
   /** The store it belongs to. */
-  readonly store: DocumentStore;
+  readonly store: DocumentBase;
 
   /**
    * Takes the store and the name.
    * @throws {DeveloperError} `leyyo.document.invalid-collection`.
    */
-  protected constructor(store: DocumentStore, name: string) {
+  protected constructor(store: DocumentBase, name: string) {
     if (!NAME.test(name)) {
       throw new DeveloperError(
         'leyyo.document.invalid-collection',

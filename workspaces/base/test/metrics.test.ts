@@ -7,7 +7,7 @@ import {
   documentMetrics,
   documents,
 } from '@leyyo/document';
-import { MemoryDocumentStore } from '@leyyo/document/testing';
+import { DocumentMemory } from '@leyyo/document/testing';
 
 afterEach(() => {
   documentMetrics.$testReset();
@@ -21,7 +21,7 @@ describe('[9.1] metrics', () => {
     const service = new MetricsService();
     documentMetrics.attach(service);
     documentMetrics.attach(service);
-    const store = MemoryDocumentStore.create('main').attach();
+    const store = DocumentMemory.create('main').configure({}).attach();
     await store.connect();
     const orders = store.collection('orders');
     await orders.insert('a', { n: 1 });

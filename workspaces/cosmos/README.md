@@ -40,20 +40,26 @@ npm install @leyyo/core @leyyo/document @leyyo/document-cosmos
 ```
 
 ```ts
-CosmosStore.create('main').attach(); // COSMOS_ENDPOINT, COSMOS_KEY, COSMOS_DATABASE, COSMOS_CONTAINER
-CosmosStore.create('archive').cosmos({ endpoint, aadCredentials, database: 'archive' }).attach();
+import { DOCUMENT_COSMOS_CONFIG, DocumentCosmos } from '@leyyo/document-cosmos';
+
+DocumentCosmos.create().configure(DOCUMENT_COSMOS_CONFIG).attach(); // DOCUMENT_COSMOS_*
+DocumentCosmos.create('archive')
+  .configure({ endpoint, database: 'archive' })
+  .native({ client: { aadCredentials } }) // the SDK's client options
+  .attach();
 // Keys `{tenant}::{id}`: one partition per tenant, so a tenant's writes share a transaction.
-CosmosStore.create('sales')
-  .partitioner((collection, key) => key.split('::')[0] ?? key)
+DocumentCosmos.create('sales')
+  .configure(DOCUMENT_COSMOS_CONFIG) // DOCUMENT_COSMOS_SALES_*
+  .native({ partitioner: (collection, key) => key.split('::')[0] ?? key })
   .attach();
 ```
 
-- `.cosmos({ ... })` takes the SDK's client options as well (`key`, or `aadCredentials` for Entra
-  ID). `CosmosConfig` (`COSMOS_*`) is read when the code gives no endpoint or no database; the key
-  is a secret.
-- Every collection of a store lives in one container (`container` of `.cosmos(...)`,
-  `COSMOS_CONTAINER`, `documents` by default) partitioned by `/pk`. The setup's
-  `.partitioner((collection, key) => string)` gives each document its partition key value, the
+- `DocumentCosmosConfig` reads `DOCUMENT_COSMOS_ENDPOINT`, `_KEY` (a secret), `_DATABASE`,
+  `_CONTAINER` and `_SCAN_LIMIT`; the SDK reads no variable of its own. `.native(...)` takes the
+  SDK's client options (`client`, e.g. `aadCredentials` for Entra ID) and the partitioner.
+- Every collection of a store lives in one container (`container` of the options,
+  `DOCUMENT_COSMOS_CONTAINER`, `documents` by default) partitioned by `/pk`. The `partitioner` of
+  `.native(...)`, `(collection, key) => string`, gives each document its partition key value, the
   same for a key every time; without one every document has `_`, one logical partition of at
   most 20 GB. `collection.ensureCollection()` creates the database and the container
   (`ensureContainer()` is its old name); run it from a command, never on connect.
@@ -78,7 +84,44 @@ CosmosStore.create('sales')
 - A counter is a document `{ value }`, added to by a patch (`incr`), so it is atomic. `patch`
   replaces the document under the ETag it read.
 - Tests: the SQL and the ids are checked as text (`test/sql.test.ts`); the shared suite and the
-  partition tests run when `COSMOS_ENDPOINT` (with `COSMOS_KEY` and `COSMOS_DATABASE`) names an
+  partition tests run when `DOCUMENT_COSMOS_ENDPOINT` (with `DOCUMENT_COSMOS_KEY` and `DOCUMENT_COSMOS_DATABASE`) names an
   account or the emulator. They pass on the Linux emulator
   (`mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview`, HTTP on 8081, its
   well-known key); not yet on a real account.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                          | Type                 | Default    | Secret | Aliases |
+| ---------------------------- | -------------------- | ---------- | ------ | ------- |
+| `DOCUMENT_COSMOS_ENDPOINT`   | text                 | (required) |        |         |
+| `DOCUMENT_COSMOS_KEY`        | text \| undefined    | (optional) | secret |         |
+| `DOCUMENT_COSMOS_DATABASE`   | text                 | (required) |        |         |
+| `DOCUMENT_COSMOS_CONTAINER`  | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_COSMOS_SCAN_LIMIT` | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                          | Message                                                                         |
+| --------------------------------------------- | ------------------------------------------------------------------------------- |
+| `leyyo.document.cosmos.cross-partition`       | A Cosmos DB transaction holds documents of one partition key value only         |
+| `leyyo.document.cosmos.foreign-collection`    | A transaction writes only collections of its own store                          |
+| `leyyo.document.cosmos.invalid-partition`     | The partitioner of a Cosmos DB store gives a string that is not empty           |
+| `leyyo.document.cosmos.no-groups`             | Cosmos DB groups are run by the base                                            |
+| `leyyo.document.cosmos.transaction-too-large` | A Cosmos DB transaction holds at most ${String(MAX_BATCH_OPERATIONS)} documents |
+| `leyyo.document.not-open`                     | The Cosmos DB client exists once the store is connected                         |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

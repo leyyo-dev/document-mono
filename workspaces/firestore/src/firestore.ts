@@ -1,4 +1,4 @@
-import { BaseError, config, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError } from '@leyyo/core';
 import {
   BufferedTransaction,
   DocumentChangedError,
@@ -6,7 +6,8 @@ import {
   DocumentExistsError,
   DocumentMissingError,
   DocumentSetup,
-  DocumentStore,
+  type DocumentSettings,
+  DocumentBase,
   DocumentStoreError,
   DocumentUnavailableError,
   documentMatcher,
@@ -37,7 +38,7 @@ import type {
   WhereFilterOp,
 } from '@google-cloud/firestore';
 import firestoreApi from '@google-cloud/firestore-api';
-import { FirestoreConfig } from './config/firestore.config.ts';
+import { DocumentFirestoreConfig, type DocumentFirestoreOptions } from './config.ts';
 
 // Both SDK packages are CommonJS: Node loads them only through their default export, never by
 // named imports (the source passes under Vitest, the build would fail at its first import).
@@ -47,24 +48,15 @@ type FieldPath = InstanceType<typeof FieldPath>;
 type Firestore = InstanceType<typeof Firestore>;
 type Timestamp = InstanceType<typeof Timestamp>;
 
-/** The options of `.firestore(...)`: the SDK's settings, and the emulator for local runs. */
-export interface FirestoreOptions extends Settings {
-  /** `host:port` of the Firestore emulator; `FIRESTORE_EMULATOR_HOST` when missing. */
-  readonly emulatorHost?: string;
-}
-
-/** Options a Firestore setup collects, by setup method. */
-export interface FirestoreSetupOptions {
-  readonly firestore?: FirestoreOptions;
-}
-
-/** The setup of `FirestoreStore`: `.firestore(...)`, `.attach()`. */
-export class FirestoreSetup extends DocumentSetup<FirestoreStore, FirestoreSetupOptions> {
-  /** The SDK's settings (project, database, credentials, ...) and the emulator. */
-  firestore(options: FirestoreOptions): this {
-    return this.set('firestore', options);
-  }
-}
+/**
+ * The setup of `DocumentFirestore`: `.configure(...)`, `.native(...)` with the SDK's settings (credentials, ...), `.attach()`.
+ */
+export class DocumentFirestoreSetup extends DocumentSetup<
+  DocumentFirestore,
+  DocumentFirestoreOptions,
+  DocumentFirestoreOptions,
+  Settings
+> {}
 
 /** A Firestore filter: the field, the operator and the value. */
 type Filter = readonly [FieldPath, WhereFilterOp, unknown];
@@ -181,35 +173,43 @@ function patched(value: DocumentValue, patch: DocumentPatch): DocumentValue {
 
 /**
  * A document store on Cloud Firestore (Native mode):
- * `FirestoreStore.create('main').firestore({ projectId }).attach()`. Missing settings come from
+ * `DocumentFirestore.create('main').firestore({ projectId }).attach()`. Missing settings come from
  * `FIRESTORE_*` when it connects. A collection is a root collection, a key a document id
  * (escaped where Firestore forbids it), the CAS the update time. Conditions Firestore answers run
  * there; the rest (substrings, patterns, `any`, object keys, ...) runs on the scan path of the base.
  */
-export class FirestoreStore extends DocumentStore<Firestore> {
-  private readonly _options: FirestoreOptions;
+export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestoreOptions> {
+  private readonly _library: Settings;
   private _db: Firestore | undefined;
   private _settings: Settings = {};
   private _isEmulator = false;
 
   /** The setup of a Firestore store. */
-  static create(name?: string): FirestoreSetup {
-    return new FirestoreSetup(name, (o, n) => new FirestoreStore(n, o));
+  static create(name?: string): DocumentFirestoreSetup {
+    return new DocumentFirestoreSetup(
+      name,
+      (settings, n, library) => new DocumentFirestore(n, settings, library),
+      DocumentFirestoreConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<FirestoreSetupOptions>) {
-    super('firestore', name);
-    this._options = options.firestore ?? {};
+  protected constructor(
+    name: string,
+    settings: DocumentSettings<DocumentFirestoreOptions, DocumentFirestoreOptions>,
+    library: Settings | undefined,
+  ) {
+    super('firestore', name, settings, library);
+    this._library = library ?? {};
   }
 
   /**
    * The SDK's client.
-   * @throws {DeveloperError} `leyyo.document.firestore.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.document.not-open` before `connect`.
    */
   get native(): Firestore {
     if (this._db === undefined) {
       throw new DeveloperError(
-        'leyyo.document.firestore.not-connected',
+        'leyyo.document.not-open',
         'The Firestore client exists once the store is connected',
         { store: this.name },
       );
@@ -241,23 +241,21 @@ export class FirestoreStore extends DocumentStore<Firestore> {
     return { hasUniqueIndexes: false, hasTransactions: true, hasDateType: false };
   }
 
-  /** Creates the client and reads one document, so a store that cannot be reached fails here. */
+  /**
+   * Creates the client and reads one document, so a store that cannot be reached fails here.
+   * @throws {ConfigLoadError} when the config of the store is wrong.
+   */
   async connect(): Promise<void> {
     if (this._db !== undefined) {
       return;
     }
-    const { emulatorHost, ...settings } = this._options;
-    const section: Partial<FirestoreConfig> =
-      settings.projectId === undefined ? config.get(FirestoreConfig) : {};
-    const projectId = settings.projectId ?? section.projectId;
-    const databaseId = settings.databaseId ?? section.databaseId;
-    const emulator = emulatorHost ?? section.emulatorHost;
+    const { projectId, databaseId, emulatorHost } = this.resolved();
     const resolved: Settings = {
       ignoreUndefinedProperties: true,
-      ...settings,
+      ...this._library,
       ...(projectId === undefined ? {} : { projectId }),
       ...(databaseId === undefined ? {} : { databaseId }),
-      ...(emulator === undefined ? {} : { host: emulator, ssl: false }),
+      ...(emulatorHost === undefined ? {} : { host: emulatorHost, ssl: false }),
     };
     const db = new Firestore(resolved);
     try {
@@ -266,7 +264,7 @@ export class FirestoreStore extends DocumentStore<Firestore> {
       await db.terminate().catch(() => undefined);
       throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
     }
-    this._isEmulator = emulator !== undefined;
+    this._isEmulator = emulatorHost !== undefined;
     this._settings = resolved;
     this._db = db;
   }
@@ -342,15 +340,15 @@ export class FirestoreStore extends DocumentStore<Firestore> {
   }
 }
 
-/** A collection of `FirestoreStore`: a root collection of the database. */
+/** A collection of `DocumentFirestore`: a root collection of the database. */
 export class FirestoreCollection extends DocumentCollection<CollectionReference> {
-  private readonly _store: FirestoreStore;
+  private readonly _store: DocumentFirestore;
 
   /**
    * Takes the store and the name.
    * @throws {DeveloperError} `leyyo.document.invalid-collection`.
    */
-  constructor(store: FirestoreStore, name: string) {
+  constructor(store: DocumentFirestore, name: string) {
     super(store, name);
     this._store = store;
   }

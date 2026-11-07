@@ -5,20 +5,16 @@ import {
   documentUniqueSuite,
   type DocumentSuiteFactory,
 } from '@leyyo/document/testing';
-import { DynamoStore } from '@leyyo/document-dynamodb';
+import { DocumentDynamodb } from '@leyyo/document-dynamodb';
 
-// Runs against DynamoDB Local when DYNAMODB_ENDPOINT is set (`http://host:port`), skipped
+// Runs against DynamoDB Local when DOCUMENT_DYNAMODB_ENDPOINT is set (`http://host:port`), skipped
 // otherwise. Each run creates a table of its own and deletes it at the end.
-const endpoint = process.env['DYNAMODB_ENDPOINT'];
+const endpoint = process.env['DOCUMENT_DYNAMODB_ENDPOINT'];
 
 const create: DocumentSuiteFactory = async (name) => {
-  const store = DynamoStore.create(name.replaceAll('_', '-'))
-    .dynamo({
-      endpoint: endpoint ?? '',
-      region: 'local',
-      tablePrefix: 'leyyo_test_',
-      credentials: { accessKeyId: 'local', secretAccessKey: 'local' },
-    })
+  const store = DocumentDynamodb.create(name.replaceAll('_', '-'))
+    .configure({ endpoint: endpoint ?? '', region: 'local', tablePrefix: 'leyyo_test_' })
+    .native({ credentials: { accessKeyId: 'local', secretAccessKey: 'local' } })
     .attach();
   await store.connect();
   const collection = store.collection(name);

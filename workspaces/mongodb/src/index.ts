@@ -1,13 +1,15 @@
 import './guard.ts';
 
-export { MongoConfig } from './config/mongo.config.ts';
 export {
+  DOCUMENT_MONGODB_CONFIG,
+  DocumentMongodbConfig,
+  type DocumentMongodbOptions,
+} from './config.ts';
+export {
+  DocumentMongodb,
+  DocumentMongodbSetup,
   MongoCollection,
-  MongoSetup,
-  MongoStore,
   type MongoDocument,
-  type MongoOptions,
-  type MongoSetupOptions,
 } from './mongodb.ts';
 // The only MongoDB driver of the process; applications import it from here.
 export * as mongodb from 'mongodb';

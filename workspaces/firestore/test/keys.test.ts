@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { documents } from '@leyyo/document';
-import { FirestoreStore, type FirestoreCollection } from '@leyyo/document-firestore';
+import { DocumentFirestore, type FirestoreCollection } from '@leyyo/document-firestore';
 
 // What only the Firestore store does; against the emulator of FIRESTORE_EMULATOR_HOST.
 const emulatorHost = process.env['FIRESTORE_EMULATOR_HOST'];
@@ -9,9 +9,8 @@ describe.skipIf(emulatorHost === undefined)('[4.1] keys and native queries', () 
   let col: FirestoreCollection;
 
   beforeAll(async () => {
-    const store = FirestoreStore.create('keys')
-      .firestore({ projectId: 'leyyo-test', emulatorHost: emulatorHost ?? '' })
-      .scanLimit(5)
+    const store = DocumentFirestore.create('keys')
+      .configure({ projectId: 'leyyo-test', emulatorHost: emulatorHost ?? '', scanLimit: 5 })
       .attach();
     await store.connect();
     col = store.collection(`keys_${String(process.pid)}_${String(Date.now())}`);
@@ -19,7 +18,7 @@ describe.skipIf(emulatorHost === undefined)('[4.1] keys and native queries', () 
 
   afterAll(async () => {
     if (col.store.isConnected) {
-      await (col.store as FirestoreStore).native.recursiveDelete(col.native);
+      await (col.store as DocumentFirestore).native.recursiveDelete(col.native);
       await col.store.close();
     }
     documents.$testReset();

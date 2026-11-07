@@ -29,9 +29,9 @@ keys, values and queries, and turns failures into its own errors.
 
 ```ts
 import { documents } from '@leyyo/document';
-import { CouchbaseStore } from '@leyyo/document-couchbase';
+import { DOCUMENT_COUCHBASE_CONFIG, DocumentCouchbase } from '@leyyo/document-couchbase';
 
-CouchbaseStore.create('main').attach(); // COUCHBASE_*, read when it connects at bootstrap
+DocumentCouchbase.create().configure(DOCUMENT_COUCHBASE_CONFIG).attach(); // `main`, DOCUMENT_COUCHBASE_*
 
 const products = documents.get('main').collection('products');
 const record = await products.get('p1'); // { key, value, cas } | undefined
@@ -66,7 +66,7 @@ anything else.
 What a store cannot run itself, the base runs: the driver splits the conditions (`splitWhere`)
 and may say it cannot order or group a query (`canOrder`, `canGroup`); the base then reads the
 driver's `scan` and applies the rest with `documentMatcher`, the same evaluator the memory store
-uses. One call reads at most `store.scanLimit` documents (10 000, `.scanLimit(n)` on the setup,
+uses. One call reads at most `store.scanLimit` documents (10 000, `scanLimit` of the options,
 `0` refuses), else `DocumentScanLimitError`; the first scan of each shape is logged at `info`.
 Drivers whose stores take no interactive transactions use `BufferedTransaction`: reads at once,
 writes kept and committed by the driver under the CAS they read.
@@ -81,9 +81,26 @@ with `DocumentExistsError`, the index's name in its params (`index`), also insid
 MongoDB and the memory store enforce them (`hasUniqueIndexes`); the other stores refuse
 one (`leyyo.document.no-unique-indexes`).
 
-`@leyyo/document/testing` has `MemoryDocumentStore` (for tests of code that uses a store; with
-`.narrow()` it answers nothing itself, so every query takes the scan path and every transaction
-is buffered) and `documentSuite` and `documentUniqueSuite`, the tests every driver passes.
+`@leyyo/document/testing` has `DocumentMemory` (for tests of code that uses a store:
+`DocumentMemory.create().configure({}).attach()`; with `isNarrow: true` it answers nothing itself,
+so every query takes the scan path and every transaction is buffered) and `documentSuite` and
+`documentUniqueSuite`, the tests every driver passes.
+
+## Setup
+
+Every driver (the leyyo `dsr` rule) has a class `Document{Driver}` on `DocumentBase<N, O, C>`, its
+setup `Document{Driver}Setup`, an options type `Document{Driver}Options` (with `scanLimit`), a
+config class `Document{Driver}Config` and its FQN `DOCUMENT_{DRIVER}_CONFIG`. `create(name?)` gives
+the setup; the name is `main` without one.
+
+| Method              | Takes                                                                               |
+| ------------------- | ----------------------------------------------------------------------------------- |
+| `.configure(value)` | required, once: the options, or the config (FQN, class or arrow), read at bootstrap |
+| `.native(options)`  | optional, once: the library's own options                                           |
+| `.attach()`         | adds the store to the pool (`documents.get(name)`); it opens at bootstrap           |
+
+The config of a driver is an on-demand section: an application that gives options sets none of
+its keys. A store named other than `main` reads `DOCUMENT_{DRIVER}_{NAME}_*`.
 
 ## Health and metrics
 
@@ -102,3 +119,59 @@ operations of the collections and the stores on the metrics endpoint:
 `DocumentMissingError`), `conflict` (`DocumentExistsError`, `DocumentChangedError`) or `error`.
 Keys and queries never become labels, and `ping` is not measured. Without `@leyyo/app-infra`
 nothing is measured.
+
+<!-- lists:start -->
+
+## Environment variables
+
+None: the package reads no environment variable.
+
+## Errors
+
+The error classes the package defines.
+
+| Error                      | Extends                     | Message                                                                  |
+| -------------------------- | --------------------------- | ------------------------------------------------------------------------ |
+| `DocumentChangedError`     | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read             |
+| `DocumentExistsError`      | `ConflictError`             | Document {{key}} already exists in {{collection}}                        |
+| `DocumentMissingError`     | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                        |
+| `DocumentScanLimitError`   | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}}) |
+| `DocumentStoreError`       | `BaseError`                 | Document store {{store}} failed ({{op}})                                 |
+| `DocumentUnavailableError` | `ServiceUnavailableError`   | Document store {{store}} is unavailable ({{op}})                         |
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                | Message                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------- |
+| `leyyo.document.attached`           | This document setup is already attached; create a new one                    |
+| `leyyo.document.duplicate-name`     | A document store of this name is already attached                            |
+| `leyyo.document.invalid-collection` | A collection name is letters, digits and underscores, starting with a letter |
+| `leyyo.document.invalid-condition`  | any needs a condition                                                        |
+| `leyyo.document.invalid-group`      |                                                                              |
+| `leyyo.document.invalid-increment`  | A counter step is a positive integer and its start a non-negative one        |
+| `leyyo.document.invalid-index`      | An index has a valid name and at least one field                             |
+| `leyyo.document.invalid-key`        | A document key is not empty and at most ${String(MAX_KEY_BYTES)} bytes       |
+| `leyyo.document.invalid-name`       | A document store name is kebab-case                                          |
+| `leyyo.document.invalid-path`       | A document path is not valid                                                 |
+| `leyyo.document.invalid-scan-limit` | A scan limit is a non-negative integer                                       |
+| `leyyo.document.invalid-value`      | A document is a JSON object                                                  |
+| `leyyo.document.invalid-window`     | limit and offset are non-negative integers                                   |
+| `leyyo.document.missing-options`    | A document setup needs .configure(...) before .attach()                      |
+| `leyyo.document.no-scan`            | This driver left a query to the base but cannot scan its collection          |
+| `leyyo.document.no-transactions`    | This document store has no transactions                                      |
+| `leyyo.document.no-unique-indexes`  | This document store enforces no unique indexes                               |
+| `leyyo.document.not-attached`       | A document setup was created but never attached                              |
+| `leyyo.document.not-found`          | No document store of this name                                               |
+| `leyyo.document.not-read`           | A transaction replaces or removes only records it read itself                |
+| `leyyo.document.repeated-option`    | .${method}() can be called once on a document setup                          |
+
+## Literals
+
+| Type                | List                     | Values                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DocumentAggregate` | `DocumentAggregateItems` | `count`, `sum`, `avg`, `min`, `max`                                                                                                                                                                                                                                                                                                                                           |
+| `DocumentOp`        | `DocumentOpItems`        | `null`, `not-null`, `undefined`, `not-undefined`, `true`, `false`, `empty-array`, `not-empty-array`, `eq`, `not-eq`, `gt`, `gte`, `lt`, `lte`, `starts`, `not-starts`, `ends`, `not-ends`, `matches`, `not-matches`, `contains`, `not-contains`, `between`, `not-between`, `in`, `not-in`, `includes`, `not-includes`, `intersects`, `not-intersects`, `exists`, `not-exists` |
+
+<!-- lists:end -->

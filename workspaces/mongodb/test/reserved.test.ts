@@ -1,20 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DeveloperError } from '@leyyo/core';
 import { documents } from '@leyyo/document';
-import { MongoStore, type MongoCollection } from '@leyyo/document-mongodb';
+import { DocumentMongodb, type MongoCollection } from '@leyyo/document-mongodb';
 
-// What only the MongoDB store does; against the server of MONGODB_URL, skipped without it.
+// What only the MongoDB store does; against the server of DOCUMENT_MONGODB_URL, skipped without it.
 const env = process.env;
-const url = env['MONGODB_URL'];
-const database = env['MONGODB_DATABASE'] ?? 'leyyo_test';
+const url = env['DOCUMENT_MONGODB_URL'];
+const database = env['DOCUMENT_MONGODB_DATABASE'] ?? 'leyyo_test';
 
 describe.skipIf(url === undefined)('[4.1] reserved fields', () => {
   let col: MongoCollection;
-  let store: MongoStore | undefined;
+  let store: DocumentMongodb | undefined;
 
   beforeAll(async () => {
-    store = MongoStore.create('reserved')
-      .mongo({ url: url ?? '', database })
+    store = DocumentMongodb.create('reserved')
+      .configure({ url: url ?? '', database })
       .attach();
     await store.connect();
     col = store.collection(`reserved_${String(process.pid)}_${String(Date.now())}`);
