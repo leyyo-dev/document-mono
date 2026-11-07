@@ -4,7 +4,7 @@
 
 Status: D1 to D5 built on 2026-11-07 in the base, with `canOrder` given the native conditions
 too; D6 and D7 in the Firestore and DynamoDB drivers.
-The open questions of 1.4 took the proposed answers until decided: the scan limit is on, 10 000.
+The questions of 1.4 are decided.
 
 ### 1.1 The problem
 
@@ -132,11 +132,12 @@ starting with `_`. `get`, `find` and the transaction return the original key.
    partition key.
 4. Cosmos DB and CouchDB only when a project asks for them (D6).
 
-### 1.4 Open questions
+### 1.4 Questions, decided
 
-1. The scan limit: 10 000 by default and on, or `0` (off) by default so every scan is opted into?
-2. Cosmos DB and CouchDB: keep them in `workspaces.md` as stores without transactions, or drop
-   them until a project needs one?
+1. The scan limit: on, 10 000 by default (decided on 2026-11-07, the user left it to the
+   maintainer). A store whose callers must never scan sets `.scanLimit(0)`.
+2. Stores without transactions: Cosmos DB is written (`@leyyo/document-cosmos`, 2026-11-07);
+   CouchDB stays in `workspaces.md` until a project needs it.
 3. Unique indexes: decided and built on 2026-11-07. `DocumentIndex.unique`; MongoDB
    and the memory store enforce it and report `hasUniqueIndexes: true`, the other stores refuse
    it; a duplicate is `DocumentExistsError` with `index` in its params; `documentUniqueSuite`
