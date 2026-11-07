@@ -7,6 +7,7 @@ import {
   DocumentSetup,
   DocumentStore,
   DocumentUnavailableError,
+  documentMatcher,
   type DocumentCapabilities,
   type DocumentGroup,
   type DocumentGroupQuery,
@@ -76,6 +77,8 @@ interface Connected {
 // The key of a document and the CAS that changes on every write; a body never holds them.
 const RESERVED = ['_id', '_cas'];
 const DUPLICATE_KEY = 11000;
+// The collection exists already.
+const NAMESPACE_EXISTS = 48;
 
 const UNAVAILABLE = [
   MongoNetworkError,
@@ -381,6 +384,24 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     return this._store.connected.db.collection<MongoDocument>(this.name);
   }
 
+  /**
+   * Creates the collection unless it exists. MongoDB makes one on the first write too, but not
+   * inside a transaction on every version, so a command makes it first.
+   */
+  protected override async writeCollection(): Promise<void> {
+    try {
+      await this._store.connected.db.createCollection(this.name);
+    } catch (e) {
+      if (!(e instanceof MongoServerError && e.code === NAMESPACE_EXISTS)) {
+        throw mapError(e, {
+          store: this._store.name,
+          collection: this.name,
+          op: 'ensureCollection',
+        });
+      }
+    }
+  }
+
   protected async readOne(key: string): Promise<DocumentRecord | undefined> {
     const found = await this._call(key, () => this.native.findOne({ _id: key }));
     return found === null ? undefined : toRecord(found);
@@ -504,6 +525,15 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       this.native
         .find(filter, {
           sort,
+          ...(query.select === undefined
+            ? {}
+            : {
+                projection: Object.fromEntries(
+                  ['_cas', ...documentMatcher.selectPaths(query.select)].map(
+                    (p) => [p, 1] as const,
+                  ),
+                ),
+              }),
           ...(query.offset === undefined ? {} : { skip: query.offset }),
           ...(query.limit === undefined ? {} : { limit: query.limit }),
         })

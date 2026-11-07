@@ -56,7 +56,9 @@ CouchbaseStore.create('archive')
   store connects; the password is a secret.
 - Transactions use durability `none` by default, which suits a single node; set `majority` on a
   cluster with replicas.
-- Collections and indexes must exist; queries need an index (a primary one at least).
+- `collection.ensureCollection()` creates the collection in the store's scope and waits until it
+  takes requests; queries need an index (a primary one at least), made by `ensureIndex` or a
+  command. Run both from a command, never on connect.
 - `exists` and `not-exists` compile to `TYPE(x) = "object"` and `ARRAY_INTERSECT`, never
   `IS_OBJECT(x) AND EVERY ... OBJECT_NAMES(x)`: the planner of Couchbase 7.6 overflows its stack on
   that form and the query service dies.

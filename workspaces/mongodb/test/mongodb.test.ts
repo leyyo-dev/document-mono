@@ -18,9 +18,8 @@ const create: DocumentSuiteFactory = async (name) => {
     .mongo({ url: url ?? '', database })
     .attach();
   await store.connect();
-  // Transactions do not create collections on every version; create it first.
-  await store.connected.db.createCollection(name);
   const collection = store.collection(name);
+  await collection.ensureCollection();
   return {
     collection,
     dispose: async () => {

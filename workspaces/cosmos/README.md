@@ -48,7 +48,8 @@ CosmosStore.create('archive').cosmos({ endpoint, aadCredentials, database: 'arch
   ID). `CosmosConfig` (`COSMOS_*`) is read when the code gives no endpoint or no database; the key
   is a secret.
 - A collection is a container partitioned by `/id`: every document is a logical partition of its
-  own. `collection.ensureContainer()` creates the database and the container; run it from a
+  own. `collection.ensureCollection()` creates the database and the container (`ensureContainer()` is
+  its old name); run it from a
   command, never on connect. An item is `{ id, k: key, v: body }`; the id is the key when Cosmos
   DB takes it (at most 255 characters, no `/ \ ? #`), otherwise `~` and its SHA-256. The CAS is
   the item's ETag.

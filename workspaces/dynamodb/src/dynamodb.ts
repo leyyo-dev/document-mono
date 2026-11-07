@@ -8,6 +8,7 @@ import {
   DocumentSetup,
   DocumentStore,
   DocumentUnavailableError,
+  documentMatcher,
   type BufferedRead,
   type BufferedWrite,
   type DocumentCapabilities,
@@ -167,7 +168,7 @@ function patched(value: DocumentValue, patch: DocumentPatch): DocumentValue {
 /**
  * A document store on Amazon DynamoDB: `DynamoStore.create('main').dynamo({ region }).attach()`.
  * Missing options come from `DYNAMODB_*` when it connects. A collection is a table with the key as
- * its partition key (`pk`), the body in `v` and the CAS in `cas`; `collection.ensureTable()`
+ * its partition key (`pk`), the body in `v` and the CAS in `cas`; `collection.ensureCollection()`
  * creates it. Queries run as scans with a filter: DynamoDB filters natively, but never sorts or
  * groups a scan, so those run on the scan path of the base.
  */
@@ -407,10 +408,15 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
   }
 
   /**
-   * Creates the table (on demand capacity) unless it exists and waits until it is active; run by
-   * a command, never on connect.
+   * The same as `ensureCollection()`.
+   * @deprecated Use `ensureCollection()`.
    */
   async ensureTable(): Promise<void> {
+    await this.ensureCollection();
+  }
+
+  /** Creates the table (on demand capacity) unless it exists and waits until it is active. */
+  protected override async writeCollection(): Promise<void> {
     const { raw } = this._store.connected;
     try {
       await raw.send(
@@ -423,7 +429,11 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
       );
     } catch (e) {
       if (nameOf(e) !== 'ResourceInUseException') {
-        throw mapError(e, { store: this._store.name, collection: this.name, op: 'ensureTable' });
+        throw mapError(e, {
+          store: this._store.name,
+          collection: this.name,
+          op: 'ensureCollection',
+        });
       }
     }
     await waitUntilTableExists(
@@ -631,7 +641,11 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
       return found;
     }
     let skipped = 0;
-    for await (const item of this._items(query.where ?? [], query.isConsistent === true)) {
+    for await (const item of this._items(
+      query.where ?? [],
+      query.isConsistent === true,
+      query.select,
+    )) {
       if (skipped < offset) {
         skipped++;
         continue;
@@ -695,11 +709,12 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
   private async *_items(
     where: readonly DocumentWhere[],
     isConsistent: boolean,
+    select?: readonly string[],
   ): AsyncIterable<Item> {
     let start: Record<string, unknown> | undefined;
     do {
       const page = await this._call(undefined, () =>
-        this.native.send(new ScanCommand(this._scanInput(where, isConsistent, start))),
+        this.native.send(new ScanCommand(this._scanInput(where, isConsistent, start, select))),
       );
       for (const item of (page.Items ?? []) as Item[]) {
         yield item;
@@ -712,22 +727,30 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     where: readonly DocumentWhere[],
     isConsistent: boolean,
     start: Record<string, unknown> | undefined,
+    select?: readonly string[],
   ): ScanCommandInput {
     const expression = new DynamoExpression();
     const filter = expression.filter(where);
+    // The key and the CAS, and the selected paths of the body.
+    const projection =
+      select === undefined
+        ? undefined
+        : ['pk', 'cas', ...documentMatcher.selectPaths(select).map((p) => expression.path(p))].join(
+            ', ',
+          );
     return {
       TableName: this.table,
       ConsistentRead: isConsistent,
       ...(start === undefined ? {} : { ExclusiveStartKey: start }),
-      ...(filter === undefined
+      ...(filter === undefined ? {} : { FilterExpression: filter }),
+      ...(projection === undefined ? {} : { ProjectionExpression: projection }),
+      // DynamoDB refuses a name the expressions do not use: an empty select names no path.
+      ...(filter === undefined && (select ?? []).length === 0
         ? {}
-        : {
-            FilterExpression: filter,
-            ExpressionAttributeNames: expression.names,
-            ...(Object.keys(expression.values).length === 0
-              ? {}
-              : { ExpressionAttributeValues: expression.values }),
-          }),
+        : { ExpressionAttributeNames: expression.names }),
+      ...(Object.keys(expression.values).length === 0
+        ? {}
+        : { ExpressionAttributeValues: expression.values }),
     };
   }
 

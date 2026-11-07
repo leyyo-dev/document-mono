@@ -104,6 +104,12 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
       expect(await col.increment('ctr')).toBe(101);
       expect(await col.increment('ctr', { delta: 5 })).toBe(106);
     });
+
+    it(`[${n}.1.9] ensureCollection leaves an existing collection as it is`, async () => {
+      await col.ensureCollection();
+      await col.ensureCollection();
+      expect(await col.exists('k1')).toBe(true);
+    });
   });
 
   describe(`[${n}.2] queries`, () => {
@@ -346,6 +352,39 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
       await expect(
         col.aggregate({ groupBy: ['c'], values, orderBy: [{ by: 'n', direction: 'asc' }] }),
       ).rejects.toThrow(DeveloperError);
+    });
+
+    it(`[${n}.2.12] select returns only the paths asked, never through lists`, async () => {
+      const found = await col.find({
+        where: [q, { path: 'n', op: 'lte', values: [2] }],
+        orderBy: [{ path: 'n', direction: 'asc' }],
+        select: ['s', 'o.k', 'nope'],
+        isConsistent: true,
+      });
+      expect(found.map((r) => [r.key, r.value])).toEqual([
+        ['q:a', { s: 'apple', o: { k: 1 } }],
+        ['q:b', { s: 'banana' }],
+      ]);
+      const whole = await col.find({
+        where: [{ path: 's', op: 'eq', values: ['banana'] }],
+        select: ['o', 'o.k'],
+        isConsistent: true,
+      });
+      expect(whole.map((r) => r.value)).toEqual([{ o: {} }]);
+      const lists = await col.find({
+        where: [{ path: 't', op: 'eq', values: ['l'] }],
+        select: ['t', 'lines.sku'],
+        isConsistent: true,
+      });
+      // l:a and l:b hold lists, l:c an object.
+      expect(
+        [...lists].sort((a, b) => a.key.localeCompare(b.key)).map((r) => [r.key, r.value]),
+      ).toEqual([
+        ['l:a', { t: 'l' }],
+        ['l:b', { t: 'l' }],
+        ['l:c', { t: 'l', lines: { sku: 'a' } }],
+      ]);
+      await expect(col.find({ select: ['a b'] })).rejects.toThrow(DeveloperError);
     });
   });
 

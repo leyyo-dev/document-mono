@@ -51,8 +51,8 @@ DynamoStore.create('archive').dynamo({ region: 'eu-central-1', tablePrefix: 'arc
   when the code gives no `region` or no `tablePrefix`. Credentials come from the SDK's default
   chain or the config in code.
 - A collection is a table `{tablePrefix}{name}`: the key is its partition key `pk`, the body is in
-  `v` and the CAS in `cas`. `collection.ensureTable()` creates it (on demand capacity) and waits
-  until it is active; run it from a command, never on connect.
+  `v` and the CAS in `cas`. `collection.ensureCollection()` creates it (on demand capacity) and waits
+  until it is active; run it from a command, never on connect. `ensureTable()` is its old name.
 - Every query is a scan with a filter. DynamoDB filters every operator except `ends`, `matches`
   (and their `not-`), `any` and an `in` of more than 100 values; those run on the scan path of the
   base. Its `<>` and `NOT` are true for a missing or null attribute, so the filters check the type

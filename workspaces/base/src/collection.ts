@@ -206,13 +206,21 @@ export abstract class DocumentCollection<N = unknown> {
     queryCheck.query(query);
     const { native, rest } = this.splitWhere(query.where ?? []);
     const orderBy = query.orderBy ?? [];
+    const select = query.select;
+    // A driver may project in the store; the base projects again, so every store answers alike.
+    const projected = (records: DocumentRecord[]): DocumentRecord[] =>
+      select === undefined
+        ? records
+        : records.map((r) => ({ ...r, value: documentMatcher.project(r.value, select) }));
     if (rest.length === 0 && (this.canOrder?.(orderBy, native) ?? true)) {
-      return this._run('find', () => this.readQuery({ ...query, where: native }));
+      return this._run('find', async () =>
+        projected(await this.readQuery({ ...query, where: native })),
+      );
     }
     return this._run('find', async () => {
       const found = await this._scan('find', native, rest, query.isConsistent === true, orderBy);
       found.sort((a, b) => documentMatcher.compare(a.value, b.value, orderBy));
-      return documentMatcher.window(found, query.offset, query.limit);
+      return projected(documentMatcher.window(found, query.offset, query.limit));
     });
   }
 
@@ -250,6 +258,15 @@ export abstract class DocumentCollection<N = unknown> {
         query,
       );
     });
+  }
+
+  /**
+   * Creates the collection (a table, a container, a collection of a scope) unless it exists, and
+   * waits until it takes writes; run by a command, never on connect. A store whose collections
+   * appear on the first write does nothing.
+   */
+  async ensureCollection(): Promise<void> {
+    await this._run('ensureCollection', () => this.writeCollection());
   }
 
   /**
@@ -304,6 +321,11 @@ export abstract class DocumentCollection<N = unknown> {
     native: readonly DocumentWhere[],
     isConsistent: boolean,
   ): AsyncIterable<DocumentRecord>;
+
+  /** Creates the collection unless it exists; nothing by default (made on the first write). */
+  protected writeCollection(): Promise<void> {
+    return Promise.resolve();
+  }
 
   /** Reads a document. */
   protected abstract readOne(key: string): Promise<DocumentRecord | undefined>;

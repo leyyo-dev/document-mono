@@ -7,7 +7,9 @@ import {
   DocumentSetup,
   DocumentStore,
   DocumentUnavailableError,
+  documentMatcher,
   type DocumentCapabilities,
+  type DocumentSelectTree,
   type DocumentGroupQuery,
   type DocumentGroupResult,
   type DocumentWhere,
@@ -74,6 +76,10 @@ const UNAVAILABLE = [
   couchbase.RequestCanceledError,
   couchbase.TemporaryFailureError,
 ];
+
+// How often, and how far apart, a new collection is asked whether it takes requests.
+const READY_TRIES = 40;
+const READY_WAIT_MS = 250;
 
 /** Turns an SDK error into the error of the document base; unknown ones stay as they are. */
 function mapError(e: unknown, params: Record<string, unknown>): unknown {
@@ -326,6 +332,42 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     return [bucket.name, scope.name, this.name].map((s) => `\`${s}\``).join('.');
   }
 
+  /**
+   * Creates the collection in the store's scope unless it exists, and waits until it takes
+   * requests (a new collection needs a moment). Queries need an index; `ensureIndex` makes them.
+   */
+  protected override async writeCollection(): Promise<void> {
+    const { bucket, scope } = this._store.connected;
+    try {
+      await bucket.collections().createCollection(this.name, scope.name);
+    } catch (e) {
+      if (!(e instanceof couchbase.CollectionExistsError)) {
+        throw mapError(e, {
+          store: this._store.name,
+          collection: this.name,
+          op: 'ensureCollection',
+        });
+      }
+    }
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.native.exists('leyyo_probe');
+        return;
+      } catch (e) {
+        if (attempt >= READY_TRIES) {
+          throw mapError(e, {
+            store: this._store.name,
+            collection: this.name,
+            op: 'ensureCollection',
+          });
+        }
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, READY_WAIT_MS);
+        });
+      }
+    }
+  }
+
   protected async readOne(key: string): Promise<DocumentRecord | undefined> {
     try {
       const found = await this.native.get(key);
@@ -413,7 +455,7 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
       (o) => `${sql.path(o.path)} ${o.direction.toUpperCase()}`,
     );
     const statement = [
-      `SELECT META(d).id AS k, d AS v FROM ${this.keyspace} AS d WHERE ${sql.where(query.where ?? [])}`,
+      `SELECT META(d).id AS k, ${query.select === undefined ? 'd' : this._selected(sql, query.select)} AS v FROM ${this.keyspace} AS d WHERE ${sql.where(query.where ?? [])}`,
       order.length > 0 ? `ORDER BY ${order.join(', ')}` : '',
       query.limit === undefined ? '' : `LIMIT ${sql.value(query.limit)}`,
       query.offset === undefined ? '' : `OFFSET ${sql.value(query.offset)}`,
@@ -503,6 +545,21 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
       sql,
       false,
     );
+  }
+
+  /**
+   * The selected paths as an object: `{"o": {"k": d.\`o\`.\`k\`}}`. A missing path is left out of
+   * it; an object left empty is removed by the base's projection.
+   */
+  private _selected(sql: CouchbaseSql, select: readonly string[]): string {
+    const object = (tree: DocumentSelectTree, prefix: string): string =>
+      `{${Object.entries(tree)
+        .map(([key, node]) => {
+          const path = `${prefix}${key}`;
+          return `"${key}": ${node === true ? sql.path(path) : object(node, `${path}.`)}`;
+        })
+        .join(', ')}}`;
+    return object(documentMatcher.selectTree(select), '');
   }
 
   private async _query<R>(

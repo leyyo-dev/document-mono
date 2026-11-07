@@ -30,8 +30,8 @@ const create: DocumentSuiteFactory = async (name) => {
     .attach();
   await store.connect();
   const { bucket: opened } = store.connected;
-  await opened.collections().createCollection(name, '_default');
   const collection = store.collection(name);
+  await collection.ensureCollection();
   // A new collection takes a moment before it accepts writes and queries.
   for (let attempt = 0; ; attempt++) {
     try {

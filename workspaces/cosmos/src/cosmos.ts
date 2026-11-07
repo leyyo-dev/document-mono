@@ -7,6 +7,7 @@ import {
   DocumentSetup,
   DocumentStore,
   DocumentUnavailableError,
+  documentMatcher,
   type DocumentCapabilities,
   type DocumentGroupQuery,
   type DocumentGroupResult,
@@ -14,6 +15,7 @@ import {
   type DocumentPatch,
   type DocumentQuery,
   type DocumentRecord,
+  type DocumentSelectTree,
   type DocumentTransaction,
   type DocumentValue,
   type DocumentWhere,
@@ -312,10 +314,15 @@ export class CosmosCollection extends DocumentCollection<Container> {
   }
 
   /**
-   * Creates the database and the container (partitioned by `/id`) unless they exist; run by a
-   * command, never on connect.
+   * The same as `ensureCollection()`.
+   * @deprecated Use `ensureCollection()`.
    */
   async ensureContainer(): Promise<void> {
+    await this.ensureCollection();
+  }
+
+  /** Creates the database and the container (partitioned by `/id`) unless they exist. */
+  protected override async writeCollection(): Promise<void> {
     const { client, database } = this._store.connected;
     await this._call(undefined, async () => {
       await client.databases.createIfNotExists({ id: database.id });
@@ -473,7 +480,7 @@ export class CosmosCollection extends DocumentCollection<Container> {
     );
     const isWindowed = query.offset !== undefined || query.limit !== undefined;
     const statement = [
-      `SELECT * FROM c WHERE ${sql.where(query.where ?? [])}`,
+      `SELECT ${query.select === undefined ? '*' : `c.id, c.k, c._etag, ${this._selected(sql, query.select)} AS ${BODY}`} FROM c WHERE ${sql.where(query.where ?? [])}`,
       order.length > 0 ? `ORDER BY ${order.join(', ')}` : '',
       // Cosmos DB takes OFFSET only with LIMIT.
       isWindowed
@@ -518,6 +525,21 @@ export class CosmosCollection extends DocumentCollection<Container> {
    */
   protected writeIndex(): Promise<void> {
     return Promise.resolve();
+  }
+
+  /**
+   * The selected paths as an object: `{"o": {"k": c["v"]["o"]["k"]}}`. A missing path is left out
+   * of it; an object left empty is removed by the base's projection.
+   */
+  private _selected(sql: CosmosSql, select: readonly string[]): string {
+    const object = (tree: DocumentSelectTree, prefix: string): string =>
+      `{${Object.entries(tree)
+        .map(([key, node]) => {
+          const path = `${prefix}${key}`;
+          return `"${key}": ${node === true ? sql.path(path) : object(node, `${path}.`)}`;
+        })
+        .join(', ')}}`;
+    return object(documentMatcher.selectTree(select), '');
   }
 
   /** The item of a document. */

@@ -47,6 +47,12 @@ export interface DocumentOrder {
 /** What `find` reads: conditions joined with AND, the order and the window. */
 export interface DocumentQuery {
   readonly where?: readonly DocumentWhere[];
+  /**
+   * The paths of the body to return; the whole body when left out. A path that is missing, or
+   * that steps through something other than an object, is left out; a path inside another
+   * selected one adds nothing.
+   */
+  readonly select?: readonly string[];
   readonly orderBy?: readonly DocumentOrder[];
   readonly limit?: number;
   readonly offset?: number;
@@ -210,6 +216,9 @@ export class QueryCheck {
     }
     for (const order of query.orderBy ?? []) {
       this.path(order.path);
+    }
+    for (const path of query.select ?? []) {
+      this.path(path);
     }
     for (const [name, value] of [
       ['limit', query.limit],

@@ -9,6 +9,7 @@ import {
   DocumentStore,
   DocumentStoreError,
   DocumentUnavailableError,
+  documentMatcher,
   queryCheck,
   type DocumentCapabilities,
   type DocumentCondition,
@@ -588,6 +589,9 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     }
     if (query.limit !== undefined) {
       q = q.limit(query.limit);
+    }
+    if (query.select !== undefined) {
+      q = q.select(...documentMatcher.selectPaths(query.select).map((p) => this._path(p)));
     }
     const found = await this._call(undefined, () => q.get());
     return found.docs.flatMap((d) => {

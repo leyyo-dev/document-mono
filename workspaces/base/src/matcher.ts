@@ -12,6 +12,11 @@ import {
 
 const MISSING = Symbol('missing');
 
+/** Selected paths as a tree: `true` takes the whole value, an object its own paths. */
+export interface DocumentSelectTree {
+  [segment: string]: DocumentSelectTree | true;
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -43,6 +48,63 @@ export class DocumentMatcher {
       }
     }
     return 0;
+  }
+
+  /**
+   * The selected paths as a tree: a leaf (`true`) takes the whole value, a branch its own
+   * selected paths. A path inside another one adds nothing: `['a', 'a.b']` is `{ a: true }`.
+   */
+  selectTree(select: readonly string[]): DocumentSelectTree {
+    const tree: DocumentSelectTree = {};
+    for (const path of [...select].sort((a, b) => a.split('.').length - b.split('.').length)) {
+      const segments = path.split('.');
+      const last = segments.pop() ?? path;
+      let node: DocumentSelectTree | true = tree;
+      for (const segment of segments) {
+        const child: DocumentSelectTree | true | undefined = node[segment];
+        if (child === true) {
+          node = true;
+          break;
+        }
+        node = child ?? (node[segment] = {});
+      }
+      if (node !== true) {
+        node[last] = true;
+      }
+    }
+    return tree;
+  }
+
+  /** The selected paths without those inside another one: `['a', 'a.b', 'c.d']` is `['a', 'c.d']`. */
+  selectPaths(select: readonly string[]): string[] {
+    const paths = (tree: DocumentSelectTree, prefix: string): string[] =>
+      Object.entries(tree).flatMap(([key, node]) =>
+        node === true ? [`${prefix}${key}`] : paths(node, `${prefix}${key}.`),
+      );
+    return paths(this.selectTree(select), '');
+  }
+
+  /** The body with only the selected paths (see `DocumentQuery.select`). */
+  project(value: DocumentValue, select: readonly string[]): DocumentValue {
+    const pick = (from: Record<string, unknown>, tree: DocumentSelectTree): DocumentValue => {
+      const picked: DocumentValue = {};
+      for (const [key, node] of Object.entries(tree)) {
+        if (!Object.hasOwn(from, key)) {
+          continue;
+        }
+        const child = from[key];
+        if (node === true) {
+          picked[key] = child;
+        } else if (isObject(child)) {
+          const inner = pick(child, node);
+          if (Object.keys(inner).length > 0) {
+            picked[key] = inner;
+          }
+        }
+      }
+      return picked;
+    };
+    return pick(value, this.selectTree(select));
   }
 
   /** The items of the window: `offset` skipped, at most `limit` kept. */

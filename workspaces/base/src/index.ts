@@ -27,7 +27,7 @@ export {
   DocumentUnavailableError,
 } from './errors.ts';
 export { DocumentHost } from './host.ts';
-export { DocumentMatcher, documentMatcher } from './matcher.ts';
+export { DocumentMatcher, documentMatcher, type DocumentSelectTree } from './matcher.ts';
 export {
   documentMetrics,
   type DocumentMetrics,

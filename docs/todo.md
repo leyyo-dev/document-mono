@@ -1,10 +1,11 @@
 # Later phases
 
-- **Array element paths**: conditions on fields of objects inside arrays (`tags[].id`), for
-  portions held in arrays.
-- **Projections**: `select` of some fields in `find`, instead of whole documents.
-- **Collection command**: creating collections and indexes from a command (with leyyo/cli-mono);
-  today collections must exist.
+- Done on 2026-11-07: conditions on elements of a list are `any` (a `tags[].id` syntax for list
+  filters is a caller's, e.g. leyyo/entity-mono's); `find({ select })` returns some paths only,
+  pushed down by every driver; `collection.ensureCollection()` creates a collection on every store.
+- **Collection command**: a command (with leyyo/cli-mono) that calls `ensureCollection` and
+  `ensureIndex` for what a caller defines; which collections and indexes those are is the
+  caller's (leyyo/entity-mono's) business.
 - **More drivers**: the rest of `workspaces.md`; the base of `docs/design.md` section 1
   is built, Firestore, DynamoDB and Cosmos DB done; CouchDB only
   when a project needs one (`docs/design.md` D6).

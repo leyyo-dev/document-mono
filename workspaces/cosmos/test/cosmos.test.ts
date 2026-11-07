@@ -23,7 +23,7 @@ const create: DocumentSuiteFactory = async (name) => {
     .attach();
   await store.connect();
   const collection = store.collection(name);
-  await collection.ensureContainer();
+  await collection.ensureCollection();
   return {
     collection,
     dispose: async () => {

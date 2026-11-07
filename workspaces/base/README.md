@@ -49,9 +49,10 @@ const found = await products.find({
 | `insert`, `replace`, `upsert`, `remove`                                 | by key; `replace` and `remove` take a CAS                                                 |
 | `patch(key, { set, unset })`                                            | writes and removes fields; missing ones are fine                                          |
 | `increment(key, { delta, initial })`                                    | an atomic counter, e.g. for numeric ids                                                   |
-| `find(query)`, `count(where)`                                           | the query AST; `isConsistent` reads its own writes                                        |
+| `find(query)`, `count(where)`                                           | the query AST; `select` returns some paths only; `isConsistent` reads its own writes      |
 | `aggregate({ where, groupBy, values, having, orderBy, limit, offset })` | groups with `count`, `sum`, `avg`, `min`, `max` (over numbers), and how many groups match |
 | `ensureIndex({ name, fields, where, unique })`                          | run by a command, never on connect; `unique` only where `hasUniqueIndexes`                |
+| `ensureCollection()`                                                    | creates the collection where the store needs that; run by a command, never on connect     |
 | `store.transaction(async (tx) => ...)`                                  | all writes of the work or none                                                            |
 
 A condition on the elements of a list is `{ any, where }`: one element matches every condition,
@@ -97,7 +98,7 @@ operations of the collections and the stores on the metrics endpoint:
 
 `connection` is the store's name. `op` is the method in kebab-case: `get`, `get-many`, `exists`,
 `insert`, `replace`, `upsert`, `patch`, `remove`, `increment`, `find`, `count`, `aggregate`,
-`ensure-index` and `transaction`. `result` is `ok`, `not-found` (`get` found nothing, or
+`ensure-collection`, `ensure-index` and `transaction`. `result` is `ok`, `not-found` (`get` found nothing, or
 `DocumentMissingError`), `conflict` (`DocumentExistsError`, `DocumentChangedError`) or `error`.
 Keys and queries never become labels, and `ping` is not measured. Without `@leyyo/app-infra`
 nothing is measured.
