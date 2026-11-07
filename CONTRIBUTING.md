@@ -38,7 +38,8 @@ standard TC39 decorators, `@leyyo/core` imported first.
   server when its URL is set (`COUCHBASE_URL` and the rest of `COUCHBASE_*`; the bucket is
   `leyyo_test` unless `COUCHBASE_BUCKET` says otherwise; `MONGODB_URL`, a replica set, with the
   database `leyyo_test` unless `MONGODB_DATABASE` says otherwise; `POSTGRES_URL`,
-  `postgres://user:password@host:5432/database`; `FIRESTORE_EMULATOR_HOST`, the emulator's `host:port`), and is skipped otherwise.
+  `postgres://user:password@host:5432/database`; `FIRESTORE_EMULATOR_HOST`, the emulator's `host:port`;
+  `DYNAMODB_ENDPOINT`, DynamoDB Local's `http://host:port`), and is skipped otherwise.
 - The local Couchbase is shared with other projects: tests use only the `leyyo_test` bucket,
   never `infra` or `infra_test`.
 

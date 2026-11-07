@@ -8,7 +8,7 @@ Drivers planned, in order. Each one stores JSON documents by key and answers the
 - @leyyo/document-postgres # done; JSONB, on @leyyo/sql-postgres
 - @leyyo/document-firestore # done; Google Firebase
 - @leyyo/document-cosmos # Azure Cosmos DB, NoSQL API
-- @leyyo/document-dynamodb # AWS; narrow queries, see its capabilities
+- @leyyo/document-dynamodb # done; AWS, filtered scans
 - @leyyo/document-couchdb # server side, through nano
 
 Not planned: wide-column and key-value stores (RocksDB, ScyllaDB, AWS Keyspaces, Bigtable, Aliyun
