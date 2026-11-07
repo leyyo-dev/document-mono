@@ -1,4 +1,5 @@
 import { Injectable, OnBootstrap, OnShutdown, packageGuard } from '@leyyo/core';
+import { documentMetrics } from './metrics.ts';
 import { documents, type DocumentPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
@@ -10,7 +11,7 @@ const checked = new Set<string>();
 /**
  * Puts the document stores into the lifecycle: they open at bootstrap and close at shutdown.
  * When the application has imported `@leyyo/app-infra`, every store gets a non-critical
- * health check, `document-<name>`. Joins the application when the package is imported; never
+ * health check, `document-<name>`, and `documentMetrics` measures the operations. Joins the application when the package is imported; never
  * call it yourself.
  */
 @Injectable()
@@ -23,7 +24,7 @@ export class DocumentHost {
   async connect(): Promise<void> {
     storePool.verify();
     await Promise.all(storePool.list().map((c) => c.connect()));
-    await this._registerChecks();
+    await this._attachInfra();
   }
 
   /** Closes every connection; one that fails to close does not keep the others open. */
@@ -33,14 +34,15 @@ export class DocumentHost {
   }
 
   /**
-   * A check per store, when the application has imported `@leyyo/app-infra`; it is never
-   * loaded from here, so an application without it gets no infra endpoints.
+   * A check per store and the metrics of `documentMetrics`, when the application has imported
+   * `@leyyo/app-infra`; it is never loaded from here, so an application without it gets no infra endpoints.
    */
-  private async _registerChecks(): Promise<void> {
+  private async _attachInfra(): Promise<void> {
     if (!packageGuard.has('@leyyo/app-infra')) {
       return;
     }
     const infra = await import('@leyyo/app-infra');
+    documentMetrics.attach(infra.metrics);
     for (const connection of storePool.list()) {
       const name = `document-${connection.name}`;
       if (!checked.has(name)) {

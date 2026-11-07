@@ -28,6 +28,12 @@ export {
 } from './errors.ts';
 export { DocumentHost } from './host.ts';
 export { DocumentMatcher, documentMatcher } from './matcher.ts';
+export {
+  documentMetrics,
+  type DocumentMetrics,
+  type DocumentResult,
+  type MetricFactory,
+} from './metrics.ts';
 export { documents, type DocumentPool } from './pool.ts';
 export {
   QueryCheck,

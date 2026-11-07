@@ -1,6 +1,7 @@
 import { BaseError, DeveloperError, logger } from '@leyyo/core';
 import { DocumentScanLimitError, DocumentStoreError, DocumentUnavailableError } from './errors.ts';
 import { documentMatcher } from './matcher.ts';
+import { documentMetrics, type DocumentResult } from './metrics.ts';
 import {
   queryCheck,
   type DocumentCondition,
@@ -93,7 +94,11 @@ export abstract class DocumentCollection<N = unknown> {
   /** The document of the key, or `undefined`. */
   async get(key: string): Promise<DocumentRecord | undefined> {
     this._key(key);
-    return this._run('get', () => this.readOne(key));
+    return this._run(
+      'get',
+      () => this.readOne(key),
+      (r) => r !== undefined,
+    );
   }
 
   /** The documents of the keys, in their order; `undefined` for each missing one. */
@@ -403,7 +408,32 @@ export abstract class DocumentCollection<N = unknown> {
     });
   }
 
-  private async _run<T>(op: string, call: () => Promise<T>): Promise<T> {
+  /**
+   * Runs a call and measures it on `documentMetrics`; `isFound` tells a read that found nothing,
+   * which counts as `not-found`.
+   */
+  private async _run<T>(
+    op: string,
+    call: () => Promise<T>,
+    isFound?: (value: T) => boolean,
+  ): Promise<T> {
+    const startedAt = performance.now();
+    let result: DocumentResult = 'ok';
+    try {
+      const value = await this._guarded(op, call);
+      if (isFound?.(value) === false) {
+        result = 'not-found';
+      }
+      return value;
+    } catch (e) {
+      result = documentMetrics.resultOf(e);
+      throw e;
+    } finally {
+      documentMetrics.measured(this.store.name, op, result, (performance.now() - startedAt) / 1000);
+    }
+  }
+
+  private async _guarded<T>(op: string, call: () => Promise<T>): Promise<T> {
     if (!this.store.isConnected) {
       throw new DocumentUnavailableError({ store: this.store.name, collection: this.name, op });
     }

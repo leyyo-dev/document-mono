@@ -77,3 +77,21 @@ The operators of a condition are those of the `pag` rule; every operator except 
 `@leyyo/document/testing` has `MemoryDocumentStore` (for tests of code that uses a store; with
 `.narrow()` it answers nothing itself, so every query takes the scan path and every transaction
 is buffered) and `documentSuite`, the tests every driver passes.
+
+## Health and metrics
+
+When the application has imported `@leyyo/app-infra`, `DocumentHost` gives every store a
+non-critical health check, `document-<name>` (`ping`), and `documentMetrics` measures the
+operations of the collections and the stores on the metrics endpoint:
+
+| Metric                                | Labels                       |
+| ------------------------------------- | ---------------------------- |
+| `document_operations_total`           | `connection`, `op`, `result` |
+| `document_operation_duration_seconds` | `connection`, `op`           |
+
+`connection` is the store's name. `op` is the method in kebab-case: `get`, `get-many`, `exists`,
+`insert`, `replace`, `upsert`, `patch`, `remove`, `increment`, `find`, `count`, `aggregate`,
+`ensure-index` and `transaction`. `result` is `ok`, `not-found` (`get` found nothing, or
+`DocumentMissingError`), `conflict` (`DocumentExistsError`, `DocumentChangedError`) or `error`.
+Keys and queries never become labels, and `ping` is not measured. Without `@leyyo/app-infra`
+nothing is measured.

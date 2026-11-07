@@ -1,6 +1,7 @@
 import { BaseError, DeveloperError } from '@leyyo/core';
 import type { DocumentCollection, DocumentRecord, DocumentValue } from './collection.ts';
 import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
+import { documentMetrics, type DocumentResult } from './metrics.ts';
 
 /** What a driver can do natively; the entity layer works around what it cannot. */
 export interface DocumentCapabilities {
@@ -101,7 +102,7 @@ export abstract class DocumentStore<N = unknown> {
    * @throws {DocumentUnavailableError} When it does not.
    */
   async ping(): Promise<void> {
-    await this._run('ping', () => this.sendPing());
+    await this._guarded('ping', () => this.sendPing());
   }
 
   /**
@@ -125,7 +126,21 @@ export abstract class DocumentStore<N = unknown> {
   /** Runs the work atomically; rethrows the work's own error. */
   protected abstract runTransaction<T>(work: (tx: DocumentTransaction) => Promise<T>): Promise<T>;
 
+  /** Runs a call and measures it on `documentMetrics`. */
   private async _run<T>(op: string, call: () => Promise<T>): Promise<T> {
+    const startedAt = performance.now();
+    let result: DocumentResult = 'ok';
+    try {
+      return await this._guarded(op, call);
+    } catch (e) {
+      result = documentMetrics.resultOf(e);
+      throw e;
+    } finally {
+      documentMetrics.measured(this.name, op, result, (performance.now() - startedAt) / 1000);
+    }
+  }
+
+  private async _guarded<T>(op: string, call: () => Promise<T>): Promise<T> {
     if (!this.isConnected) {
       throw new DocumentUnavailableError({ store: this.name, op });
     }
