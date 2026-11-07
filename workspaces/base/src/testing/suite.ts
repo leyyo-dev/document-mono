@@ -430,3 +430,135 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
     });
   });
 }
+
+/**
+ * Unique indexes, for every driver: `documentUniqueSuite(2, 5, create)` after `documentSuite`,
+ * on a collection of its own. A store with `hasUniqueIndexes` must enforce them; one without must
+ * refuse them.
+ */
+export function documentUniqueSuite(
+  file: number,
+  section: number,
+  create: DocumentSuiteFactory,
+): void {
+  const id = `${String(file)}.${String(section)}`;
+  let target: DocumentSuiteTarget | undefined;
+  let col: DocumentCollection;
+  const hasUnique = (): boolean => col.store.capabilities.hasUniqueIndexes;
+  const indexOf = async (call: Promise<unknown>): Promise<unknown> => {
+    const error = await call.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(DocumentExistsError);
+    return (error as DocumentExistsError).params['index'];
+  };
+
+  describe(`[${id}] unique indexes`, () => {
+    beforeAll(async () => {
+      target = await create(`unique_${String(process.pid)}_${String(Date.now())}`);
+      col = target.collection;
+    });
+
+    afterAll(async () => {
+      if (target === undefined) {
+        return;
+      }
+      await target.dispose?.();
+      await col.store.close();
+    });
+
+    const code = (): string => `ux_${col.name}_code`;
+    const scopeSku = (): string => `ux_${col.name}_scope_sku`;
+
+    it(`[${id}.1] a second document with the values fails with the index; missing values and documents outside the condition do not count`, async (ctx) => {
+      if (!hasUnique()) {
+        ctx.skip();
+      }
+      const index = {
+        name: code(),
+        fields: ['code'],
+        unique: true,
+        where: [{ path: 'trashedAt', op: 'undefined' as const }],
+      };
+      await col.ensureIndex(index);
+      await col.ensureIndex(index);
+      await col.insert('a', { code: 'x' });
+      expect(await indexOf(col.insert('b', { code: 'x' }))).toBe(code());
+      expect(await col.exists('b')).toBe(false);
+      await col.insert('c', { other: 1 });
+      await col.insert('d', { other: 2 });
+      await col.insert('t', { code: 'x', trashedAt: '2026-11-07' });
+    });
+
+    it(`[${id}.2] replace, patch and upsert are checked too`, async (ctx) => {
+      if (!hasUnique()) {
+        ctx.skip();
+      }
+      await col.insert('e', { code: 'y' });
+      expect(await indexOf(col.replace('e', { code: 'x' }))).toBe(code());
+      expect(await indexOf(col.patch('e', { set: { code: 'x' } }))).toBe(code());
+      expect(await indexOf(col.upsert('f', { code: 'x' }))).toBe(code());
+      expect((await col.get('e'))?.value).toEqual({ code: 'y' });
+      await col.replace('e', { code: 'y', more: true });
+    });
+
+    it(`[${id}.3] a transaction that breaks it writes nothing`, async (ctx) => {
+      if (!hasUnique() || !col.store.capabilities.hasTransactions) {
+        ctx.skip();
+      }
+      const error = await col.store
+        .transaction(async (tx) => {
+          await tx.insert(col, 'g1', { code: 'w' });
+          await tx.insert(col, 'g2', { code: 'x' });
+        })
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      expect(error).toBeInstanceOf(DocumentExistsError);
+      expect((error as DocumentExistsError).params['index']).toBe(code());
+      expect(await col.getMany(['g1', 'g2'])).toEqual([undefined, undefined]);
+    });
+
+    it(`[${id}.4] several fields are unique together`, async (ctx) => {
+      if (!hasUnique()) {
+        ctx.skip();
+      }
+      await col.ensureIndex({ name: scopeSku(), fields: ['scope', 'sku'], unique: true });
+      await col.insert('h', { scope: 1, sku: 'z' });
+      await col.insert('i', { scope: 2, sku: 'z' });
+      await col.insert('n', { sku: 'z' });
+      expect(await indexOf(col.insert('j', { scope: 1, sku: 'z' }))).toBe(scopeSku());
+    });
+
+    it(`[${id}.5] a removed document frees its values`, async (ctx) => {
+      if (!hasUnique()) {
+        ctx.skip();
+      }
+      await col.remove('a');
+      await col.insert('b', { code: 'x' });
+    });
+
+    it(`[${id}.6] an index the documents already break is not made`, async (ctx) => {
+      if (!hasUnique()) {
+        ctx.skip();
+      }
+      await col.insert('k', { dup: 1 });
+      await col.insert('l', { dup: 1 });
+      await expect(
+        col.ensureIndex({ name: `ux_${col.name}_dup`, fields: ['dup'], unique: true }),
+      ).rejects.toThrow(DocumentExistsError);
+      await col.insert('m', { dup: 1 });
+    });
+
+    it(`[${id}.7] a store without unique indexes refuses one`, async (ctx) => {
+      if (hasUnique()) {
+        ctx.skip();
+      }
+      await expect(
+        col.ensureIndex({ name: `ux_${col.name}_code`, fields: ['code'], unique: true }),
+      ).rejects.toThrow(DeveloperError);
+    });
+  });
+}

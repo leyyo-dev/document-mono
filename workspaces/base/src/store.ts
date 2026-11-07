@@ -5,7 +5,7 @@ import { documentMetrics, type DocumentResult } from './metrics.ts';
 
 /** What a driver can do natively; a caller checks it before it relies on one of them. */
 export interface DocumentCapabilities {
-  /** The store enforces unique fields with indexes. */
+  /** The store enforces unique indexes (`DocumentIndex.unique`). */
   readonly hasUniqueIndexes: boolean;
   /** `transaction` is atomic across documents and collections. */
   readonly hasTransactions: boolean;

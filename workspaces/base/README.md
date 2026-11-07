@@ -51,7 +51,7 @@ const found = await products.find({
 | `increment(key, { delta, initial })`                                    | an atomic counter, e.g. for numeric ids                                                   |
 | `find(query)`, `count(where)`                                           | the query AST; `isConsistent` reads its own writes                                        |
 | `aggregate({ where, groupBy, values, having, orderBy, limit, offset })` | groups with `count`, `sum`, `avg`, `min`, `max` (over numbers), and how many groups match |
-| `ensureIndex({ name, fields, where })`                                  | run by a command, never on connect                                                        |
+| `ensureIndex({ name, fields, where, unique })`                          | run by a command, never on connect; `unique` only where `hasUniqueIndexes`                |
 | `store.transaction(async (tx) => ...)`                                  | all writes of the work or none                                                            |
 
 A condition on the elements of a list is `{ any, where }`: one element matches every condition,
@@ -74,9 +74,15 @@ The operators of a condition are those of the `pag` rule; every operator except 
 `not-null`, `undefined` and `not-undefined` is false for a missing or `null` field, also the
 `not-` ones, and comparisons match only fields of the value's own type.
 
+A unique index (`unique: true`) lets no two documents that match its `where` have the same
+values of its fields; a document missing one of them is left out. A write that breaks it fails
+with `DocumentExistsError`, the index's name in its params (`index`), also inside a transaction.
+MongoDB, PostgreSQL and the memory store enforce them (`hasUniqueIndexes`); the other stores refuse
+one (`leyyo.document.no-unique-indexes`).
+
 `@leyyo/document/testing` has `MemoryDocumentStore` (for tests of code that uses a store; with
 `.narrow()` it answers nothing itself, so every query takes the scan path and every transaction
-is buffered) and `documentSuite`, the tests every driver passes.
+is buffered) and `documentSuite` and `documentUniqueSuite`, the tests every driver passes.
 
 ## Health and metrics
 

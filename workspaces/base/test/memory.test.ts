@@ -1,7 +1,10 @@
-import { documentSuite, MemoryDocumentStore } from '@leyyo/document/testing';
+import { documentSuite, documentUniqueSuite, MemoryDocumentStore } from '@leyyo/document/testing';
 
-documentSuite(2, async (name) => {
+const create = async (name: string) => {
   const store = MemoryDocumentStore.create(name.replaceAll('_', '-')).attach();
   await store.connect();
   return { collection: store.collection(name) };
-});
+};
+
+documentSuite(2, create);
+documentUniqueSuite(2, 5, create);

@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DeveloperError } from '@leyyo/core';
 import { documents, DocumentScanLimitError } from '@leyyo/document';
-import { documentSuite, MemoryDocumentStore } from '@leyyo/document/testing';
+import { documentSuite, documentUniqueSuite, MemoryDocumentStore } from '@leyyo/document/testing';
 
 // The shared suite on a store that answers nothing itself: every query runs on the scan path of
 // the base and every transaction is buffered, so both paths pass what the drivers pass.
-documentSuite(7, async (name) => {
+const narrow = async (name: string) => {
   const store = MemoryDocumentStore.create(name.replaceAll('_', '-')).narrow().attach();
   await store.connect();
   return { collection: store.collection(name) };
-});
+};
+
+documentSuite(7, narrow);
 
 describe('[7.5] scan limit', () => {
   afterEach(() => {
@@ -65,3 +67,5 @@ describe('[7.5] scan limit', () => {
     expect(await col.count([{ path: 'n', op: 'eq', values: [1] }])).toBe(1);
   });
 });
+
+documentUniqueSuite(7, 6, narrow);

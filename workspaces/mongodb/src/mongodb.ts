@@ -92,7 +92,11 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
     return e;
   }
   if (e instanceof MongoServerError && e.code === DUPLICATE_KEY) {
-    return new DocumentExistsError(params);
+    // A unique index other than the key's names itself in the message.
+    const index = /index: (\S+) dup key/.exec(e.message)?.[1];
+    return new DocumentExistsError(
+      index === undefined || index === '_id_' ? params : { ...params, index },
+    );
   }
   if (UNAVAILABLE.some((cls) => e instanceof cls)) {
     return DocumentUnavailableError.from(e, params);
@@ -185,7 +189,7 @@ export class MongoStore extends DocumentStore<MongoClient> {
    * Transactions need a replica set or a sharded cluster; a standalone server refuses them.
    */
   get capabilities(): DocumentCapabilities {
-    return { hasUniqueIndexes: false, hasTransactions: true, hasDateType: false };
+    return { hasUniqueIndexes: true, hasTransactions: true, hasDateType: false };
   }
 
   /**
@@ -592,12 +596,14 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
   }
 
   protected async writeIndex(index: DocumentIndex): Promise<void> {
-    const partial = new MongoFilter().partial(index);
+    const filter = new MongoFilter();
+    const partial = index.unique === true ? filter.uniquePartial(index) : filter.partial(index);
     await this._call(undefined, () =>
       this.native.createIndex(
         Object.fromEntries(index.fields.map((f) => [f, 1])),
         {
           name: index.name,
+          ...(index.unique === true ? { unique: true } : {}),
           ...(partial === undefined ? {} : { partialFilterExpression: partial }),
         },
         undefined,

@@ -11,6 +11,7 @@ import {
   type BufferedWrite,
   type DocumentCapabilities,
   type DocumentGroupQuery,
+  type DocumentIndex,
   type DocumentGroupResult,
   type DocumentPatch,
   type DocumentQuery,
@@ -31,6 +32,25 @@ type Data = Map<string, Map<string, Stored>>;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * The values of the fields of a unique index as one comparable string, or `undefined` when one of
+ * them is missing (such a document is left out of the index).
+ */
+function uniqueTuple(value: DocumentValue, fields: readonly string[]): string | undefined {
+  const values: unknown[] = [];
+  for (const field of fields) {
+    let current: unknown = value;
+    for (const segment of field.split('.')) {
+      if (!isObject(current) || !Object.hasOwn(current, segment)) {
+        return undefined;
+      }
+      current = current[segment];
+    }
+    values.push(current);
+  }
+  return JSON.stringify(values);
+}
 
 /** The parent segments of a checked path and its last segment. */
 function splitPath(path: string): [string[], string] {
@@ -65,6 +85,7 @@ export class MemorySetup extends DocumentSetup<MemoryDocumentStore, MemorySetupO
 export class MemoryDocumentStore extends DocumentStore<Data> {
   private readonly _data: Data = new Map();
   private readonly _counters = new Map<string, number>();
+  private readonly _uniques = new Map<string, Map<string, DocumentIndex>>();
   private _isConnected = false;
   private _cas = 0;
 
@@ -99,7 +120,7 @@ export class MemoryDocumentStore extends DocumentStore<Data> {
    *
    */
   get capabilities(): DocumentCapabilities {
-    return { hasUniqueIndexes: false, hasTransactions: true, hasDateType: false };
+    return { hasUniqueIndexes: true, hasTransactions: true, hasDateType: false };
   }
 
   /**
@@ -133,6 +154,45 @@ export class MemoryDocumentStore extends DocumentStore<Data> {
       this._data.set(collection, docs);
     }
     return docs;
+  }
+
+  /** The unique indexes of a collection, by name; created on first use. */
+  uniques(collection: string): Map<string, DocumentIndex> {
+    let found = this._uniques.get(collection);
+    if (found === undefined) {
+      found = new Map();
+      this._uniques.set(collection, found);
+    }
+    return found;
+  }
+
+  /**
+   * Checks a body about to be written under a key against the unique indexes of its collection,
+   * among the documents given (the collection's by default).
+   * @throws {DocumentExistsError} With the index, when another document has the same values.
+   */
+  checkUnique(
+    collection: string,
+    key: string,
+    value: DocumentValue,
+    docs: ReadonlyMap<string, Stored> = this.docs(collection),
+  ): void {
+    for (const index of this.uniques(collection).values()) {
+      const where = index.where ?? [];
+      const tuple = uniqueTuple(value, index.fields);
+      if (tuple === undefined || !documentMatcher.matches(value, where)) {
+        continue;
+      }
+      for (const [other, d] of docs) {
+        if (
+          other !== key &&
+          uniqueTuple(d.value, index.fields) === tuple &&
+          documentMatcher.matches(d.value, where)
+        ) {
+          throw new DocumentExistsError({ key, collection, index: index.name });
+        }
+      }
+    }
   }
 
   /** A new CAS. */
@@ -229,6 +289,24 @@ export class MemoryDocumentStore extends DocumentStore<Data> {
       }
       if (write.op !== 'insert' && (found === undefined || found.cas !== write.cas)) {
         throw new DocumentChangedError(params);
+      }
+    }
+    // The unique indexes hold on the state the writes leave.
+    const after = new Map<string, Map<string, Stored>>();
+    for (const write of writes) {
+      const name = write.collection.name;
+      const docs = after.get(name) ?? new Map(this.docs(name));
+      after.set(name, docs);
+      if (write.op === 'remove') {
+        docs.delete(write.key);
+      } else {
+        docs.set(write.key, { value: write.value ?? {}, cas: '' });
+      }
+    }
+    for (const write of writes) {
+      if (write.op !== 'remove') {
+        const name = write.collection.name;
+        this.checkUnique(name, write.key, write.value ?? {}, after.get(name));
       }
     }
     for (const write of writes) {
@@ -380,8 +458,28 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
     }
   }
 
-  // The memory store needs no indexes; the base has already checked the definition.
-  protected writeIndex(): Promise<void> {
+  /**
+   * Only unique indexes are kept, to be checked on every write; the others the memory store needs
+   * not. A unique index that the documents already break is not made.
+   * @throws {DocumentExistsError} With the index, for the first document that breaks it.
+   */
+  protected writeIndex(index: DocumentIndex): Promise<void> {
+    if (index.unique !== true) {
+      return Promise.resolve();
+    }
+    const uniques = this._store.uniques(this.name);
+    if (!uniques.has(index.name)) {
+      uniques.set(index.name, index);
+      try {
+        // The other indexes hold already, so a failure here is this one's.
+        for (const [key, d] of this.native) {
+          this._store.checkUnique(this.name, key, d.value);
+        }
+      } catch (e) {
+        uniques.delete(index.name);
+        throw e;
+      }
+    }
     return Promise.resolve();
   }
 
@@ -397,6 +495,7 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
   }
 
   private _write(key: string, value: DocumentValue): string {
+    this._store.checkUnique(this.name, key, value);
     const cas = this._store.nextCas();
     this.native.set(key, { value: copy(value), cas });
     return cas;

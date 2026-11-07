@@ -61,6 +61,11 @@ MongoStore.create('archive').mongo({ url, database: 'archive', maxPoolSize: 20 }
   get a looser query before it, so `ensureIndex` indexes are used.
 - `ensureIndex` keeps the conditions MongoDB takes in a partial index (equality, ranges, booleans,
   presence); the rest are left out, so the index covers more documents than asked.
+- A unique index is a partial unique index of MongoDB: every field `$exists`, so a document missing
+  one is left out, and its conditions, which may only be equality, booleans, ranges and presence
+  (`leyyo.document.mongodb.unique-condition` otherwise). `undefined` becomes `null` equality, which
+  also takes a null field. A duplicate fails with `DocumentExistsError` and the index's name. On an
+  array field MongoDB compares the elements.
 - Transactions need a replica set or a sharded cluster; a standalone server refuses them.
 - Sorting follows MongoDB: a list sorts by its least or greatest element, and types sort in BSON
   order.

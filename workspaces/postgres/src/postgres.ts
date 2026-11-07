@@ -62,6 +62,8 @@ export class PostgresStoreSetup extends DocumentSetup<PostgresStore, PostgresSto
 }
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+// The SQLSTATE of a broken unique index or key.
+const UNIQUE_VIOLATION = '23505';
 
 /** A new CAS. */
 function newCas(): string {
@@ -172,7 +174,7 @@ export class PostgresStore extends DocumentStore<PgPool> {
    *
    */
   get capabilities(): DocumentCapabilities {
-    return { hasUniqueIndexes: false, hasTransactions: true, hasDateType: false };
+    return { hasUniqueIndexes: true, hasTransactions: true, hasDateType: false };
   }
 
   /**
@@ -214,6 +216,13 @@ export class PostgresStore extends DocumentStore<PgPool> {
   mapError(e: unknown, params: Record<string, unknown>): unknown {
     if (e instanceof BaseError || this._resolved === undefined) {
       return e;
+    }
+    const { code, constraint } = (e ?? {}) as { code?: unknown; constraint?: unknown };
+    if (code === UNIQUE_VIOLATION) {
+      // The primary key is `{table}_pkey`; any other constraint is a unique index.
+      const index =
+        typeof constraint === 'string' && !constraint.endsWith('_pkey') ? constraint : undefined;
+      return new DocumentExistsError(index === undefined ? params : { ...params, index });
     }
     const mapped = this._resolved.mapError(e);
     if (mapped instanceof SqlUnavailableError || mapped instanceof SqlAuthenticationError) {
@@ -588,14 +597,18 @@ export class PostgresCollection extends DocumentCollection<PgPool> {
     };
   }
 
-  /** An expression index on the paths; the conditions of a partial index are written as literals. */
+  /**
+   * An expression index on the paths, unique when asked; the conditions of a partial index are
+   * written as literals. A document missing a field of a unique index has NULL there, which never
+   * conflicts.
+   */
   protected async writeIndex(index: DocumentIndex): Promise<void> {
     const sql = new PostgresSql('value', true);
     const fields = index.fields.map((f) => `(${sql.path(f)})`).join(', ');
     const where = sql.where(index.where ?? []);
     await this._query(
       undefined,
-      `CREATE INDEX IF NOT EXISTS "${index.name}" ON ${this.table} (${fields})` +
+      `CREATE ${index.unique === true ? 'UNIQUE ' : ''}INDEX IF NOT EXISTS "${index.name}" ON ${this.table} (${fields})` +
         (where === 'TRUE' ? '' : ` WHERE ${where}`),
     );
   }

@@ -30,7 +30,7 @@ describe('[3.1] setup without a server', () => {
   it('[3.1.3] re-exports the driver and reports its capabilities', () => {
     expect(typeof mongodb.MongoClient).toBe('function');
     expect(MongoStore.create('caps').attach().capabilities).toEqual({
-      hasUniqueIndexes: false,
+      hasUniqueIndexes: true,
       hasTransactions: true,
       hasDateType: false,
     });

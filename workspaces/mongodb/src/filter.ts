@@ -1,3 +1,4 @@
+import { DeveloperError } from '@leyyo/core';
 import {
   queryCheck,
   type DocumentAny,
@@ -289,6 +290,44 @@ export class MongoFilter {
       return match === undefined ? [] : [match];
     });
     return parts.length === 0 ? undefined : { $and: parts };
+  }
+
+  /**
+   * The partial filter of a unique index: every field present (a document missing one is left
+   * out, as the base says) and the index's conditions. Unlike `partial`, nothing may be left out,
+   * since that would make the index stricter than asked: MongoDB takes equality, booleans,
+   * ranges and presence there. `undefined` becomes `null` equality, which also takes a field that
+   * is null.
+   * @throws {DeveloperError} `leyyo.document.mongodb.unique-condition` for another operator.
+   */
+  uniquePartial(index: DocumentIndex): Document {
+    const parts: Document[] = index.fields.map((f) => ({ [f]: { $exists: true } }));
+    for (const condition of index.where ?? []) {
+      const exact = [
+        'eq',
+        'true',
+        'false',
+        'not-null',
+        'not-undefined',
+        'gt',
+        'gte',
+        'lt',
+        'lte',
+        'between',
+      ];
+      if (condition.op === 'undefined' || condition.op === 'null') {
+        parts.push({ [condition.path]: { $eq: null } });
+      } else if (exact.includes(condition.op)) {
+        parts.push(this.loose(condition) ?? {});
+      } else {
+        throw new DeveloperError(
+          'leyyo.document.mongodb.unique-condition',
+          'A unique index of MongoDB takes equality, booleans, ranges and presence as its conditions',
+          { name: index.name, path: condition.path, op: condition.op },
+        );
+      }
+    }
+    return { $and: parts };
   }
 
   /** The accumulators of a group value; `sum` gets a second one that counts its numbers. */

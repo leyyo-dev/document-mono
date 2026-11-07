@@ -46,6 +46,12 @@ export interface DocumentIndex {
   readonly name: string;
   readonly fields: readonly string[];
   readonly where?: readonly DocumentCondition[];
+  /**
+   * No two documents (that match `where`) have the same values of the fields; a document missing
+   * one of them is left out. A write that breaks it fails with `DocumentExistsError`, the index in
+   * its params. Only stores with `hasUniqueIndexes` take it.
+   */
+  readonly unique?: boolean;
 }
 
 /** The conditions a store answers itself, and the rest the base checks on a scan. */
@@ -248,7 +254,8 @@ export abstract class DocumentCollection<N = unknown> {
 
   /**
    * Creates the index unless it exists; run by a command, never on connect.
-   * @throws {DeveloperError} `leyyo.document.invalid-index`.
+   * @throws {DeveloperError} `leyyo.document.invalid-index`, `leyyo.document.no-unique-indexes`.
+   * @throws {DocumentExistsError} When a unique index finds documents that break it.
    */
   async ensureIndex(index: DocumentIndex): Promise<void> {
     if (!NAME.test(index.name) || index.fields.length === 0) {
@@ -260,6 +267,13 @@ export abstract class DocumentCollection<N = unknown> {
     }
     index.fields.forEach((f) => queryCheck.path(f));
     queryCheck.query({ where: index.where ?? [] });
+    if (index.unique === true && !this.store.capabilities.hasUniqueIndexes) {
+      throw new DeveloperError(
+        'leyyo.document.no-unique-indexes',
+        'This document store enforces no unique indexes',
+        { store: this.store.name, tech: this.store.tech, name: index.name },
+      );
+    }
     await this._run('ensureIndex', () => this.writeIndex(index));
   }
 

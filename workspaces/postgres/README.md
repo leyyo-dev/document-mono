@@ -60,6 +60,9 @@ PostgresStore.create('archive').database(MAIN_DB).schema('archive').attach(); //
 - `ensureIndex` creates an expression index on the paths (`(value #> '{a,b}')`), partial when it
   has conditions. `eq`, `in` and `null` use such an index; the other conditions are checked row by
   row.
+- A unique index is `CREATE UNIQUE INDEX` on the same expressions, partial with its conditions. A
+  missing field is NULL there and never conflicts; a JSON `null` does. A duplicate fails with
+  `DocumentExistsError` and the index's name (the constraint of the error).
 - `patch` reads the row locked (`FOR UPDATE`), applies the patch and writes it back in one
   transaction. A counter is a document `{ value }`, added to in one statement.
 - Transactions run on one client of the pool, at the database's isolation level (read committed

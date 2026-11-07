@@ -48,7 +48,7 @@ describe('[3.1] setup without a server', () => {
 
   it('[3.1.5] reports its capabilities', () => {
     expect(PostgresStore.create('caps').attach().capabilities).toEqual({
-      hasUniqueIndexes: false,
+      hasUniqueIndexes: true,
       hasTransactions: true,
       hasDateType: false,
     });

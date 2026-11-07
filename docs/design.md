@@ -137,7 +137,7 @@ starting with `_`. `get`, `find` and the transaction return the original key.
 1. The scan limit: 10 000 by default and on, or `0` (off) by default so every scan is opted into?
 2. Cosmos DB and CouchDB: keep them in `workspaces.md` as stores without transactions, or drop
    them until a project needs one?
-3. Unique indexes: MongoDB and PostgreSQL could enforce unique fields natively, but
-   `DocumentIndex` has no `unique` flag, so both drivers report `hasUniqueIndexes: false`. Add
-   `unique?: boolean` to `DocumentIndex` (and `DocumentExistsError` with the index on a
-   violation) when a caller needs it?
+3. Unique indexes: decided and built on 2026-11-07. `DocumentIndex.unique`; MongoDB, PostgreSQL
+   and the memory store enforce it and report `hasUniqueIndexes: true`, the other stores refuse
+   it; a duplicate is `DocumentExistsError` with `index` in its params; `documentUniqueSuite`
+   checks every driver.
