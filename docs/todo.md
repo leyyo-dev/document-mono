@@ -6,4 +6,4 @@
 - **Collection command**: creating collections and indexes from entity definitions (with
   leyyo/cli-mono); today collections must exist.
 - **More drivers**: the rest of `workspaces.md`; the base of `docs/design.md` section 1
-  is built; Firestore next.
+  is built, Firestore done; DynamoDB next.

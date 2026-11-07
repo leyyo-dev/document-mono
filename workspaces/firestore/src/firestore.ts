@@ -1,0 +1,809 @@
+import { BaseError, config, DeveloperError } from '@leyyo/core';
+import {
+  BufferedTransaction,
+  DocumentChangedError,
+  DocumentCollection,
+  DocumentExistsError,
+  DocumentMissingError,
+  DocumentSetup,
+  DocumentStore,
+  DocumentStoreError,
+  DocumentUnavailableError,
+  queryCheck,
+  type DocumentCapabilities,
+  type DocumentCondition,
+  type DocumentGroupQuery,
+  type DocumentGroupResult,
+  type DocumentIndex,
+  type DocumentOrder,
+  type DocumentPatch,
+  type DocumentQuery,
+  type DocumentRecord,
+  type DocumentSplit,
+  type DocumentTransaction,
+  type DocumentValue,
+  type DocumentWhere,
+  type DocumentWriteOptions,
+} from '@leyyo/document';
+import {
+  AggregateField,
+  FieldPath,
+  FieldValue,
+  Firestore,
+  GrpcStatus,
+  Timestamp,
+  type CollectionReference,
+  type DocumentReference,
+  type DocumentSnapshot,
+  type Query,
+  type Settings,
+  type Transaction,
+  type WhereFilterOp,
+} from '@google-cloud/firestore';
+import { v1 } from '@google-cloud/firestore-api';
+import { FirestoreConfig } from './config/firestore.config.ts';
+
+/** The options of `.firestore(...)`: the SDK's settings, and the emulator for local runs. */
+export interface FirestoreOptions extends Settings {
+  /** `host:port` of the Firestore emulator; `FIRESTORE_EMULATOR_HOST` when missing. */
+  readonly emulatorHost?: string;
+}
+
+/** Options a Firestore setup collects, by setup method. */
+export interface FirestoreSetupOptions {
+  readonly firestore?: FirestoreOptions;
+}
+
+/** The setup of `FirestoreStore`: `.firestore(...)`, `.attach()`. */
+export class FirestoreSetup extends DocumentSetup<FirestoreStore, FirestoreSetupOptions> {
+  /** The SDK's settings (project, database, credentials, ...) and the emulator. */
+  firestore(options: FirestoreOptions): this {
+    return this.set('firestore', options);
+  }
+}
+
+/** A Firestore filter: the field, the operator and the value. */
+type Filter = readonly [FieldPath, WhereFilterOp, unknown];
+
+// The most values Firestore takes in `in` and `array-contains-any`, and in `not-in`.
+const MAX_IN = 30;
+const MAX_NOT_IN = 10;
+// The greatest code point: every string starting with `p` sorts below `p` followed by it, unless
+// that string goes on with this code point itself (a noncharacter).
+const LAST = String.fromCodePoint(0x10ffff);
+// Tries of a write guarded by the update time it read, when the caller gave no CAS.
+const MAX_TRIES = 5;
+
+const UNAVAILABLE: ReadonlySet<number> = new Set([
+  GrpcStatus.UNAVAILABLE,
+  GrpcStatus.DEADLINE_EXCEEDED,
+  GrpcStatus.UNAUTHENTICATED,
+  GrpcStatus.RESOURCE_EXHAUSTED,
+]);
+
+/** The gRPC status of an SDK error, or `undefined`. */
+function statusOf(e: unknown): number | undefined {
+  const code: unknown =
+    typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
+  return typeof code === 'number' ? code : undefined;
+}
+
+/** Turns an SDK error into the error of the document base; unknown ones stay as they are. */
+function mapError(e: unknown, params: Record<string, unknown>): unknown {
+  if (e instanceof BaseError) {
+    return e;
+  }
+  const status = statusOf(e);
+  if (status === GrpcStatus.ALREADY_EXISTS) {
+    return new DocumentExistsError(params);
+  }
+  if (status !== undefined && UNAVAILABLE.has(status)) {
+    return DocumentUnavailableError.from(e, params);
+  }
+  return e;
+}
+
+/**
+ * The document id of a key: Firestore takes no `/`, no `.` or `..` and no `__x__`, so `%` and
+ * `/` are escaped always, and the first character of the other two cases too. Reversible.
+ */
+function idOf(key: string): string {
+  const id = key.replaceAll('%', '%25').replaceAll('/', '%2F');
+  if (id === '.' || id === '..') {
+    return id.replaceAll('.', '%2E');
+  }
+  return /^__.*__$/.test(id) ? `%5F${id.slice(1)}` : id;
+}
+
+/** The key of a document id. */
+function keyOf(id: string): string {
+  return id.replace(/%(25|2F|2E|5F)/g, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+/** The CAS of an update time: `seconds.nanoseconds`. */
+function casOf(time: Timestamp): string {
+  return `${String(time.seconds)}.${String(time.nanoseconds).padStart(9, '0')}`;
+}
+
+/** The update time of a CAS; one that is not a CAS gives a time no document has. */
+function timeOf(cas: string): Timestamp {
+  const match = /^(\d+)\.(\d{9})$/.exec(cas);
+  return match === null ? new Timestamp(0, 0) : new Timestamp(Number(match[1]), Number(match[2]));
+}
+
+/** A snapshot as a record, or `undefined` when there is no document. */
+function toRecord(snap: DocumentSnapshot): DocumentRecord | undefined {
+  if (!snap.exists) {
+    return undefined;
+  }
+  return {
+    key: keyOf(snap.id),
+    value: snap.data() as DocumentValue,
+    ...(snap.updateTime === undefined ? {} : { cas: casOf(snap.updateTime) }),
+  };
+}
+
+/** Whether a value is a plain object (not an array, not null). */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The body after a patch: set paths are created, a parent that is not an object is replaced. */
+function patched(value: DocumentValue, patch: DocumentPatch): DocumentValue {
+  const next = structuredClone(value);
+  for (const [path, v] of Object.entries(patch.set ?? {})) {
+    const segments = path.split('.');
+    const last = segments.pop() ?? path;
+    let target: Record<string, unknown> = next;
+    for (const segment of segments) {
+      const child = target[segment];
+      target = isObject(child) ? child : (target[segment] = {});
+    }
+    target[last] = structuredClone(v);
+  }
+  for (const path of patch.unset ?? []) {
+    const segments = path.split('.');
+    const last = segments.pop() ?? path;
+    let parent: unknown = next;
+    for (const segment of segments) {
+      parent = isObject(parent) ? parent[segment] : undefined;
+    }
+    if (isObject(parent)) {
+      Reflect.deleteProperty(parent, last);
+    }
+  }
+  return next;
+}
+
+/**
+ * A document store on Cloud Firestore (Native mode):
+ * `FirestoreStore.create('main').firestore({ projectId }).attach()`. Missing settings come from
+ * `FIRESTORE_*` when it connects. A collection is a root collection, a key a document id
+ * (escaped where Firestore forbids it), the CAS the update time. Conditions Firestore answers run
+ * there; the rest (substrings, patterns, `any`, object keys, ...) runs on the scan path of the base.
+ */
+export class FirestoreStore extends DocumentStore<Firestore> {
+  private readonly _options: FirestoreOptions;
+  private _db: Firestore | undefined;
+  private _settings: Settings = {};
+  private _isEmulator = false;
+
+  /** The setup of a Firestore store. */
+  static create(name?: string): FirestoreSetup {
+    return new FirestoreSetup(name, (o, n) => new FirestoreStore(n, o));
+  }
+
+  protected constructor(name: string | undefined, options: Readonly<FirestoreSetupOptions>) {
+    super('firestore', name);
+    this._options = options.firestore ?? {};
+  }
+
+  /**
+   * The SDK's client.
+   * @throws {DeveloperError} `leyyo.document.firestore.not-connected` before `connect`.
+   */
+  get native(): Firestore {
+    if (this._db === undefined) {
+      throw new DeveloperError(
+        'leyyo.document.firestore.not-connected',
+        'The Firestore client exists once the store is connected',
+        { store: this.name },
+      );
+    }
+    return this._db;
+  }
+
+  /**
+   *
+   */
+  get isConnected(): boolean {
+    return this._db !== undefined;
+  }
+
+  /** The settings the client was made with; the Admin API takes them too. */
+  get settings(): Settings {
+    return this._settings;
+  }
+
+  /** Whether the store runs on the emulator; it needs no indexes. */
+  get isEmulator(): boolean {
+    return this._isEmulator;
+  }
+
+  /**
+   *
+   */
+  get capabilities(): DocumentCapabilities {
+    return { hasUniqueIndexes: false, hasTransactions: true, hasDateType: false };
+  }
+
+  /** Creates the client and reads one document, so a store that cannot be reached fails here. */
+  async connect(): Promise<void> {
+    if (this._db !== undefined) {
+      return;
+    }
+    const { emulatorHost, ...settings } = this._options;
+    const section: Partial<FirestoreConfig> =
+      settings.projectId === undefined ? config.get(FirestoreConfig) : {};
+    const projectId = settings.projectId ?? section.projectId;
+    const databaseId = settings.databaseId ?? section.databaseId;
+    const emulator = emulatorHost ?? section.emulatorHost;
+    const resolved: Settings = {
+      ignoreUndefinedProperties: true,
+      ...settings,
+      ...(projectId === undefined ? {} : { projectId }),
+      ...(databaseId === undefined ? {} : { databaseId }),
+      ...(emulator === undefined ? {} : { host: emulator, ssl: false }),
+    };
+    const db = new Firestore(resolved);
+    try {
+      await db.doc('leyyo_ping/ping').get();
+    } catch (e) {
+      await db.terminate().catch(() => undefined);
+      throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
+    }
+    this._isEmulator = emulator !== undefined;
+    this._settings = resolved;
+    this._db = db;
+  }
+
+  /**
+   *
+   */
+  async close(): Promise<void> {
+    const db = this._db;
+    this._db = undefined;
+    await db?.terminate();
+  }
+
+  /**
+   * @throws {DeveloperError} `leyyo.document.invalid-collection`.
+   */
+  collection(name: string): FirestoreCollection {
+    return new FirestoreCollection(this, name);
+  }
+
+  protected async sendPing(): Promise<void> {
+    try {
+      await this.native.doc('leyyo_ping/ping').get();
+    } catch (e) {
+      throw mapError(e, { store: this.name, op: 'ping' });
+    }
+  }
+
+  /**
+   * A Firestore transaction takes every read before the first write, so the work runs on a
+   * `BufferedTransaction`; its writes are applied when the work returns, after the keys to insert
+   * are checked. Firestore checks that what was read did not change, and runs the work again on
+   * contention.
+   */
+  protected async runTransaction<T>(work: (tx: DocumentTransaction) => Promise<T>): Promise<T> {
+    try {
+      return await this.native.runTransaction(async (t) => {
+        const tx = new BufferedTransaction(async (c, k) => toRecord(await t.get(this._ref(c, k))));
+        const result = await work(tx);
+        const writes = tx.writes;
+        for (const write of writes.filter((w) => w.op === 'insert')) {
+          if ((await t.get(this._ref(write.collection, write.key))).exists) {
+            throw new DocumentExistsError({ key: write.key, collection: write.collection.name });
+          }
+        }
+        for (const write of writes) {
+          this._write(t, write.op, this._ref(write.collection, write.key), write.value ?? {});
+        }
+        return result;
+      });
+    } catch (e) {
+      throw mapError(e, { store: this.name, op: 'transaction' });
+    }
+  }
+
+  private _ref(collection: DocumentCollection, key: string): DocumentReference {
+    return (collection as FirestoreCollection).native.doc(idOf(key));
+  }
+
+  private _write(
+    t: Transaction,
+    op: 'insert' | 'replace' | 'remove',
+    ref: DocumentReference,
+    value: DocumentValue,
+  ): void {
+    if (op === 'insert') {
+      t.create(ref, value);
+    } else if (op === 'replace') {
+      t.set(ref, value);
+    } else {
+      t.delete(ref);
+    }
+  }
+}
+
+/** A collection of `FirestoreStore`: a root collection of the database. */
+export class FirestoreCollection extends DocumentCollection<CollectionReference> {
+  private readonly _store: FirestoreStore;
+
+  /**
+   * Takes the store and the name.
+   * @throws {DeveloperError} `leyyo.document.invalid-collection`.
+   */
+  constructor(store: FirestoreStore, name: string) {
+    super(store, name);
+    this._store = store;
+  }
+
+  /**
+   *
+   */
+  get native(): CollectionReference {
+    return this._store.native.collection(this.name);
+  }
+
+  protected async readOne(key: string): Promise<DocumentRecord | undefined> {
+    return this._call(key, async () => toRecord(await this._ref(key).get()));
+  }
+
+  protected async readMany(keys: readonly string[]): Promise<(DocumentRecord | undefined)[]> {
+    return this._call(undefined, async () =>
+      (await this._store.native.getAll(...keys.map((k) => this._ref(k)))).map(toRecord),
+    );
+  }
+
+  protected async checkExists(key: string): Promise<boolean> {
+    return this._call(key, async () => (await this._ref(key).get()).exists);
+  }
+
+  protected async writeNew(key: string, value: DocumentValue): Promise<string | undefined> {
+    return this._call(key, async () => casOf((await this._ref(key).create(value)).writeTime));
+  }
+
+  protected async writeReplace(
+    key: string,
+    value: DocumentValue,
+    options: DocumentWriteOptions,
+  ): Promise<string | undefined> {
+    return this._rewrite(key, options, () => value);
+  }
+
+  protected async writeUpsert(key: string, value: DocumentValue): Promise<string | undefined> {
+    return this._call(key, async () => casOf((await this._ref(key).set(value)).writeTime));
+  }
+
+  protected async writePatch(
+    key: string,
+    patch: DocumentPatch,
+    options: DocumentWriteOptions,
+  ): Promise<string | undefined> {
+    return this._rewrite(key, options, (current) => patched(current, patch));
+  }
+
+  protected async writeRemove(key: string, options: DocumentWriteOptions): Promise<void> {
+    const precondition =
+      options.cas === undefined ? { exists: true } : { lastUpdateTime: timeOf(options.cas) };
+    try {
+      await this._ref(key).delete(precondition);
+    } catch (e) {
+      const status = statusOf(e);
+      if (status === GrpcStatus.NOT_FOUND || status === GrpcStatus.FAILED_PRECONDITION) {
+        await this._failed(key);
+      }
+      throw mapError(e, { key, collection: this.name });
+    }
+  }
+
+  /** A counter is a document `{ value }`, changed in a transaction, so it is atomic. */
+  protected async writeIncrement(key: string, delta: number, initial: number): Promise<number> {
+    const ref = this._ref(key);
+    return this._call(key, () =>
+      this._store.native.runTransaction(async (t) => {
+        const snap = await t.get(ref);
+        if (!snap.exists) {
+          t.create(ref, { value: initial });
+          return initial;
+        }
+        const current: unknown = snap.get('value');
+        if (typeof current !== 'number') {
+          throw new DocumentStoreError({
+            store: this._store.name,
+            collection: this.name,
+            op: 'increment',
+            key,
+          });
+        }
+        t.update(ref, { value: current + delta });
+        return current + delta;
+      }),
+    );
+  }
+
+  /**
+   * The conditions Firestore answers exactly, within its limits: equality, ranges of one type,
+   * `!=` and `not-in` (which skip null and missing fields, as the base does), `in`, arrays by
+   * `array-contains(-any)`, `starts` as a range. The rest goes to the scan of the base; a list
+   * condition of several values keeps its first value native.
+   */
+  protected override splitWhere(where: readonly DocumentWhere[]): DocumentSplit {
+    const native: DocumentWhere[] = [];
+    const rest: DocumentWhere[] = [];
+    // Firestore allows one `in` or `array-contains-any`, one `array-contains(-any)` and one
+    // `not-in`, which takes no `!=`, `in` or `array-contains-any` beside it.
+    let hasDisjunction = false;
+    let hasArray = false;
+    let hasNotIn = false;
+    let hasNotEq = false;
+    for (const part of where) {
+      if ('any' in part) {
+        rest.push(part);
+        continue;
+      }
+      const count = part.values?.length ?? 0;
+      switch (part.op) {
+        case 'in':
+          if (count <= MAX_IN && !hasDisjunction && !hasNotIn) {
+            hasDisjunction = true;
+            native.push(part);
+            continue;
+          }
+          break;
+        case 'intersects':
+          if (count <= MAX_IN && !hasDisjunction && !hasArray && !hasNotIn) {
+            hasDisjunction = true;
+            hasArray = true;
+            native.push(part);
+            continue;
+          }
+          break;
+        case 'includes':
+          if (!hasArray) {
+            hasArray = true;
+            native.push(part);
+            // Firestore checks one value; the base checks them all.
+            if (count > 1) {
+              rest.push(part);
+            }
+            continue;
+          }
+          break;
+        case 'not-in':
+          if (count <= MAX_NOT_IN && !hasNotIn && !hasNotEq && !hasDisjunction) {
+            hasNotIn = true;
+            native.push(part);
+            continue;
+          }
+          break;
+        case 'not-eq':
+        case 'not-null':
+          if (!hasNotIn) {
+            hasNotEq = true;
+            native.push(part);
+            continue;
+          }
+          break;
+        case 'eq':
+        case 'null':
+        case 'true':
+        case 'false':
+        case 'empty-array':
+        case 'gt':
+        case 'gte':
+        case 'lt':
+        case 'lte':
+        case 'between':
+        case 'starts':
+          native.push(part);
+          continue;
+        // Firestore has nothing for these; the base checks them.
+        case 'undefined':
+        case 'not-undefined':
+        case 'not-empty-array':
+        case 'not-between':
+        case 'not-starts':
+        case 'ends':
+        case 'not-ends':
+        case 'contains':
+        case 'not-contains':
+        case 'matches':
+        case 'not-matches':
+        case 'not-includes':
+        case 'not-intersects':
+        case 'exists':
+        case 'not-exists':
+          break;
+      }
+      rest.push(part);
+    }
+    return { native, rest };
+  }
+
+  /**
+   * Firestore leaves out documents without the field it sorts by, so it sorts only by paths a
+   * native condition has (which leaves them out too).
+   */
+  protected override canOrder(
+    orderBy: readonly DocumentOrder[],
+    native: readonly DocumentWhere[],
+  ): boolean {
+    const paths = new Set(native.flatMap((w) => ('any' in w ? [] : [w.path])));
+    return orderBy.every((o) => paths.has(o.path));
+  }
+
+  /**
+   * Firestore groups only the whole collection, with `count` of documents and `avg`; its `sum`
+   * gives 0 where the base gives null.
+   */
+  protected override canGroup(query: DocumentGroupQuery): boolean {
+    return (
+      query.groupBy.length === 0 &&
+      (query.having ?? []).length === 0 &&
+      query.values.every((v) => (v.fn === 'count' && v.path === undefined) || v.fn === 'avg')
+    );
+  }
+
+  /**
+   * The documents of the native conditions, streamed.
+   * @yields {DocumentRecord} Each document that matches them.
+   */
+  protected override async *scan(native: readonly DocumentWhere[]): AsyncIterable<DocumentRecord> {
+    for await (const snap of this._query(native).stream()) {
+      const record = toRecord(snap as unknown as DocumentSnapshot);
+      if (record !== undefined) {
+        yield record;
+      }
+    }
+  }
+
+  protected async readQuery(query: DocumentQuery): Promise<DocumentRecord[]> {
+    // Firestore reads a limit of 0 as no limit.
+    if (query.limit === 0) {
+      return [];
+    }
+    let q = this._query(query.where ?? []);
+    for (const o of query.orderBy ?? []) {
+      q = q.orderBy(this._path(o.path), o.direction);
+    }
+    if (query.offset !== undefined) {
+      q = q.offset(query.offset);
+    }
+    if (query.limit !== undefined) {
+      q = q.limit(query.limit);
+    }
+    const found = await this._call(undefined, () => q.get());
+    return found.docs.flatMap((d) => {
+      const record = toRecord(d);
+      return record === undefined ? [] : [record];
+    });
+  }
+
+  protected async readCount(where: readonly DocumentWhere[]): Promise<number> {
+    const found = await this._call(undefined, () => this._query(where).count().get());
+    return found.data().count;
+  }
+
+  /** One group of the whole collection; HAVING is left to the base (`canGroup`). */
+  protected async readGroups(query: DocumentGroupQuery): Promise<DocumentGroupResult> {
+    const fields = Object.fromEntries(
+      query.values.map((v, i) => [
+        `a${String(i)}`,
+        v.path === undefined ? AggregateField.count() : AggregateField.average(this._path(v.path)),
+      ]),
+    );
+    const found = await this._call(undefined, () =>
+      this._query(query.where ?? [])
+        .aggregate(fields)
+        .get(),
+    );
+    const data = found.data() as Record<string, number | null>;
+    const group = {
+      keys: [],
+      values: Object.fromEntries(query.values.map((v, i) => [v.as, data[`a${String(i)}`] ?? null])),
+    };
+    const isShown = (query.offset ?? 0) === 0 && query.limit !== 0;
+    return { groups: isShown ? [group] : [], total: 1 };
+  }
+
+  /**
+   * Creates a composite index of the fields, ascending, through the Firestore Admin API; one
+   * field is indexed by Firestore on its own and the emulator needs none. Firestore has no
+   * partial indexes, so `where` is left out. Index builds go on after this returns.
+   */
+  protected async writeIndex(index: DocumentIndex): Promise<void> {
+    if (this._store.isEmulator || index.fields.length < 2) {
+      return;
+    }
+    const { settings } = this._store;
+    const admin = new v1.FirestoreAdminClient(settings);
+    try {
+      const project = settings.projectId ?? (await admin.getProjectId());
+      const database = this._store.native.databaseId;
+      await admin.createIndex({
+        parent: `projects/${project}/databases/${database}/collectionGroups/${this.name}`,
+        index: {
+          queryScope: 'COLLECTION',
+          fields: index.fields.map((f) => ({ fieldPath: f, order: 'ASCENDING' })),
+        },
+      });
+    } catch (e) {
+      if (statusOf(e) !== GrpcStatus.ALREADY_EXISTS) {
+        throw mapError(e, { store: this._store.name, collection: this.name, op: 'ensureIndex' });
+      }
+    } finally {
+      await admin.close();
+    }
+  }
+
+  /**
+   * Writes the body made from the current one under the update time it read: every top-level
+   * field set, the ones it lost deleted. When the document changed meanwhile, it reads again,
+   * unless the caller gave a CAS.
+   */
+  private async _rewrite(
+    key: string,
+    options: DocumentWriteOptions,
+    next: (current: DocumentValue) => DocumentValue,
+  ): Promise<string | undefined> {
+    const ref = this._ref(key);
+    for (let attempt = 1; ; attempt++) {
+      const snap = await this._call(key, () => ref.get());
+      if (!snap.exists || snap.updateTime === undefined) {
+        throw new DocumentMissingError({ key, collection: this.name });
+      }
+      const cas = casOf(snap.updateTime);
+      if (options.cas !== undefined && options.cas !== cas) {
+        throw new DocumentChangedError({ key, collection: this.name });
+      }
+      const current = snap.data() as DocumentValue;
+      const value = next(current);
+      const fields: unknown[] = [
+        ...Object.entries(value).flatMap(([k, v]) => [new FieldPath(k), v]),
+        ...Object.keys(current)
+          .filter((k) => !Object.hasOwn(value, k))
+          .flatMap((k) => [new FieldPath(k), FieldValue.delete()]),
+      ];
+      const [first, firstValue, ...more] = fields;
+      if (!(first instanceof FieldPath)) {
+        // Nothing before, nothing after: the document stays as it is.
+        return cas;
+      }
+      try {
+        const written = await ref.update(first, firstValue, ...more, {
+          lastUpdateTime: snap.updateTime,
+        });
+        return casOf(written.writeTime);
+      } catch (e) {
+        const status = statusOf(e);
+        const isChanged =
+          status === GrpcStatus.FAILED_PRECONDITION || status === GrpcStatus.NOT_FOUND;
+        if (!isChanged) {
+          throw mapError(e, { key, collection: this.name });
+        }
+        if (options.cas !== undefined || attempt >= MAX_TRIES) {
+          await this._failed(key);
+        }
+      }
+    }
+  }
+
+  /**
+   * Why a guarded write failed.
+   * @throws {DocumentChangedError} When the document exists.
+   * @throws {DocumentMissingError} When it does not.
+   */
+  private async _failed(key: string): Promise<never> {
+    if (await this.checkExists(key)) {
+      throw new DocumentChangedError({ key, collection: this.name });
+    }
+    throw new DocumentMissingError({ key, collection: this.name });
+  }
+
+  /** The query of the native conditions. */
+  private _query(where: readonly DocumentWhere[]): Query {
+    let q: Query = this.native;
+    for (const [field, op, value] of where.flatMap((w) => ('any' in w ? [] : this._filters(w)))) {
+      q = q.where(field, op, value);
+    }
+    return q;
+  }
+
+  /** The Firestore filters of a native condition (see `splitWhere`). */
+  private _filters(condition: DocumentCondition): Filter[] {
+    const field = this._path(condition.path);
+    const values = condition.values ?? [];
+    const [first, second] = values;
+    switch (condition.op) {
+      case 'eq':
+        return [[field, '==', first]];
+      case 'null':
+        return [[field, '==', null]];
+      case 'true':
+      case 'false':
+        return [[field, '==', condition.op === 'true']];
+      case 'empty-array':
+        return [[field, '==', []]];
+      case 'not-eq':
+        return [[field, '!=', first]];
+      case 'not-null':
+        return [[field, '!=', null]];
+      case 'gt':
+        return [[field, '>', first]];
+      case 'gte':
+        return [[field, '>=', first]];
+      case 'lt':
+        return [[field, '<', first]];
+      case 'lte':
+        return [[field, '<=', first]];
+      case 'between':
+        return [
+          [field, '>=', first],
+          [field, '<=', second],
+        ];
+      case 'starts':
+        return [
+          [field, '>=', first],
+          [field, '<', `${String(first)}${LAST}`],
+        ];
+      case 'in':
+        return [[field, 'in', values]];
+      case 'not-in':
+        return [[field, 'not-in', values]];
+      case 'includes':
+        return [[field, 'array-contains', first]];
+      case 'intersects':
+        return [[field, 'array-contains-any', values]];
+      // `splitWhere` never makes these native.
+      case 'undefined':
+      case 'not-undefined':
+      case 'not-empty-array':
+      case 'not-between':
+      case 'not-starts':
+      case 'ends':
+      case 'not-ends':
+      case 'contains':
+      case 'not-contains':
+      case 'matches':
+      case 'not-matches':
+      case 'not-includes':
+      case 'not-intersects':
+      case 'exists':
+      case 'not-exists':
+        return [];
+    }
+  }
+
+  private _path(path: string): FieldPath {
+    return new FieldPath(...queryCheck.path(path));
+  }
+
+  private _ref(key: string): DocumentReference {
+    return this.native.doc(idOf(key));
+  }
+
+  private async _call<T>(key: string | undefined, call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (e) {
+      throw mapError(e, {
+        ...(key === undefined ? { store: this._store.name, op: 'query' } : { key }),
+        collection: this.name,
+      });
+    }
+  }
+}

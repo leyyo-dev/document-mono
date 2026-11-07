@@ -2,7 +2,8 @@
 
 ## 1. Drivers whose stores answer less than the query AST
 
-Status: D1 to D5 built on 2026-11-07 in the base; D6 waits for entity-mono, D7 for the drivers.
+Status: D1 to D5 built on 2026-11-07 in the base, with `canOrder` given the native conditions
+too; D7 in the Firestore driver; D6 waits for entity-mono.
 The open questions of 1.4 took the proposed answers until decided: the scan limit is on, 10 000.
 
 ### 1.1 The problem
@@ -61,8 +62,8 @@ protected scan(native: readonly DocumentWhere[], isConsistent: boolean): AsyncIt
 - `aggregate`: `readGroups` when `rest` is empty and `canGroup` holds (D4), otherwise the scan
   grouped by the evaluator.
 - `native` must find at least the documents of the conditions it stands for: a driver may move a
-  condition to `rest` and keep a looser one in `native` (Firestore: `starts` as `>= p` and
-  `< p + ''`, exact for any `p`).
+  condition to `rest` and keep a looser one in `native` (Firestore: `starts` as `>= p` and `< p` followed by U+10FFFF, exact unless the
+  string goes on with that noncharacter).
 
 #### D3. A scan has a limit
 

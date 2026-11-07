@@ -7,6 +7,7 @@ import { MemoryDocumentStore } from '@leyyo/document/testing';
 
 afterEach(() => {
   documents.$testReset();
+  health.$testReset();
   config.$testReset();
 });
 

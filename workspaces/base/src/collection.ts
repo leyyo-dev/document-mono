@@ -195,7 +195,7 @@ export abstract class DocumentCollection<N = unknown> {
     queryCheck.query(query);
     const { native, rest } = this.splitWhere(query.where ?? []);
     const orderBy = query.orderBy ?? [];
-    if (rest.length === 0 && (this.canOrder?.(orderBy) ?? true)) {
+    if (rest.length === 0 && (this.canOrder?.(orderBy, native) ?? true)) {
       return this._run('find', () => this.readQuery({ ...query, where: native }));
     }
     return this._run('find', async () => {
@@ -267,8 +267,11 @@ export abstract class DocumentCollection<N = unknown> {
     return { native: where, rest: [] };
   }
 
-  /** Whether the store sorts and windows a query of this order itself; true when left out. */
-  protected canOrder?(orderBy: readonly DocumentOrder[]): boolean;
+  /**
+   * Whether the store sorts and windows a query of this order itself, given the native
+   * conditions it runs with; true when left out.
+   */
+  protected canOrder?(orderBy: readonly DocumentOrder[], native: readonly DocumentWhere[]): boolean;
 
   /** Whether the store runs this query of groups itself; true when left out. */
   protected canGroup?(query: DocumentGroupQuery): boolean;

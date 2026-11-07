@@ -6,7 +6,7 @@ Drivers planned, in order. Each one stores JSON documents by key and answers the
 - @leyyo/document-couchbase # done
 - @leyyo/document-mongodb # done; also AWS DocumentDB, Azure Cosmos DB (MongoDB API), FerretDB
 - @leyyo/document-postgres # done; JSONB, on @leyyo/sql-postgres
-- @leyyo/document-firestore # Google Firebase
+- @leyyo/document-firestore # done; Google Firebase
 - @leyyo/document-cosmos # Azure Cosmos DB, NoSQL API
 - @leyyo/document-dynamodb # AWS; narrow queries, see its capabilities
 - @leyyo/document-couchdb # server side, through nano

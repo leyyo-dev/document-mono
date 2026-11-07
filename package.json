@@ -25,7 +25,8 @@
     "workspaces/base",
     "workspaces/couchbase",
     "workspaces/mongodb",
-    "workspaces/postgres"
+    "workspaces/postgres",
+    "workspaces/firestore"
   ],
   "engines": {
     "node": ">=26"

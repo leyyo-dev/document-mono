@@ -38,15 +38,16 @@ transactions. All workspaces share one version.
 | couchbase | `workspaces/couchbase` | `@leyyo/document-couchbase` | the Couchbase driver: KV, SQL++ and transactions             |
 | mongodb   | `workspaces/mongodb`   | `@leyyo/document-mongodb`   | the MongoDB driver: filters, aggregations, transactions      |
 | postgres  | `workspaces/postgres`  | `@leyyo/document-postgres`  | the PostgreSQL driver: JSONB tables on `@leyyo/sql-postgres` |
+| firestore | `workspaces/firestore` | `@leyyo/document-firestore` | the Firestore driver: native filters, the rest scanned       |
 
 ## Commands
 
-| Command                    | What it does                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `npm run check`            | typecheck, lint, format check, knip and the tests                                                       |
-| `npm run build`            | builds every workspace into its `dist/`                                                                 |
-| `npm test`                 | runs the tests; the driver suites run only when `COUCHBASE_URL` / `MONGODB_URL` / `POSTGRES_URL` is set |
-| `npm run test:dist`        | runs the tests against the built `dist/` output                                                         |
-| `npm run fix`              | formats and fixes lint problems                                                                         |
-| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed                                  |
-| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks                                  |
+| Command                    | What it does                                                                                                                        |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                                                                                   |
+| `npm run build`            | builds every workspace into its `dist/`                                                                                             |
+| `npm test`                 | runs the tests; the driver suites run only when `COUCHBASE_URL` / `MONGODB_URL` / `POSTGRES_URL` / `FIRESTORE_EMULATOR_HOST` is set |
+| `npm run test:dist`        | runs the tests against the built `dist/` output                                                                                     |
+| `npm run fix`              | formats and fixes lint problems                                                                                                     |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed                                                              |
+| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks                                                              |
