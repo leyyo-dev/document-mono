@@ -20,6 +20,8 @@ never as references to them.
 - The library of a driver is installed by that driver only and re-exported from it.
 - A driver on a system another Leyyo package already connects to builds on that package instead, as
   a peer dependency: `document-postgres` on `@leyyo/sql-postgres` (a database of its pool).
+- A driver on a relational database keeps every collection in a table `(key, value, cas)`, the
+  layout of `document-postgres`; `docs/design.md` section 2.
 - There is no `document-contracts` and no `document-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/document-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.

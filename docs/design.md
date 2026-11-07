@@ -141,3 +141,19 @@ starting with `_`. `get`, `find` and the transaction return the original key.
    and the memory store enforce it and report `hasUniqueIndexes: true`, the other stores refuse
    it; a duplicate is `DocumentExistsError` with `index` in its params; `documentUniqueSuite`
    checks every driver.
+
+## 2. Drivers on relational databases
+
+Status: decided by the user on 2026-11-07; `@leyyo/document-postgres` follows it.
+
+- Every driver on a relational database (PostgreSQL now; MySQL, MSSQL, Oracle and SQLite later)
+  uses the table layout of `@leyyo/document-postgres`: one table per collection,
+  `(key text PRIMARY KEY, value <json type> NOT NULL, cas text NOT NULL)`.
+- The json type is the database's own: `jsonb` on PostgreSQL, `json` on MySQL, `nvarchar(max)`
+  with `ISJSON` on MSSQL, `json` (or a `blob` checked as JSON) on Oracle, `text` with the JSON1
+  functions on SQLite. Each driver compiles the query AST onto that type's functions.
+- No typed column per field: the tables are not meant for BI. The columns are named `key`,
+  `value` and `cas`, never `id` or `doc`, the names of `DocumentRecord` and of Couchbase; an `id`
+  of a caller stays inside the document.
+- Each driver builds on the database of its `@leyyo/sql-*` package (CONTRIBUTING,
+  "Dependencies"), as `document-postgres` does on `@leyyo/sql-postgres`.
