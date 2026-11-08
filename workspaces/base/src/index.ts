@@ -27,6 +27,8 @@ export {
   DocumentStoreError,
   DocumentUnavailableError,
 } from './errors.ts';
+export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
+export type { DocumentHook } from './hooks.ts';
 export { DocumentHost } from './host.ts';
 export { DocumentMatcher, documentMatcher, type DocumentSelectTree } from './matcher.ts';
 export {

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-couchbase",
-  "version": "4.1.30",
+  "version": "4.1.31",
   "description": "The Couchbase driver of the Leyyo document store: KV, SQL++ queries and transactions",
   "keywords": [
     "leyyo",
@@ -54,11 +54,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.78",
+    "@leyyo/core": "^4.1.81",
     "@leyyo/document": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.78",
+    "@leyyo/core": "^4.1.81",
     "@leyyo/document": "*"
   },
   "dependencies": {

@@ -161,7 +161,7 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
    * Connects to the cluster of the options and opens their bucket and scope.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong.
    */
-  async connect(): Promise<void> {
+  protected async open(): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
@@ -182,10 +182,8 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
     }
   }
 
-  /**
-   *
-   */
-  async close(): Promise<void> {
+  /** Closes the connection. */
+  protected async shut(): Promise<void> {
     const connected = this._connected;
     this._connected = undefined;
     await connected?.cluster.close();

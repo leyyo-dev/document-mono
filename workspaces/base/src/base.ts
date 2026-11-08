@@ -1,6 +1,13 @@
-import { BaseError, DeveloperError, sourceSettings, type SourceSettings } from '@leyyo/core';
+import {
+  BaseError,
+  DeveloperError,
+  sourceHookTool,
+  sourceSettings,
+  type SourceSettings,
+} from '@leyyo/core';
 import type { DocumentCollection, DocumentRecord, DocumentValue } from './collection.ts';
 import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
+import { documentHooks } from './hooks.ts';
 import { documentMetrics, type DocumentResult } from './metrics.ts';
 
 /** What a driver can do natively; a caller checks it before it relies on one of them. */
@@ -82,6 +89,7 @@ export abstract class DocumentBase<
   private readonly _libraryGiven: unknown;
   private _resolved: O | undefined;
   private _leyyo: DocumentBaseLeyyo<O> | undefined;
+  private _openedAt: number | undefined;
 
   /**
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
@@ -178,11 +186,58 @@ export abstract class DocumentBase<
   /** What the driver supports natively. */
   abstract get capabilities(): DocumentCapabilities;
 
-  /** Opens the connection; the lifecycle calls it at bootstrap. */
-  abstract connect(): Promise<void>;
+  /**
+   * Opens the connection; the lifecycle calls it at bootstrap. Once it is open, the hooks of
+   * `documents.hook(...)` are told (`opened`), without waiting for them.
+   * @throws {ConfigLoadError} when the config of the store is missing or wrong, and what the
+   * driver's library throws.
+   */
+  async connect(): Promise<void> {
+    await this.open();
+    if (this._openedAt !== undefined) {
+      return;
+    }
+    this._openedAt = Date.now();
+    if (!documentHooks.isEmpty) {
+      sourceHookTool.opened(documentHooks, {
+        area: 'document',
+        tech: this.tech,
+        name: this.name,
+        driver: this,
+        settings: this._sourceSettings,
+        options: this.resolved(),
+        library: this._libraryGiven,
+      });
+    }
+  }
 
-  /** Closes the connection; the lifecycle calls it at shutdown. */
-  abstract close(): Promise<void>;
+  /**
+   * Closes the connection; the lifecycle calls it at shutdown. The hooks of `documents.hook(...)`
+   * are told (`closed`), without waiting for them.
+   */
+  async close(): Promise<void> {
+    try {
+      await this.shut();
+    } finally {
+      // The store counts as closed even when the library failed to close it.
+      const openedAt = this._openedAt;
+      this._openedAt = undefined;
+      if (openedAt !== undefined && !documentHooks.isEmpty) {
+        sourceHookTool.closed(documentHooks, {
+          area: 'document',
+          tech: this.tech,
+          name: this.name,
+          openedAt,
+        });
+      }
+    }
+  }
+
+  /** Opens the connection of the driver's library; does nothing when it is open. */
+  protected abstract open(): Promise<void>;
+
+  /** Closes the connection of the driver's library; does nothing when it is closed. */
+  protected abstract shut(): Promise<void>;
 
   /**
    * The collection of the name; collections are created by a command, not here.

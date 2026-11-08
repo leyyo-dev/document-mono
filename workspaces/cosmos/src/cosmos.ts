@@ -290,7 +290,7 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
    * Creates the client and reads the account, so a store that cannot be reached fails here.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong.
    */
-  async connect(): Promise<void> {
+  protected async open(): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
@@ -314,10 +314,8 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
     };
   }
 
-  /**
-   *
-   */
-  close(): Promise<void> {
+  /** Closes the connection. */
+  protected shut(): Promise<void> {
     const connected = this._connected;
     this._connected = undefined;
     connected?.client.dispose();

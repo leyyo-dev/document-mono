@@ -1,5 +1,6 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookTransport, type TransportHookOptions } from '@leyyo/core';
 import { DOCUMENT_DEFAULT_NAME, type DocumentBase } from './base.ts';
+import { documentHooks, type DocumentHook } from './hooks.ts';
 
 /** The document stores of the process, by name. */
 export interface DocumentPool {
@@ -12,7 +13,16 @@ export interface DocumentPool {
   find(name?: string): DocumentBase | undefined;
   /** Every store, in the order they were attached. */
   list(): DocumentBase[];
-  /** Only for tests: forgets every store and setup without closing them. */
+  /**
+   * Attaches a hook, told when a store opens and closes: an object of `DocumentHook`, or a
+   * transport whose `send` takes the events on `document.opened` and `document.closed`. With a
+   * `digestKey`, secrets of the config (`@Secret()`) go out as digests; without it they are left
+   * out. Only the application attaches.
+   * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package`.
+   */
+  hook(hook: DocumentHook | HookTransport, options?: TransportHookOptions): void;
+  /** Only for tests: forgets every store, setup and hook without closing them. */
   $testReset(): void;
 }
 
@@ -39,9 +49,14 @@ export class DocumentPoolImpl implements DocumentPool {
     return [...this._connections.values()];
   }
 
+  hook(hook: DocumentHook | HookTransport, options?: TransportHookOptions): void {
+    documentHooks.add(hook, options);
+  }
+
   $testReset(): void {
     this._connections.clear();
     this._pending.clear();
+    documentHooks.$testReset();
   }
 
   /** Remembers a setup until it is attached. */

@@ -198,7 +198,7 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
    * Connects the client and opens the database of the options.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong.
    */
-  async connect(): Promise<void> {
+  protected async open(): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
@@ -219,10 +219,8 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
     this._connected = { client: opened, db: opened.db(target.database) };
   }
 
-  /**
-   *
-   */
-  async close(): Promise<void> {
+  /** Closes the connection. */
+  protected async shut(): Promise<void> {
     const connected = this._connected;
     this._connected = undefined;
     await connected?.client.close();

@@ -230,7 +230,7 @@ export class DocumentDynamodb extends DocumentBase<
    * Creates the client and lists one table, so a store that cannot be reached fails here.
    * @throws {ConfigLoadError} when the config of the store is wrong.
    */
-  async connect(): Promise<void> {
+  protected async open(): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
@@ -255,10 +255,8 @@ export class DocumentDynamodb extends DocumentBase<
     this._connected = { raw, client, tablePrefix: tablePrefix ?? '' };
   }
 
-  /**
-   *
-   */
-  close(): Promise<void> {
+  /** Closes the connection. */
+  protected shut(): Promise<void> {
     const connected = this._connected;
     this._connected = undefined;
     connected?.raw.destroy();

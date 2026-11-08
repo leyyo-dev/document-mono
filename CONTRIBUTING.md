@@ -38,6 +38,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   config, `.native(...)` the library's own options; `.attach()` adds the store to the pool
   (`documents.get(name)`, `main` without a name), and `DocumentHost` opens and closes them with the
   lifecycle. The memory store, `DocumentMemory`, has no config.
+- Hooks (`docs/hooks.md` of leyyo/common-mono): `documents.hook(...)` adds to the
+  `HookSet<DocumentHook>` of `src/hooks.ts`. The base's `connect()` calls the driver's `open()` and
+  sends `opened` through `sourceHookTool` the first time it is open; `close()` calls the driver's
+  `shut()` and sends `closed`. Drivers implement `open` and `shut`, never `connect` or `close`.
+  `documents.$testReset()` forgets the hooks too.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 

@@ -129,18 +129,14 @@ export class DocumentMemory extends DocumentBase<Data> {
     return { hasUniqueIndexes: true, hasTransactions: true, hasDateType: false };
   }
 
-  /**
-   *
-   */
-  connect(): Promise<void> {
+  /** Opens the connection. */
+  protected open(): Promise<void> {
     this._isConnected = true;
     return Promise.resolve();
   }
 
-  /**
-   *
-   */
-  close(): Promise<void> {
+  /** Closes the connection. */
+  protected shut(): Promise<void> {
     this._isConnected = false;
     return Promise.resolve();
   }

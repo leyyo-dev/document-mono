@@ -248,7 +248,7 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
    * Creates the client and reads one document, so a store that cannot be reached fails here.
    * @throws {ConfigLoadError} when the config of the store is wrong.
    */
-  async connect(): Promise<void> {
+  protected async open(): Promise<void> {
     if (this._db !== undefined) {
       return;
     }
@@ -272,10 +272,8 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
     this._db = db;
   }
 
-  /**
-   *
-   */
-  async close(): Promise<void> {
+  /** Closes the connection. */
+  protected async shut(): Promise<void> {
     const db = this._db;
     this._db = undefined;
     await db?.terminate();

@@ -120,6 +120,25 @@ operations of the collections and the stores on the metrics endpoint:
 Keys and queries never become labels, and `ping` is not measured. Without `@leyyo/app-infra`
 nothing is measured.
 
+## Hooks
+
+An application that keeps a registry of its sources (or any other listener) attaches hooks to the
+pool; they are told when a store opens and closes:
+
+```ts
+documents.hook({ opened: (e) => registry.add(e), closed: (e) => registry.remove(e) });
+documents.hook(transport, { digestKey: { id: 'k1', secret: hookKey } }); // a HookTransport
+```
+
+`opened` (`SourceOpened`) carries the area (`document`), the driver (`tech`, its class), the name,
+how it was configured (options or a config, its section and where each key came from), the resolved
+options and whether `.native(...)` was given; `closed` (`SourceClosed`) carries how long it was
+open. A field marked `@Secret()` in the driver's config (a password, a URL, a Cosmos DB key) goes
+out as an HMAC digest with the hook's `digestKey`, and is left out without one; objects only code
+gives are left out too. A transport sends them on `document.opened` and `document.closed`. Hooks
+never delay or fail the store; nothing is built while none is attached. The contract is in
+`docs/hooks.md` of leyyo/common-mono.
+
 <!-- lists:start -->
 
 ## Environment variables
