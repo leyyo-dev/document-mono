@@ -69,6 +69,12 @@ export class DocumentSetup<
     this._name = name ?? DOCUMENT_DEFAULT_NAME;
     this._create = create;
     this._own = own;
+    attachGuard.check({
+      kind: 'document store',
+      name: this._name,
+      owner: '@leyyo/document',
+      skipCreator: true,
+    });
     storePool.track(this);
   }
 

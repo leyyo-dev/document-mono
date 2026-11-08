@@ -75,7 +75,7 @@ describe('[3.3] host', () => {
     expect([one.isConnected, two.isConnected]).toEqual([false, false]);
   });
 
-  it('[3.3.2] a setup never attached stops the bootstrap', async () => {
+  it('[3.3.2] a setup left without attach() and its options stops the bootstrap', async () => {
     DocumentMemory.create('lost');
     await expect(new DocumentHost().connect()).rejects.toThrow(DeveloperError);
   });
