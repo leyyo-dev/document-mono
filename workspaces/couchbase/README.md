@@ -42,7 +42,7 @@ npm install @leyyo/core @leyyo/document @leyyo/document-couchbase
 ```ts
 import { couchbase, DOCUMENT_COUCHBASE_CONFIG, DocumentCouchbase } from '@leyyo/document-couchbase';
 
-DocumentCouchbase.create().configure(DOCUMENT_COUCHBASE_CONFIG).attach(); // DOCUMENT_COUCHBASE_*
+DocumentCouchbase.configure(DOCUMENT_COUCHBASE_CONFIG); // DOCUMENT_COUCHBASE_*
 DocumentCouchbase.create('archive')
   .configure({ url, username, password, bucket: 'archive' })
   .native({ durability: couchbase.DurabilityLevel.Majority }) // the SDK's connect options

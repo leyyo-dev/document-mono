@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-dynamodb",
-  "version": "4.1.33",
+  "version": "4.1.34",
   "description": "The DynamoDB driver of the Leyyo document store: a table per collection, filters on scans, conditional transactions",
   "keywords": [
     "leyyo",

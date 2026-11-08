@@ -42,7 +42,7 @@ npm install @leyyo/core @leyyo/document @leyyo/document-cosmos
 ```ts
 import { DOCUMENT_COSMOS_CONFIG, DocumentCosmos } from '@leyyo/document-cosmos';
 
-DocumentCosmos.create().configure(DOCUMENT_COSMOS_CONFIG).attach(); // DOCUMENT_COSMOS_*
+DocumentCosmos.configure(DOCUMENT_COSMOS_CONFIG); // DOCUMENT_COSMOS_*
 DocumentCosmos.create('archive')
   .configure({ endpoint, database: 'archive' })
   .native({ client: { aadCredentials } }) // the SDK's client options

@@ -45,7 +45,7 @@ npm install @leyyo/core @leyyo/document @leyyo/document-dynamodb
 ```ts
 import { DOCUMENT_DYNAMODB_CONFIG, DocumentDynamodb } from '@leyyo/document-dynamodb';
 
-DocumentDynamodb.create().configure(DOCUMENT_DYNAMODB_CONFIG).attach(); // DOCUMENT_DYNAMODB_*
+DocumentDynamodb.configure(DOCUMENT_DYNAMODB_CONFIG); // DOCUMENT_DYNAMODB_*
 DocumentDynamodb.create('archive')
   .configure({ region: 'eu-central-1', tablePrefix: 'archive_' })
   .native({ maxAttempts: 5 }) // the SDK's client config

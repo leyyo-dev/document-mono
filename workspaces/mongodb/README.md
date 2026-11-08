@@ -46,7 +46,7 @@ npm install @leyyo/core @leyyo/document @leyyo/document-mongodb
 ```ts
 import { DOCUMENT_MONGODB_CONFIG, DocumentMongodb } from '@leyyo/document-mongodb';
 
-DocumentMongodb.create().configure(DOCUMENT_MONGODB_CONFIG).attach(); // DOCUMENT_MONGODB_*
+DocumentMongodb.configure(DOCUMENT_MONGODB_CONFIG); // DOCUMENT_MONGODB_*
 DocumentMongodb.create('archive')
   .configure({ url, database: 'archive' })
   .native({ maxPoolSize: 20 }) // the driver's client options

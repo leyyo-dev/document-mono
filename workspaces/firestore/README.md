@@ -43,7 +43,7 @@ npm install @leyyo/core @leyyo/document @leyyo/document-firestore
 ```ts
 import { DOCUMENT_FIRESTORE_CONFIG, DocumentFirestore } from '@leyyo/document-firestore';
 
-DocumentFirestore.create().configure(DOCUMENT_FIRESTORE_CONFIG).attach(); // DOCUMENT_FIRESTORE_*
+DocumentFirestore.configure(DOCUMENT_FIRESTORE_CONFIG); // DOCUMENT_FIRESTORE_*
 DocumentFirestore.create('archive')
   .configure({ projectId, databaseId: 'archive' })
   .native({ keyFilename }) // the SDK's settings

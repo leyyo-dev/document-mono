@@ -31,7 +31,7 @@ keys, values and queries, and turns failures into its own errors.
 import { documents } from '@leyyo/document';
 import { DOCUMENT_COUCHBASE_CONFIG, DocumentCouchbase } from '@leyyo/document-couchbase';
 
-DocumentCouchbase.create().configure(DOCUMENT_COUCHBASE_CONFIG).attach(); // `main`, DOCUMENT_COUCHBASE_*
+DocumentCouchbase.configure(DOCUMENT_COUCHBASE_CONFIG); // `main`, DOCUMENT_COUCHBASE_*
 
 const products = documents.get('main').collection('products');
 const record = await products.get('p1'); // { key, value, cas } | undefined
