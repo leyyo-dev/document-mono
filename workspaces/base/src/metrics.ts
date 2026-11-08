@@ -1,4 +1,5 @@
 import { DocumentChangedError, DocumentExistsError, DocumentMissingError } from './errors.ts';
+import { testResets } from '@leyyo/core';
 
 /** A counter of `@leyyo/app-infra`, as far as the document stores use it. */
 interface MetricCounter {
@@ -93,3 +94,8 @@ class DocumentMetricsImpl implements DocumentMetrics {
 
 /** The metrics of the document stores of the process. */
 export const documentMetrics: DocumentMetrics = new DocumentMetricsImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.document.metrics', () => {
+  documentMetrics.$testReset();
+});

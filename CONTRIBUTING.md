@@ -43,6 +43,13 @@ standard TC39 decorators, `@leyyo/core` imported first.
   sends `opened` through `sourceHookTool` the first time it is open; `close()` calls the driver's
   `shut()` and sends `closed`. Drivers implement `open` and `shut`, never `connect` or `close`.
   `documents.$testReset()` forgets the hooks too.
+- A store's own hooks (`.hook(...)` of `DocumentSetup`, the one setup method that may repeat) go
+  into a `HookSet` of that setup; it hands the set to the store with `$leyyo.setHooks(...)` right
+  after the factory, so drivers need no code for it, and the base passes it as `own` to
+  `sourceHookTool`. The base never checks the area's `isEmpty` itself: the hooks of every data
+  source (`sourceHooks` of core) or the store's own may be there without the area's;
+  `sourceHookTool` builds nothing when no hook would take the event. Tests that use `sourceHooks`
+  reset it with `sourceHooks.$testReset()`.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 

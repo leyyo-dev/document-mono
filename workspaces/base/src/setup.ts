@@ -4,7 +4,11 @@ import {
   sourceSettings,
   type ConfigClass,
   type ConfigRef,
+  HookSet,
+  type HookTransport,
+  type TransportHookOptions,
 } from '@leyyo/core';
+import type { DocumentHook } from './hooks.ts';
 import { DOCUMENT_DEFAULT_NAME, type DocumentBase, type DocumentSettings } from './base.ts';
 import { documents, type DocumentPoolImpl } from './pool.ts';
 
@@ -33,9 +37,10 @@ export interface DocumentSetupLeyyo<D extends DocumentBase> {
 }
 
 /**
- * The setup of a document store: `.configure(...)` (required), `.native(...)` (optional),
- * `.attach()`. Each method is called at most once; a setup is attached once, and one never
- * attached stops the start. `L` is the type of the library's own options.
+ * The setup of a document store: `.configure(...)` (required), `.native(...)` and `.hook(...)`
+ * (optional), `.attach()`. Each method but `.hook(...)` is called at most once; a setup is
+ * attached once, and one never attached stops the start. `L` is the type of the library's own
+ * options.
  */
 export class DocumentSetup<
   D extends DocumentBase,
@@ -48,6 +53,7 @@ export class DocumentSetup<
   private readonly _own: ConfigClass<C> | undefined;
   private _given: { readonly value: O | ConfigRef<C> } | undefined;
   private _native: { readonly value: L } | undefined;
+  private _hooks: HookSet<DocumentHook> | undefined;
   private _isUsed = false;
   private _leyyo: DocumentSetupLeyyo<D> | undefined;
 
@@ -89,6 +95,24 @@ export class DocumentSetup<
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * A hook of this store only, told when it opens and closes: an object of `DocumentHook`, or a
+   * transport whose `send` takes the events on `document.opened` and `document.closed`. Unlike the
+   * other methods it may be called several times; each call adds a hook. A store with hooks of
+   * its own sends only to them, not to those of `documents.hook(...)` or of every data source,
+   * unless one of those was attached with `override` (`docs/hooks.md` of leyyo/common-mono,
+   * section 1.1). With a `digestKey`, secrets of the config go out as digests. Only the
+   * application attaches.
+   * @throws {DeveloperError} `leyyo.document.attached`, `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package`.
+   */
+  hook(value: DocumentHook | HookTransport, options?: TransportHookOptions): this {
+    this._assertOpen();
+    this._hooks ??= new HookSet<DocumentHook>('document', '@leyyo/document');
+    this._hooks.add(value, options);
     return this;
   }
 
@@ -139,7 +163,11 @@ export class DocumentSetup<
       { area: 'document', name: this._name },
       DOCUMENT_DEFAULT_NAME,
     );
-    return this._create(settings, this._name, this._native?.value);
+    const built = this._create(settings, this._name, this._native?.value);
+    if (this._hooks !== undefined) {
+      built.$leyyo.setHooks(this._hooks);
+    }
+    return built;
   }
 
   private _assertOnce(value: unknown, method: string): void {

@@ -4,10 +4,11 @@ import {
   sourceHookTool,
   sourceSettings,
   type SourceSettings,
+  type HookSet,
 } from '@leyyo/core';
 import type { DocumentCollection, DocumentRecord, DocumentValue } from './collection.ts';
 import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
-import { documentHooks } from './hooks.ts';
+import { documentHooks, type DocumentHook } from './hooks.ts';
 import { documentMetrics, type DocumentResult } from './metrics.ts';
 
 /** What a driver can do natively; a caller checks it before it relies on one of them. */
@@ -70,6 +71,11 @@ export interface DocumentBaseLeyyo<O> {
   options(): O;
   /** What `.native(...)` gave the driver; `undefined` without it. */
   readonly library: unknown;
+  /**
+   * Gives the store the hooks of its own (`.hook(...)` of its setup); its setup calls it
+   * before it opens.
+   */
+  setHooks(own: HookSet<DocumentHook>): void;
 }
 
 /**
@@ -90,6 +96,7 @@ export abstract class DocumentBase<
   private _resolved: O | undefined;
   private _leyyo: DocumentBaseLeyyo<O> | undefined;
   private _openedAt: number | undefined;
+  private _ownHooks: HookSet<DocumentHook> | undefined;
 
   /**
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
@@ -126,7 +133,13 @@ export abstract class DocumentBase<
    * @internal
    */
   get $leyyo(): DocumentBaseLeyyo<O> {
-    this._leyyo ??= { options: () => this.resolved(), library: this._libraryGiven };
+    this._leyyo ??= {
+      options: () => this.resolved(),
+      library: this._libraryGiven,
+      setHooks: (own) => {
+        this._ownHooks = own;
+      },
+    };
     return this._leyyo;
   }
 
@@ -187,8 +200,9 @@ export abstract class DocumentBase<
   abstract get capabilities(): DocumentCapabilities;
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap. Once it is open, the hooks of
-   * `documents.hook(...)` are told (`opened`), without waiting for them.
+   * Opens the connection; the lifecycle calls it at bootstrap. Once it is open, the hooks are told
+   * (`opened`), without waiting for them: the store's own (`.hook(...)` of its setup) when it has
+   * any, else those of `documents.hook(...)` and of every data source.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong, and what the
    * driver's library throws.
    */
@@ -198,22 +212,21 @@ export abstract class DocumentBase<
       return;
     }
     this._openedAt = Date.now();
-    if (!documentHooks.isEmpty) {
-      sourceHookTool.opened(documentHooks, {
-        area: 'document',
-        tech: this.tech,
-        name: this.name,
-        driver: this,
-        settings: this._sourceSettings,
-        options: this.resolved(),
-        library: this._libraryGiven,
-      });
-    }
+    sourceHookTool.opened(documentHooks, {
+      area: 'document',
+      tech: this.tech,
+      name: this.name,
+      driver: this,
+      settings: this._sourceSettings,
+      options: this.resolved(),
+      library: this._libraryGiven,
+      own: this._ownHooks,
+    });
   }
 
   /**
-   * Closes the connection; the lifecycle calls it at shutdown. The hooks of `documents.hook(...)`
-   * are told (`closed`), without waiting for them.
+   * Closes the connection; the lifecycle calls it at shutdown. The same hooks as at `connect` are
+   * told (`closed`), without waiting for them.
    */
   async close(): Promise<void> {
     try {
@@ -222,12 +235,13 @@ export abstract class DocumentBase<
       // The store counts as closed even when the library failed to close it.
       const openedAt = this._openedAt;
       this._openedAt = undefined;
-      if (openedAt !== undefined && !documentHooks.isEmpty) {
+      if (openedAt !== undefined) {
         sourceHookTool.closed(documentHooks, {
           area: 'document',
           tech: this.tech,
           name: this.name,
           openedAt,
+          own: this._ownHooks,
         });
       }
     }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { HookTransport } from '@leyyo/core';
+import { sourceHooks, type HookTransport } from '@leyyo/core';
 import { documents, type SourceClosed, type SourceOpened } from '@leyyo/document';
 import { DocumentMemory } from '@leyyo/document/testing';
 
@@ -20,6 +20,7 @@ function fakeTransport(sent: { channel: string; data: object }[]): HookTransport
 
 afterEach(() => {
   documents.$testReset();
+  sourceHooks.$testReset();
 });
 
 describe('[10.1] hooks', () => {
@@ -58,10 +59,11 @@ describe('[10.1] hooks', () => {
   it('[10.1.2] without a hook nothing is built', async () => {
     const item = DocumentMemory.create().configure({}).attach();
     let read = 0;
-    Object.defineProperty(item, 'tech', {
+    // Only building an event reads the driver's class.
+    Object.defineProperty(item, 'constructor', {
       get: () => {
         read += 1;
-        return 'memory';
+        return DocumentMemory;
       },
     });
     await item.connect();
@@ -84,5 +86,96 @@ describe('[10.1] hooks', () => {
     await expect(item.close()).resolves.toBeUndefined();
     await settle();
     expect(opened).toHaveLength(1);
+  });
+
+  it('[10.1.4] a connection with hooks of its own sends only to them', async () => {
+    const area: string[] = [];
+    const own: string[] = [];
+    const sent: { channel: string; data: object }[] = [];
+    documents.hook({
+      opened: (e) => void area.push(e.name),
+      closed: (e) => void area.push(e.name),
+    });
+    const item = DocumentMemory.create('reports')
+      .configure({})
+      .hook({ opened: (e) => void own.push(`opened ${e.name}`) })
+      .hook(fakeTransport(sent))
+      .attach();
+    await item.connect();
+    await item.close();
+    await settle();
+    expect(own).toEqual(['opened reports']);
+    expect(sent.map((i) => i.channel)).toEqual(['document.opened', 'document.closed']);
+    expect(area).toEqual([]);
+  });
+
+  it('[10.1.5] a connection without hooks of its own still sends to the area', async () => {
+    const area: string[] = [];
+    const own: string[] = [];
+    documents.hook({ opened: (e) => void area.push(e.name) });
+    const item = DocumentMemory.create('reports')
+      .configure({})
+      .hook({ opened: (e) => void own.push(e.name) })
+      .attach();
+    const other = DocumentMemory.create('other').configure({}).attach();
+    await item.connect();
+    await other.connect();
+    await settle();
+    expect(own).toEqual(['reports']);
+    expect(area).toEqual(['other']);
+  });
+
+  it('[10.1.6] an area hook with override replaces the hooks of a connection', async () => {
+    const area: string[] = [];
+    const plain: string[] = [];
+    const own: string[] = [];
+    documents.hook({ opened: (e) => void area.push(e.name) }, { override: true });
+    documents.hook({ opened: (e) => void plain.push(e.name) });
+    const item = DocumentMemory.create('reports')
+      .configure({})
+      .hook({ opened: (e) => void own.push(e.name) })
+      .attach();
+    const other = DocumentMemory.create('other').configure({}).attach();
+    await item.connect();
+    await other.connect();
+    await settle();
+    expect(area).toEqual(['reports', 'other']);
+    expect(plain).toEqual(['other']);
+    expect(own).toEqual([]);
+  });
+
+  it('[10.1.7] a hook of every data source reaches a connection of the area', async () => {
+    const opened: string[][] = [];
+    const closed: string[][] = [];
+    const sent: { channel: string; data: object }[] = [];
+    sourceHooks.hook({
+      opened: (e) => void opened.push([e.area, e.name]),
+      closed: (e) => void closed.push([e.area, e.name]),
+    });
+    sourceHooks.hook(fakeTransport(sent));
+    const item = DocumentMemory.create('reports').configure({}).attach();
+    await item.connect();
+    await item.close();
+    await settle();
+    expect(opened).toEqual([['document', 'reports']]);
+    expect(closed).toEqual([['document', 'reports']]);
+    expect(sent.map((i) => i.channel)).toEqual(['document.opened', 'document.closed']);
+  });
+
+  it('[10.1.8] .hook(...) adds on every call and is refused once attached', async () => {
+    const first: string[] = [];
+    const second: string[] = [];
+    const setup = DocumentMemory.create('reports')
+      .configure({})
+      .hook({ opened: (e) => void first.push(e.name) })
+      .hook({ opened: (e) => void second.push(e.name) });
+    const item = setup.attach();
+    expect(() => setup.hook({})).toThrow(
+      expect.objectContaining({ code: 'leyyo.document.attached' }),
+    );
+    await item.connect();
+    await settle();
+    expect(first).toEqual(['reports']);
+    expect(second).toEqual(['reports']);
   });
 });
