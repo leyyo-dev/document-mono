@@ -43,7 +43,7 @@ import {
   type ScanCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'node:crypto';
-import { DocumentDynamodbConfig, type DocumentDynamodbOptions } from './config.ts';
+import { DocumentDynamodbConfig, type DocumentDynamodbOptions } from './config/dynamodb.config.ts';
 import { BODY, DynamoExpression, MAX_IN } from './expression.ts';
 
 /**

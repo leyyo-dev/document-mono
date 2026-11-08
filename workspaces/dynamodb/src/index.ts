@@ -4,7 +4,7 @@ export {
   DOCUMENT_DYNAMODB_CONFIG,
   DocumentDynamodbConfig,
   type DocumentDynamodbOptions,
-} from './config.ts';
+} from './config/dynamodb.config.ts';
 export { DocumentDynamodb, DocumentDynamodbSetup, DynamoCollection } from './dynamodb.ts';
 // The only DynamoDB SDK of the process; applications import it from here.
 export * as dynamodb from '@aws-sdk/client-dynamodb';

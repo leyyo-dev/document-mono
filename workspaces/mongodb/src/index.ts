@@ -4,7 +4,7 @@ export {
   DOCUMENT_MONGODB_CONFIG,
   DocumentMongodbConfig,
   type DocumentMongodbOptions,
-} from './config.ts';
+} from './config/mongodb.config.ts';
 export {
   DocumentMongodb,
   DocumentMongodbSetup,

@@ -4,7 +4,7 @@ export {
   DOCUMENT_COSMOS_CONFIG,
   DocumentCosmosConfig,
   type DocumentCosmosOptions,
-} from './config.ts';
+} from './config/cosmos.config.ts';
 export {
   COSMOS_DEFAULT_PARTITION,
   CosmosCollection,

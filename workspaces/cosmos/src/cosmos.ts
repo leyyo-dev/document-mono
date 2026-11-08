@@ -37,7 +37,7 @@ import {
   type OperationResponse,
 } from '@azure/cosmos';
 import { createHash } from 'node:crypto';
-import { DocumentCosmosConfig, type DocumentCosmosOptions } from './config.ts';
+import { DocumentCosmosConfig, type DocumentCosmosOptions } from './config/cosmos.config.ts';
 import { BODY, CosmosSql } from './sql.ts';
 
 /**

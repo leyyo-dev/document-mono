@@ -40,7 +40,7 @@ import {
   type Filter,
   type MongoClientOptions,
 } from 'mongodb';
-import { DocumentMongodbConfig, type DocumentMongodbOptions } from './config.ts';
+import { DocumentMongodbConfig, type DocumentMongodbOptions } from './config/mongodb.config.ts';
 import { MongoFilter } from './filter.ts';
 
 /**

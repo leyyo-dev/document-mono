@@ -4,7 +4,7 @@ export {
   DOCUMENT_COUCHBASE_CONFIG,
   DocumentCouchbaseConfig,
   type DocumentCouchbaseOptions,
-} from './config.ts';
+} from './config/couchbase.config.ts';
 export {
   CouchbaseCollection,
   DocumentCouchbase,

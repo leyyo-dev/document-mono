@@ -38,7 +38,10 @@ import type {
   WhereFilterOp,
 } from '@google-cloud/firestore';
 import firestoreApi from '@google-cloud/firestore-api';
-import { DocumentFirestoreConfig, type DocumentFirestoreOptions } from './config.ts';
+import {
+  DocumentFirestoreConfig,
+  type DocumentFirestoreOptions,
+} from './config/firestore.config.ts';
 
 // Both SDK packages are CommonJS: Node loads them only through their default export, never by
 // named imports (the source passes under Vitest, the build would fail at its first import).

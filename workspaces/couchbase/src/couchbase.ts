@@ -32,7 +32,10 @@ import type {
   TransactionAttemptContext,
   TransactionGetResult,
 } from 'couchbase';
-import { DocumentCouchbaseConfig, type DocumentCouchbaseOptions } from './config.ts';
+import {
+  DocumentCouchbaseConfig,
+  type DocumentCouchbaseOptions,
+} from './config/couchbase.config.ts';
 import { CouchbaseSql } from './sql.ts';
 
 /** What `.native(...)` takes: the SDK's connect options and the durability of transactions. */
