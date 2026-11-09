@@ -39,7 +39,7 @@ export interface DocumentSetupLeyyo<D extends DocumentBase> {
 /**
  * The setup of a document store: `.configure(...)` (required), `.native(...)` and `.hook(...)`
  * (optional), `.attach()`. Each method but `.hook(...)` is called at most once; a setup is
- * attached once, and one never attached stops the start. `L` is the type of the library's own
+ * attached once, and one left without `.attach()` is attached at the start. `L` is the type of the library's own
  * options.
  */
 export class DocumentSetup<
