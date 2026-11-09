@@ -420,7 +420,8 @@ export class QueryCheck {
           'leyyo.document.invalid-condition',
           'The regular expression does not compile',
           {
-            pattern: value,
+            // A search pattern may hold what a user typed: kept only where logs mask it.
+            $sensitive: { pattern: value },
             hint: 'A matches value between slashes is a JavaScript regular expression; it has to compile.',
             fix: "Fix the expression (escape special characters), or use a wildcard pattern with * and ? instead: 'ab*'.",
           },

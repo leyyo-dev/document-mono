@@ -394,7 +394,8 @@ export abstract class DocumentCollection<N = unknown> {
         `A document key of the collection "${this.name}" is empty or longer than ${String(MAX_KEY_BYTES)} bytes`,
         {
           collection: this.name,
-          key,
+          // A key may be personal data (an email as a key): kept only where logs mask it.
+          $sensitive: { key },
           hint: `Every store takes keys of 1 to ${String(MAX_KEY_BYTES)} bytes (UTF-8); a longer one would fail in some drivers only.`,
           fix: 'Give a key that is not empty and short, e.g. an id instead of a whole text; hash a long natural key.',
         },
