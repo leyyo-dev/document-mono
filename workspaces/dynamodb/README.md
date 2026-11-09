@@ -102,11 +102,11 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                            | Message                                                                         |
-| ----------------------------------------------- | ------------------------------------------------------------------------------- |
-| `leyyo.document.dynamodb.no-groups`             | DynamoDB groups nothing; the base does                                          |
-| `leyyo.document.dynamodb.transaction-too-large` | A DynamoDB transaction holds at most ${String(MAX_TRANSACTION_ITEMS)} documents |
-| `leyyo.document.not-open`                       | The DynamoDB client exists once the store is connected                          |
+| Code                                            | Message                                                                       |
+| ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| `leyyo.document.dynamodb.no-groups`             | DynamoDB groups nothing; the base does                                        |
+| `leyyo.document.dynamodb.transaction-too-large` | A transaction of the DynamoDB store "<store>" holds more than 100 documents   |
+| `leyyo.document.not-open`                       | The DynamoDB client of the store "<store>" exists once the store is connected |
 
 ## Literals
 

@@ -136,8 +136,12 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
     if (this._connected === undefined) {
       throw new DeveloperError(
         'leyyo.document.not-open',
-        'The Couchbase cluster exists once the store is connected',
-        { store: this.name },
+        `The Couchbase cluster of the store "${this.name}" exists once the store is connected`,
+        {
+          store: this.name,
+          hint: 'DocumentHost opens the stores at bootstrap; before it, native and connected have nothing to give.',
+          fix: 'Read native in a method that runs after bootstrap (a request handler, a lifecycle hook), not in a constructor or at import.',
+        },
       );
     }
     return this._connected;
@@ -276,8 +280,13 @@ class CouchbaseTransaction implements DocumentTransaction {
     if (found === undefined) {
       throw new DeveloperError(
         'leyyo.document.couchbase.not-read',
-        'A transaction replaces or removes only records it read itself',
-        { key: record.key, collection: collection.name },
+        `A transaction replaces or removes a record of the collection "${collection.name}" it did not read`,
+        {
+          key: record.key,
+          collection: collection.name,
+          hint: 'A transaction replaces or removes only what it read itself, under the version it read; a record read outside it has none.',
+          fix: 'Read the record with tx.get(collection, key) inside the work and pass that record to tx.replace(...) or tx.remove(...).',
+        },
       );
     }
     return found;

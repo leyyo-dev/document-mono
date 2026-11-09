@@ -35,9 +35,15 @@ export class DocumentPoolImpl implements DocumentPool {
   get(name = DOCUMENT_DEFAULT_NAME): DocumentBase {
     const found = this._connections.get(name);
     if (found === undefined) {
-      throw new DeveloperError('leyyo.document.not-found', 'No document store of this name', {
-        name,
-      });
+      throw new DeveloperError(
+        'leyyo.document.not-found',
+        `No document store named "${name}" is attached`,
+        {
+          name,
+          hint: 'The pool holds only attached setups, by name (main without one); they are attached at bootstrap at the latest.',
+          fix: `Create the setup under this name, e.g. DocumentMongodb.named('${name}').configure(...), or ask for a name that is attached; read it after bootstrap.`,
+        },
+      );
     }
     return found;
   }
@@ -79,8 +85,12 @@ export class DocumentPoolImpl implements DocumentPool {
     if (this._connections.has(connection.name)) {
       throw new DeveloperError(
         'leyyo.document.duplicate-name',
-        'A document store of this name is already attached',
-        { name: connection.name },
+        `A document store named "${connection.name}" is already attached`,
+        {
+          name: connection.name,
+          hint: 'Document stores are told apart by their names; a second one with the same name could not be found again.',
+          fix: `Create the "${connection.name}" setup once, or give the second one another name: ${connection.constructor.name}.create('other-name').`,
+        },
       );
     }
     this._connections.set(connection.name, connection);

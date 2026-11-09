@@ -18,7 +18,6 @@ const checked = new Set<string>();
 export class DocumentHost {
   /**
    * Opens every attached connection.
-   * @throws {DeveloperError} `leyyo.document.not-attached` when a setup was never attached.
    */
   @OnBootstrap()
   async connect(): Promise<void> {

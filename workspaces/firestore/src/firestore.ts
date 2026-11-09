@@ -213,8 +213,12 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
     if (this._db === undefined) {
       throw new DeveloperError(
         'leyyo.document.not-open',
-        'The Firestore client exists once the store is connected',
-        { store: this.name },
+        `The Firestore client of the store "${this.name}" exists once the store is connected`,
+        {
+          store: this.name,
+          hint: 'DocumentHost opens the stores at bootstrap; before it, native and connected have nothing to give.',
+          fix: 'Read native in a method that runs after bootstrap (a request handler, a lifecycle hook), not in a constructor or at import.',
+        },
       );
     }
     return this._db;

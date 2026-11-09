@@ -86,8 +86,13 @@ export abstract class DocumentCollection<N = unknown> {
     if (!NAME.test(name)) {
       throw new DeveloperError(
         'leyyo.document.invalid-collection',
-        'A collection name is letters, digits and underscores, starting with a letter',
-        { name },
+        `The collection name "${name}" of the document store "${store.name}" is not valid`,
+        {
+          store: store.name,
+          name,
+          hint: 'A collection name is letters, digits and underscores, starting with a letter; it goes into queries and table names as is.',
+          fix: "Use a snake_case name: store.collection('order_lines'), not 'order-lines' or '1orders'.",
+        },
       );
     }
     this.store = store;
@@ -194,8 +199,14 @@ export abstract class DocumentCollection<N = unknown> {
     if (![delta, initial].every((n) => Number.isSafeInteger(n) && n >= 0) || delta === 0) {
       throw new DeveloperError(
         'leyyo.document.invalid-increment',
-        'A counter step is a positive integer and its start a non-negative one',
-        { delta, initial },
+        `The counter step of the collection "${this.name}" is not valid`,
+        {
+          collection: this.name,
+          delta,
+          initial,
+          hint: 'A counter only grows: delta is a positive integer and initial a non-negative one, both safe integers.',
+          fix: 'Call increment(key, { delta: 1, initial: 1 }), or leave them out for 1 and 1.',
+        },
       );
     }
     return this._run('increment', () => this.writeIncrement(key, delta, initial));
@@ -278,8 +289,13 @@ export abstract class DocumentCollection<N = unknown> {
     if (!NAME.test(index.name) || index.fields.length === 0) {
       throw new DeveloperError(
         'leyyo.document.invalid-index',
-        'An index has a valid name and at least one field',
-        { name: index.name },
+        `The index "${index.name}" of the collection "${this.name}" is not valid`,
+        {
+          collection: this.name,
+          name: index.name,
+          hint: 'An index name is letters, digits and underscores, starting with a letter, and an index covers at least one field.',
+          fix: "Call ensureIndex({ name: 'ix_orders_status', fields: ['status'] }).",
+        },
       );
     }
     index.fields.forEach((f) => queryCheck.path(f));
@@ -287,8 +303,14 @@ export abstract class DocumentCollection<N = unknown> {
     if (index.unique === true && !this.store.capabilities.hasUniqueIndexes) {
       throw new DeveloperError(
         'leyyo.document.no-unique-indexes',
-        'This document store enforces no unique indexes',
-        { store: this.store.name, tech: this.store.tech, name: index.name },
+        `The document store "${this.store.name}" (${this.store.tech}) enforces no unique indexes`,
+        {
+          store: this.store.name,
+          tech: this.store.tech,
+          name: index.name,
+          hint: 'A unique index is created only where the store enforces it (capabilities.hasUniqueIndexes); elsewhere it would promise what nobody checks.',
+          fix: 'Check store.capabilities.hasUniqueIndexes first, and elsewhere keep the value unique by using it as the key (insert fails when it is taken) or a document per value.',
+        },
       );
     }
     await this._run('ensureIndex', () => this.writeIndex(index));
@@ -369,17 +391,28 @@ export abstract class DocumentCollection<N = unknown> {
     if (key === '' || Buffer.byteLength(key) > MAX_KEY_BYTES) {
       throw new DeveloperError(
         'leyyo.document.invalid-key',
-        `A document key is not empty and at most ${String(MAX_KEY_BYTES)} bytes`,
-        { key },
+        `A document key of the collection "${this.name}" is empty or longer than ${String(MAX_KEY_BYTES)} bytes`,
+        {
+          collection: this.name,
+          key,
+          hint: `Every store takes keys of 1 to ${String(MAX_KEY_BYTES)} bytes (UTF-8); a longer one would fail in some drivers only.`,
+          fix: 'Give a key that is not empty and short, e.g. an id instead of a whole text; hash a long natural key.',
+        },
       );
     }
   }
 
   private _value(value: DocumentValue): void {
     if (typeof value !== 'object' || Array.isArray(value)) {
-      throw new DeveloperError('leyyo.document.invalid-value', 'A document is a JSON object', {
-        collection: this.name,
-      });
+      throw new DeveloperError(
+        'leyyo.document.invalid-value',
+        `A document of the collection "${this.name}" is not a JSON object`,
+        {
+          collection: this.name,
+          hint: 'Every store keeps a document as a JSON object; arrays and plain values have no fields to query.',
+          fix: 'Wrap the value in an object: insert(key, { items: [...] }) instead of insert(key, [...]).',
+        },
+      );
     }
   }
 
@@ -403,8 +436,15 @@ export abstract class DocumentCollection<N = unknown> {
     if (this.scan === undefined) {
       throw new DeveloperError(
         'leyyo.document.no-scan',
-        'This driver left a query to the base but cannot scan its collection',
-        { store: this.store.name, tech: this.store.tech, collection: this.name, op },
+        `The ${this.store.tech} driver left a query of the collection "${this.name}" to the base but cannot scan it`,
+        {
+          store: this.store.name,
+          tech: this.store.tech,
+          collection: this.name,
+          op,
+          hint: 'A driver that leaves conditions to the base must give scan(); this is an internal mistake of the driver, not of the application.',
+          fix: 'This is a bug of leyyo; report it with the stack.',
+        },
       );
     }
     this._announce(op, rest, orderBy);

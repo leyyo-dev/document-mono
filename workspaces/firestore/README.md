@@ -105,9 +105,9 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                      | Message                                                 |
-| ------------------------- | ------------------------------------------------------- |
-| `leyyo.document.not-open` | The Firestore client exists once the store is connected |
+| Code                      | Message                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------ |
+| `leyyo.document.not-open` | The Firestore client of the store "<store>" exists once the store is connected |
 
 ## Literals
 

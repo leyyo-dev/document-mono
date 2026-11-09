@@ -111,14 +111,14 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                          | Message                                                                         |
-| --------------------------------------------- | ------------------------------------------------------------------------------- |
-| `leyyo.document.cosmos.cross-partition`       | A Cosmos DB transaction holds documents of one partition key value only         |
-| `leyyo.document.cosmos.foreign-collection`    | A transaction writes only collections of its own store                          |
-| `leyyo.document.cosmos.invalid-partition`     | The partitioner of a Cosmos DB store gives a string that is not empty           |
-| `leyyo.document.cosmos.no-groups`             | Cosmos DB groups are run by the base                                            |
-| `leyyo.document.cosmos.transaction-too-large` | A Cosmos DB transaction holds at most ${String(MAX_BATCH_OPERATIONS)} documents |
-| `leyyo.document.not-open`                     | The Cosmos DB client exists once the store is connected                         |
+| Code                                          | Message                                                                                                  |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `leyyo.document.cosmos.cross-partition`       | A transaction of the Cosmos DB store "<store>" spans several partition key values                        |
+| `leyyo.document.cosmos.foreign-collection`    | A transaction of the Cosmos DB store "<store>" writes the collection "<collection>" of another store     |
+| `leyyo.document.cosmos.invalid-partition`     | The partitioner of the Cosmos DB store "<store>" gave no partition key for the collection "<collection>" |
+| `leyyo.document.cosmos.no-groups`             | Cosmos DB groups are run by the base                                                                     |
+| `leyyo.document.cosmos.transaction-too-large` | A transaction of the Cosmos DB store "<store>" holds more than 100 documents (or more than 2 MB)         |
+| `leyyo.document.not-open`                     | The Cosmos DB client of the store "<store>" exists once the store is connected                           |
 
 ## Literals
 

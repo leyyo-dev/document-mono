@@ -106,12 +106,12 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                      | Message                                                                                      |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `leyyo.document.mongodb.not-read`         | A transaction replaces or removes only records it read itself                                |
-| `leyyo.document.mongodb.reserved-field`   | A document of the MongoDB store never writes _id or _cas; the key and the CAS are kept there |
-| `leyyo.document.mongodb.unique-condition` | A unique index of MongoDB takes equality, booleans, ranges and presence as its conditions    |
-| `leyyo.document.not-open`                 | The MongoDB client exists once the store is connected                                        |
+| Code                                      | Message                                                                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `leyyo.document.mongodb.not-read`         | A transaction replaces or removes a record of the collection "<collection>" it did not read |
+| `leyyo.document.mongodb.reserved-field`   | A document of the MongoDB collection "<collection>" writes _id or _cas                      |
+| `leyyo.document.mongodb.unique-condition` | The unique index "<name>" of MongoDB cannot take the condition <op> on "<path>"             |
+| `leyyo.document.not-open`                 | The MongoDB client of the store "<store>" exists once the store is connected                |
 
 ## Literals
 

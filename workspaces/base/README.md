@@ -176,29 +176,28 @@ The error classes the package defines.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                | Message                                                                      |
-| ----------------------------------- | ---------------------------------------------------------------------------- |
-| `leyyo.document.attached`           | This document setup is already attached; create a new one                    |
-| `leyyo.document.duplicate-name`     | A document store of this name is already attached                            |
-| `leyyo.document.invalid-collection` | A collection name is letters, digits and underscores, starting with a letter |
-| `leyyo.document.invalid-condition`  | any needs a condition                                                        |
-| `leyyo.document.invalid-group`      |                                                                              |
-| `leyyo.document.invalid-increment`  | A counter step is a positive integer and its start a non-negative one        |
-| `leyyo.document.invalid-index`      | An index has a valid name and at least one field                             |
-| `leyyo.document.invalid-key`        | A document key is not empty and at most ${String(MAX_KEY_BYTES)} bytes       |
-| `leyyo.document.invalid-name`       | A document store name is kebab-case                                          |
-| `leyyo.document.invalid-path`       | A document path is not valid                                                 |
-| `leyyo.document.invalid-scan-limit` | A scan limit is a non-negative integer                                       |
-| `leyyo.document.invalid-value`      | A document is a JSON object                                                  |
-| `leyyo.document.invalid-window`     | limit and offset are non-negative integers                                   |
-| `leyyo.document.missing-options`    | A document setup needs .configure(...) before .attach()                      |
-| `leyyo.document.no-scan`            | This driver left a query to the base but cannot scan its collection          |
-| `leyyo.document.no-transactions`    | This document store has no transactions                                      |
-| `leyyo.document.no-unique-indexes`  | This document store enforces no unique indexes                               |
-| `leyyo.document.not-attached`       | A document setup was created but never attached                              |
-| `leyyo.document.not-found`          | No document store of this name                                               |
-| `leyyo.document.not-read`           | A transaction replaces or removes only records it read itself                |
-| `leyyo.document.repeated-option`    | .${method}() can be called once on a document setup                          |
+| Code                                | Message                                                                                          |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `leyyo.document.attached`           | The document setup "<name>" is already attached; create a new one                                |
+| `leyyo.document.duplicate-name`     | A document store named "<name>" is already attached                                              |
+| `leyyo.document.invalid-collection` | The collection name "<name>" of the document store "<store>" is not valid                        |
+| `leyyo.document.invalid-condition`  | <reason> (e.g. unknown operator, any needs a condition, The regular expression does not compile) |
+| `leyyo.document.invalid-group`      | <reason> (e.g. unknown function, a HAVING names a value)                                         |
+| `leyyo.document.invalid-increment`  | The counter step of the collection "<collection>" is not valid                                   |
+| `leyyo.document.invalid-index`      | The index "<name>" of the collection "<collection>" is not valid                                 |
+| `leyyo.document.invalid-key`        | A document key of the collection "<collection>" is empty or longer than 250 bytes                |
+| `leyyo.document.invalid-name`       | The document store name "<name>" must be kebab-case                                              |
+| `leyyo.document.invalid-path`       | The document path "<path>" is not valid                                                          |
+| `leyyo.document.invalid-scan-limit` | The scan limit of the document store "<store>" must be a non-negative integer                    |
+| `leyyo.document.invalid-value`      | A document of the collection "<collection>" is not a JSON object                                 |
+| `leyyo.document.invalid-window`     | The <limit or offset> of a document query must be a non-negative integer                         |
+| `leyyo.document.missing-options`    | The document setup "<name>" needs .configure(...) before .attach()                               |
+| `leyyo.document.no-scan`            | The <tech> driver left a query of the collection "<collection>" to the base but cannot scan it   |
+| `leyyo.document.no-transactions`    | The document store "<store>" (<tech>) has no transactions                                        |
+| `leyyo.document.no-unique-indexes`  | The document store "<store>" (<tech>) enforces no unique indexes                                 |
+| `leyyo.document.not-found`          | No document store named "<name>" is attached                                                     |
+| `leyyo.document.not-read`           | A transaction replaces or removes a record of the collection "<collection>" it did not read      |
+| `leyyo.document.repeated-option`    | .<method>() was called twice on the document setup "<name>"                                      |
 
 ## Literals
 

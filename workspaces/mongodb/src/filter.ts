@@ -322,8 +322,14 @@ export class MongoFilter {
       } else {
         throw new DeveloperError(
           'leyyo.document.mongodb.unique-condition',
-          'A unique index of MongoDB takes equality, booleans, ranges and presence as its conditions',
-          { name: index.name, path: condition.path, op: condition.op },
+          `The unique index "${index.name}" of MongoDB cannot take the condition ${condition.op} on "${condition.path}"`,
+          {
+            name: index.name,
+            path: condition.path,
+            op: condition.op,
+            hint: 'A partial filter of a MongoDB unique index takes only equality, booleans, ranges and presence; leaving a condition out would make it stricter.',
+            fix: 'Use eq, true, false, null, not-null, undefined, not-undefined, gt, gte, lt, lte or between in the where of the unique index, or drop unique.',
+          },
         );
       }
     }

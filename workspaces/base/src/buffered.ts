@@ -204,8 +204,13 @@ export class BufferedTransaction implements DocumentTransaction {
     if (entry?.collection.name !== collection.name) {
       throw new DeveloperError(
         'leyyo.document.not-read',
-        'A transaction replaces or removes only records it read itself',
-        { key: record.key, collection: collection.name },
+        `A transaction replaces or removes a record of the collection "${collection.name}" it did not read`,
+        {
+          key: record.key,
+          collection: collection.name,
+          hint: 'A transaction checks a replace or remove against the CAS it read itself; a record read outside it has no such guard.',
+          fix: 'Read the record with tx.get(collection, key) inside the work and pass that record to tx.replace(...) or tx.remove(...).',
+        },
       );
     }
     return entry;

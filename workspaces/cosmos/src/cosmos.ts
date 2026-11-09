@@ -249,8 +249,14 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
     if (typeof pk !== 'string' || pk === '') {
       throw new DeveloperError(
         'leyyo.document.cosmos.invalid-partition',
-        'The partitioner of a Cosmos DB store gives a string that is not empty',
-        { store: this.name, collection, key },
+        `The partitioner of the Cosmos DB store "${this.name}" gave no partition key for the collection "${collection}"`,
+        {
+          store: this.name,
+          collection,
+          key,
+          hint: 'Every document is written under a partition key value; the partitioner of .native(...) must give a non-empty string for every key.',
+          fix: "Return a non-empty string for every key, e.g. .native({ partitioner: (collection, key) => key.split('::')[0] || '_' }).",
+        },
       );
     }
     return pk;
@@ -264,8 +270,12 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
     if (this._connected === undefined) {
       throw new DeveloperError(
         'leyyo.document.not-open',
-        'The Cosmos DB client exists once the store is connected',
-        { store: this.name },
+        `The Cosmos DB client of the store "${this.name}" exists once the store is connected`,
+        {
+          store: this.name,
+          hint: 'DocumentHost opens the stores at bootstrap; before it, native and connected have nothing to give.',
+          fix: 'Read native in a method that runs after bootstrap (a request handler, a lifecycle hook), not in a constructor or at import.',
+        },
       );
     }
     return this._connected;
@@ -365,15 +375,25 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
     if (partitions.length > 1) {
       throw new DeveloperError(
         'leyyo.document.cosmos.cross-partition',
-        'A Cosmos DB transaction holds documents of one partition key value only',
-        { store: this.name, partitions },
+        `A transaction of the Cosmos DB store "${this.name}" spans several partition key values`,
+        {
+          store: this.name,
+          partitions,
+          hint: 'A Cosmos DB transactional batch runs in one logical partition; documents of several partition key values cannot commit together.',
+          fix: 'Touch only documents of one partition key value in a transaction (keys the partitioner maps alike, e.g. one tenant), or write the others outside it.',
+        },
       );
     }
     if (steps.length > MAX_BATCH_OPERATIONS) {
       throw new DeveloperError(
         'leyyo.document.cosmos.transaction-too-large',
-        `A Cosmos DB transaction holds at most ${String(MAX_BATCH_OPERATIONS)} documents`,
-        { store: this.name, documents: steps.length },
+        `A transaction of the Cosmos DB store "${this.name}" holds more than ${String(MAX_BATCH_OPERATIONS)} documents`,
+        {
+          store: this.name,
+          documents: steps.length,
+          hint: `A Cosmos DB transactional batch takes at most ${String(MAX_BATCH_OPERATIONS)} operations; every document read or written is one.`,
+          fix: 'Read and write fewer documents in one transaction: split the work into several transactions, or write the rest outside it.',
+        },
       );
     }
     await this._batch(steps, partitions[0] ?? COSMOS_DEFAULT_PARTITION);
@@ -424,8 +444,13 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
     if (status === 413) {
       return new DeveloperError(
         'leyyo.document.cosmos.transaction-too-large',
-        'A Cosmos DB transaction holds at most 2 MB',
-        { store: this.name, documents: steps.length },
+        `A transaction of the Cosmos DB store "${this.name}" holds more than 2 MB`,
+        {
+          store: this.name,
+          documents: steps.length,
+          hint: 'A Cosmos DB transactional batch carries at most 2 MB of documents.',
+          fix: 'Write fewer or smaller documents in one transaction: split the work into several transactions.',
+        },
       );
     }
     if (cause === undefined) {
@@ -493,8 +518,13 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
     if (!(collection instanceof CosmosCollection) || collection.store !== this) {
       throw new DeveloperError(
         'leyyo.document.cosmos.foreign-collection',
-        'A transaction writes only collections of its own store',
-        { store: this.name, collection: collection.name },
+        `A transaction of the Cosmos DB store "${this.name}" writes the collection "${collection.name}" of another store`,
+        {
+          store: this.name,
+          collection: collection.name,
+          hint: 'A transaction commits in one container of its own store; a collection of another store cannot join it.',
+          fix: `Take the collection from the store of the transaction: documents.get('${this.name}').collection('${collection.name}').`,
+        },
       );
     }
     return collection;
@@ -735,6 +765,8 @@ export class CosmosCollection extends DocumentCollection<Container> {
         {
           collection: this.name,
           groupBy: query.groupBy,
+          hint: 'canGroup sends every query of groups of Cosmos DB to the base, so this method is never called; an application cannot reach it.',
+          fix: 'This is a bug of leyyo; report it with the stack.',
         },
       ),
     );

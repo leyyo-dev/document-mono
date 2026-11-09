@@ -158,8 +158,13 @@ export class DocumentSetup<
     if (this._given === undefined) {
       throw new DeveloperError(
         'leyyo.document.missing-options',
-        'A document setup needs .configure(...) before .attach()',
-        { name: this._name, method: 'configure' },
+        `The document setup "${this._name}" needs .configure(...) before .attach()`,
+        {
+          name: this._name,
+          method: 'configure',
+          hint: 'A store is made from its options or its config; a setup without .configure(...) has neither.',
+          fix: 'Configure the setup with its options or its config, e.g. DocumentMongodb.create().configure(DOCUMENT_MONGODB_CONFIG) or .configure({ url, database }).',
+        },
       );
     }
     this._isUsed = true;
@@ -180,8 +185,13 @@ export class DocumentSetup<
     if (value !== undefined) {
       throw new DeveloperError(
         'leyyo.document.repeated-option',
-        `.${method}() can be called once on a document setup`,
-        { method },
+        `.${method}() was called twice on the document setup "${this._name}"`,
+        {
+          name: this._name,
+          method,
+          hint: 'Each setup method but .hook(...) is called once; a second call would silently replace the first.',
+          fix: `Call .${method}(...) once with everything it needs, or create a second setup with another name for a second store.`,
+        },
       );
     }
   }
@@ -190,7 +200,12 @@ export class DocumentSetup<
     if (this._isUsed) {
       throw new DeveloperError(
         'leyyo.document.attached',
-        'This document setup is already attached; create a new one',
+        `The document setup "${this._name}" is already attached; create a new one`,
+        {
+          name: this._name,
+          hint: 'A setup is attached once; its store is built then, so later changes would never reach it.',
+          fix: 'Call every setup method before .attach(), or create a new setup (under another name) for a second store.',
+        },
       );
     }
   }

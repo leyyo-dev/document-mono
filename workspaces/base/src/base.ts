@@ -134,9 +134,11 @@ export abstract class DocumentBase<
     if (!NAME.test(given)) {
       throw new DeveloperError(
         'leyyo.document.invalid-name',
-        'A document store name is kebab-case',
+        `The document store name "${given}" must be kebab-case`,
         {
           name: given,
+          hint: 'Store names are lookup keys, health check names and metric labels; kebab-case keeps them one form everywhere.',
+          fix: `Give the setup a kebab-case name: ${this.constructor.name}.create('orders-admin'), or ${this.constructor.name}.create() for main.`,
         },
       );
     }
@@ -202,8 +204,13 @@ export abstract class DocumentBase<
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) {
       throw new DeveloperError(
         'leyyo.document.invalid-scan-limit',
-        'A scan limit is a non-negative integer',
-        { limit },
+        `The scan limit of the document store "${this.name}" must be a non-negative integer`,
+        {
+          store: this.name,
+          limit,
+          hint: 'scanLimit is the most documents one query may read when the base scans; 0 refuses every scan.',
+          fix: 'Give scanLimit a whole number of 0 or more, e.g. { scanLimit: 10000 } (DOCUMENT_{DRIVER}_SCAN_LIMIT in the config), or leave it out for 10 000.',
+        },
       );
     }
   }
@@ -297,8 +304,13 @@ export abstract class DocumentBase<
     if (!this.capabilities.hasTransactions) {
       throw new DeveloperError(
         'leyyo.document.no-transactions',
-        'This document store has no transactions',
-        { store: this.name, tech: this.tech },
+        `The document store "${this.name}" (${this.tech}) has no transactions`,
+        {
+          store: this.name,
+          tech: this.tech,
+          hint: 'A driver runs transactions only when its capabilities say hasTransactions; this one does not.',
+          fix: 'Check store.capabilities.hasTransactions before calling transaction(...), write the documents one by one with CAS checks, or use a driver with transactions.',
+        },
       );
     }
     return this._run('transaction', () => this.runTransaction(work));

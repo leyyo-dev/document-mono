@@ -112,8 +112,13 @@ function checkFields(fields: readonly string[], collection: string): void {
   if (reserved.length > 0) {
     throw new DeveloperError(
       'leyyo.document.mongodb.reserved-field',
-      'A document of the MongoDB store never writes _id or _cas; the key and the CAS are kept there',
-      { collection, fields: reserved },
+      `A document of the MongoDB collection "${collection}" writes _id or _cas`,
+      {
+        collection,
+        fields: reserved,
+        hint: 'The MongoDB store keeps the key in _id and the CAS in _cas; a body or path naming them would overwrite them.',
+        fix: 'Rename the fields of the body (e.g. id or refId instead of _id); the key is the first argument of insert, replace and upsert.',
+      },
     );
   }
 }
@@ -173,8 +178,12 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
     if (this._connected === undefined) {
       throw new DeveloperError(
         'leyyo.document.not-open',
-        'The MongoDB client exists once the store is connected',
-        { store: this.name },
+        `The MongoDB client of the store "${this.name}" exists once the store is connected`,
+        {
+          store: this.name,
+          hint: 'DocumentHost opens the stores at bootstrap; before it, native and connected have nothing to give.',
+          fix: 'Read native in a method that runs after bootstrap (a request handler, a lifecycle hook), not in a constructor or at import.',
+        },
       );
     }
     return this._connected;
@@ -325,8 +334,13 @@ class MongoTransaction implements DocumentTransaction {
     if (!this._reads.has(record)) {
       throw new DeveloperError(
         'leyyo.document.mongodb.not-read',
-        'A transaction replaces or removes only records it read itself',
-        { key: record.key, collection: collection.name },
+        `A transaction replaces or removes a record of the collection "${collection.name}" it did not read`,
+        {
+          key: record.key,
+          collection: collection.name,
+          hint: 'A transaction replaces or removes only what it read itself, under the version it read; a record read outside it has none.',
+          fix: 'Read the record with tx.get(collection, key) inside the work and pass that record to tx.replace(...) or tx.remove(...).',
+        },
       );
     }
     return { _id: record.key, _cas: record.cas ?? { $exists: false } };

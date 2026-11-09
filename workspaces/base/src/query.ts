@@ -198,9 +198,15 @@ export class QueryCheck {
   path(path: string): string[] {
     const segments = path.split('.');
     if (!segments.every((s) => SEGMENT.test(s))) {
-      throw new DeveloperError('leyyo.document.invalid-path', 'A document path is not valid', {
-        path,
-      });
+      throw new DeveloperError(
+        'leyyo.document.invalid-path',
+        `The document path "${path}" is not valid`,
+        {
+          path,
+          hint: 'A path is dotted segments of letters, digits and _, not starting with a digit; drivers put it into queries as is.',
+          fix: "Write the path as dotted field names, e.g. 'brand.id' or 'lines.qty'; no spaces, dashes, brackets or empty segments.",
+        },
+      );
     }
     return segments;
   }
@@ -227,8 +233,12 @@ export class QueryCheck {
       if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
         throw new DeveloperError(
           'leyyo.document.invalid-window',
-          'limit and offset are non-negative integers',
-          { [name]: value },
+          `The ${name} of a document query must be a non-negative integer`,
+          {
+            [name]: value,
+            hint: 'limit and offset cut the matching documents; they are whole numbers of 0 or more.',
+            fix: `Give ${name} a whole number of 0 or more, e.g. { limit: 20, offset: 40 }, or leave it out.`,
+          },
         );
       }
     }
@@ -246,34 +256,62 @@ export class QueryCheck {
       ...(query.limit === undefined ? {} : { limit: query.limit }),
       ...(query.offset === undefined ? {} : { offset: query.offset }),
     });
-    const fail = (reason: string, params: Record<string, unknown>): never => {
-      throw new DeveloperError('leyyo.document.invalid-group', reason, params);
+    const fail = (reason: string, params: Record<string, unknown>, fix: string): never => {
+      throw new DeveloperError('leyyo.document.invalid-group', reason, {
+        ...params,
+        hint: 'A query of groups is checked before any driver sees it, so every store groups the same way.',
+        fix,
+      });
     };
     query.groupBy.forEach((p) => this.path(p));
     if (query.values.length === 0 && query.groupBy.length === 0) {
-      fail('a query of groups has a groupBy or a value', {});
+      fail(
+        'a query of groups has a groupBy or a value',
+        {},
+        "Give groupBy paths or values: aggregate({ groupBy: ['status'], values: [{ as: 'n', fn: 'count' }] }).",
+      );
     }
     const names = new Set<string>();
     for (const value of query.values) {
       if (!NAME.test(value.as) || names.has(value.as)) {
-        fail('a value has a name of its own: letters, digits and _', { as: value.as });
+        fail(
+          'a value has a name of its own: letters, digits and _',
+          { as: value.as },
+          "Give every value a distinct name of letters, digits and _: { as: 'total_amount', fn: 'sum', path: 'amount' }.",
+        );
       }
       names.add(value.as);
       if (!(DocumentAggregateItems as readonly string[]).includes(value.fn)) {
-        fail('unknown function', { as: value.as, fn: value.fn });
+        fail(
+          'unknown function',
+          { as: value.as, fn: value.fn },
+          'Use one of the functions count, sum, avg, min and max.',
+        );
       }
       if (value.path !== undefined) {
         this.path(value.path);
       } else if (value.fn !== 'count') {
-        fail('only count takes no path', { as: value.as, fn: value.fn });
+        fail(
+          'only count takes no path',
+          { as: value.as, fn: value.fn },
+          `Give the value the path it reads: { as: '${value.as}', fn: '${value.fn}', path: 'amount' }.`,
+        );
       }
     }
     for (const having of query.having ?? []) {
       if (!names.has(having.as)) {
-        fail('a HAVING names a value', { as: having.as });
+        fail(
+          'a HAVING names a value',
+          { as: having.as },
+          'Name one of the values of the query in having[].as (the as of a values entry).',
+        );
       }
       if (!HAVING_OPS.has(having.op)) {
-        fail('a HAVING compares numbers', { as: having.as, op: having.op });
+        fail(
+          'a HAVING compares numbers',
+          { as: having.as, op: having.op },
+          "Compare the value with numbers: { as: 'n', op: 'gte', values: [2] } (eq, not-eq, gt, gte, lt, lte, between, not-between).",
+        );
       }
       this.condition({
         path: having.as,
@@ -281,12 +319,20 @@ export class QueryCheck {
         ...(having.values === undefined ? {} : { values: having.values }),
       });
       if ((having.values ?? []).some((v) => typeof v !== 'number')) {
-        fail('a HAVING compares numbers', { as: having.as, op: having.op });
+        fail(
+          'a HAVING compares numbers',
+          { as: having.as, op: having.op },
+          "Compare the value with numbers: { as: 'n', op: 'gte', values: [2] } (eq, not-eq, gt, gte, lt, lte, between, not-between).",
+        );
       }
     }
     for (const order of query.orderBy ?? []) {
       if (!names.has(order.by) && !query.groupBy.includes(order.by)) {
-        fail('groups are sorted by a groupBy path or a value', { by: order.by });
+        fail(
+          'groups are sorted by a groupBy path or a value',
+          { by: order.by },
+          'Sort by one of the groupBy paths or by the as of a value.',
+        );
       }
     }
   }
@@ -304,6 +350,8 @@ export class QueryCheck {
     if (part.where.length === 0) {
       throw new DeveloperError('leyyo.document.invalid-condition', 'any needs a condition', {
         path: part.any,
+        hint: 'An any matches a list element against its conditions; without one it would match every element.',
+        fix: `Give the any at least one condition: { any: '${part.any}', where: [{ path: 'sku', op: 'eq', values: ['a'] }] }.`,
       });
     }
     for (const inner of part.where) {
@@ -323,6 +371,8 @@ export class QueryCheck {
       throw new DeveloperError('leyyo.document.invalid-condition', reason, {
         path: condition.path,
         op,
+        hint: 'Conditions are checked before any driver sees them, so every store reads them the same way (the operators of the pag rule).',
+        fix: `Write the condition as { path, op, values } with an operator of DocumentOpItems and the number and types of values it takes, e.g. { path: '${condition.path}', op: 'eq', values: ['a'] }.`,
       });
     };
     if (!(DocumentOpItems as readonly string[]).includes(op)) {
@@ -369,7 +419,11 @@ export class QueryCheck {
         throw new DeveloperError(
           'leyyo.document.invalid-condition',
           'The regular expression does not compile',
-          { pattern: value },
+          {
+            pattern: value,
+            hint: 'A matches value between slashes is a JavaScript regular expression; it has to compile.',
+            fix: "Fix the expression (escape special characters), or use a wildcard pattern with * and ? instead: 'ab*'.",
+          },
         );
       }
     }

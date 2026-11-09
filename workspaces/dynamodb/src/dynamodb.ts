@@ -205,8 +205,12 @@ export class DocumentDynamodb extends DocumentBase<
     if (this._connected === undefined) {
       throw new DeveloperError(
         'leyyo.document.not-open',
-        'The DynamoDB client exists once the store is connected',
-        { store: this.name },
+        `The DynamoDB client of the store "${this.name}" exists once the store is connected`,
+        {
+          store: this.name,
+          hint: 'DocumentHost opens the stores at bootstrap; before it, native and connected have nothing to give.',
+          fix: 'Read native in a method that runs after bootstrap (a request handler, a lifecycle hook), not in a constructor or at import.',
+        },
       );
     }
     return this._connected;
@@ -298,8 +302,13 @@ export class DocumentDynamodb extends DocumentBase<
     if (writes.length + reads.length > MAX_TRANSACTION_ITEMS) {
       throw new DeveloperError(
         'leyyo.document.dynamodb.transaction-too-large',
-        `A DynamoDB transaction holds at most ${String(MAX_TRANSACTION_ITEMS)} documents`,
-        { store: this.name, documents: writes.length + reads.length },
+        `A transaction of the DynamoDB store "${this.name}" holds more than ${String(MAX_TRANSACTION_ITEMS)} documents`,
+        {
+          store: this.name,
+          documents: writes.length + reads.length,
+          hint: `TransactWriteItems takes at most ${String(MAX_TRANSACTION_ITEMS)} items; every document read or written in the transaction is one.`,
+          fix: 'Read and write fewer documents in one transaction: split the work into several transactions, or write the rest outside it.',
+        },
       );
     }
     const items = [
@@ -689,6 +698,8 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
         {
           collection: this.name,
           groupBy: query.groupBy,
+          hint: 'canGroup sends every query of groups of DynamoDB to the base, so this method is never called; an application cannot reach it.',
+          fix: 'This is a bug of leyyo; report it with the stack.',
         },
       ),
     );
