@@ -98,10 +98,25 @@ the setup; the name is `main` without one.
 | `.configure(value)`  | required, once: the options, or the config (FQN, class or arrow), read at bootstrap |
 | `.native(options)`   | optional, once: the library's own options                                           |
 | `.hook(h, options?)` | optional, repeatable: a hook of this connection only (see "Hooks")                  |
+| `.optional()`        | optional, once: the application starts without it (see "Optional stores")           |
 | `.attach()`          | adds the store to the pool (`documents.get(name)`); it opens at bootstrap           |
 
 The config of a driver is an on-demand section: an application that gives options sets none of
 its keys. A store named other than `main` reads `DOCUMENT_{DRIVER}_{NAME}_*`.
+
+## Optional stores
+
+Every store is required: one that cannot open at bootstrap stops the start. A store the
+application can run without says so where it is defined:
+
+```ts
+DocumentMongodb.named('audit').configure(DOCUMENT_MONGODB_CONFIG).optional();
+```
+
+When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again in
+the background; its operations and those of its collections fail at once with
+`DocumentUnavailableError` until it is back, logged once too. An operation that fails with
+`DocumentUnavailableError` marks it down the same way. Its health check shows `required: false`.
 
 ## Health and metrics
 

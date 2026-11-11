@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError, logger } from '@leyyo/core';
+import { BaseError, connections, DeveloperError, logger } from '@leyyo/core';
 import { DocumentScanLimitError, DocumentStoreError, DocumentUnavailableError } from './errors.ts';
 import { documentMatcher } from './matcher.ts';
 import { documentMetrics, type DocumentResult } from './metrics.ts';
@@ -494,6 +494,8 @@ export abstract class DocumentCollection<N = unknown> {
     call: () => Promise<T>,
     isFound?: (value: T) => boolean,
   ): Promise<T> {
+    // While an optional store is down, its operations fail at once.
+    connections.find('document', this.store.name)?.assertUp();
     const startedAt = performance.now();
     let result: DocumentResult = 'ok';
     try {
@@ -510,17 +512,23 @@ export abstract class DocumentCollection<N = unknown> {
     }
   }
 
+  /** Runs a call, maps its error and tells the state of an optional store the result. */
   private async _guarded<T>(op: string, call: () => Promise<T>): Promise<T> {
     if (!this.store.isConnected) {
       throw new DocumentUnavailableError({ store: this.store.name, collection: this.name, op });
     }
+    const connection = connections.find('document', this.store.name);
     try {
-      return await call();
+      const value = await call();
+      connection?.report();
+      return value;
     } catch (e) {
-      if (e instanceof BaseError) {
-        throw e;
-      }
-      throw DocumentStoreError.from(e, { store: this.store.name, collection: this.name, op });
+      const error =
+        e instanceof BaseError
+          ? e
+          : DocumentStoreError.from(e, { store: this.store.name, collection: this.name, op });
+      connection?.report(error);
+      throw error;
     }
   }
 }

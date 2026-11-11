@@ -1,5 +1,6 @@
 import {
   attachGuard,
+  connections,
   DeveloperError,
   sourceSettings,
   type ConfigClass,
@@ -55,6 +56,7 @@ export class DocumentSetup<
   private _native: { readonly value: L } | undefined;
   private _hooks: HookSet<DocumentHook> | undefined;
   private _isUsed = false;
+  private _isOptional = false;
   private _leyyo: DocumentSetupLeyyo<D> | undefined;
 
   /**
@@ -101,6 +103,20 @@ export class DocumentSetup<
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * Makes the store optional: the application starts without it. When it cannot open, it is
+   * logged once as down and tried again in the background; its operations fail at once with
+   * `DocumentUnavailableError` until it is back. Every store is required otherwise.
+   * @throws {DeveloperError} `leyyo.document.repeated-option`, `leyyo.document.attached`.
+   */
+  optional(): this {
+    this._assertOpen();
+    this._assertOnce(this._isOptional ? true : undefined, 'optional');
+    this._isOptional = true;
+    connections.markOptional('document', this._name);
     return this;
   }
 

@@ -1,5 +1,6 @@
 import {
   BaseError,
+  connections,
   DeveloperError,
   sourceHookTool,
   sourceSettings,
@@ -323,6 +324,9 @@ export abstract class DocumentBase<
 
   /** Runs a call and measures it on `documentMetrics`. */
   private async _run<T>(op: string, call: () => Promise<T>): Promise<T> {
+    // While an optional store is down, its operations fail at once (not the ping, which tells
+    // whether it is back).
+    connections.find('document', this.name)?.assertUp();
     const startedAt = performance.now();
     let result: DocumentResult = 'ok';
     try {
@@ -335,17 +339,21 @@ export abstract class DocumentBase<
     }
   }
 
+  /** Runs a call, maps its error and tells the state of an optional store the result. */
   private async _guarded<T>(op: string, call: () => Promise<T>): Promise<T> {
     if (!this.isConnected) {
       throw new DocumentUnavailableError({ store: this.name, op });
     }
+    const connection = connections.find('document', this.name);
     try {
-      return await call();
+      const value = await call();
+      connection?.report();
+      return value;
     } catch (e) {
-      if (e instanceof BaseError) {
-        throw e;
-      }
-      throw DocumentStoreError.from(e, { store: this.name, op });
+      const error =
+        e instanceof BaseError ? e : DocumentStoreError.from(e, { store: this.name, op });
+      connection?.report(error);
+      throw error;
     }
   }
 }
