@@ -42,6 +42,7 @@ export {
   QueryCheck,
   queryCheck,
   type DocumentAny,
+  type DocumentOr,
   type DocumentCondition,
   type DocumentGroup,
   type DocumentGroupOrder,

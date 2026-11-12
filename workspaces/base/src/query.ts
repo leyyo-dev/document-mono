@@ -35,8 +35,20 @@ export interface DocumentAny {
   readonly where: readonly DocumentWhere[];
 }
 
-/** A part of a query's conditions: a condition, or a condition on the elements of a list. */
-export type DocumentWhere = DocumentCondition | DocumentAny;
+/**
+ * Branches joined with OR, each a list of conditions joined with AND:
+ * `{ or: [[{ path: 'owner', op: 'eq', values: ['u1'] }], [{ path: 'shared', op: 'true' }]] }`
+ * matches a document of `u1` or a shared one. At least two branches, none empty.
+ */
+export interface DocumentOr {
+  readonly or: readonly (readonly DocumentWhere[])[];
+}
+
+/**
+ * A part of a query's conditions: a condition, a condition on the elements of a list, or
+ * branches joined with OR.
+ */
+export type DocumentWhere = DocumentCondition | DocumentAny | DocumentOr;
 
 /** A sort key. */
 export interface DocumentOrder {
@@ -44,7 +56,7 @@ export interface DocumentOrder {
   readonly direction: 'asc' | 'desc';
 }
 
-/** What `find` reads: conditions joined with AND, the order and the window. */
+/** What `find` reads: conditions joined with AND (`DocumentOr` for OR), the order and the window. */
 export interface DocumentQuery {
   readonly where?: readonly DocumentWhere[];
   /**
@@ -338,10 +350,30 @@ export class QueryCheck {
   }
 
   /**
-   * Checks a part of the conditions; the conditions of an `any` need at least one.
+   * Checks a part of the conditions; the conditions of an `any` need at least one, an `or` at
+   * least two branches, none empty.
    * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`.
    */
   where(part: DocumentWhere): void {
+    if ('or' in part) {
+      if (part.or.length < 2 || part.or.some((b) => b.length === 0)) {
+        throw new DeveloperError(
+          'leyyo.document.invalid-condition',
+          'or needs two branches or more, none empty',
+          {
+            branches: part.or.map((b) => b.length),
+            hint: 'An or joins branches of conditions; one branch is a plain AND list, and an empty branch would match every document.',
+            fix: "Give the or two branches or more, each with a condition: { or: [[{ path: 'a', op: 'eq', values: [1] }], [{ path: 'b', op: 'true' }]] }.",
+          },
+        );
+      }
+      for (const branch of part.or) {
+        for (const inner of branch) {
+          this.where(inner);
+        }
+      }
+      return;
+    }
     if (!('any' in part)) {
       this.condition(part);
       return;

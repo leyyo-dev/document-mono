@@ -608,14 +608,22 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
   }
 
   /**
-   * Every condition but `ends`, `matches` (and their `not-`), `any` and lists too long for `IN`
-   * is a filter of the scan.
+   * Every condition but `ends`, `matches` (and their `not-`), `any`, lists too long for `IN` and
+   * an `or` holding one of them is a filter of the scan.
    */
   protected override splitWhere(where: readonly DocumentWhere[]): DocumentSplit {
-    const isRest = (w: DocumentWhere): boolean =>
-      'any' in w ||
-      ['ends', 'not-ends', 'matches', 'not-matches'].includes(w.op) ||
-      (['in', 'not-in'].includes(w.op) && (w.values?.length ?? 0) > MAX_IN);
+    const isRest = (w: DocumentWhere): boolean => {
+      if ('any' in w) {
+        return true;
+      }
+      if ('or' in w) {
+        return w.or.some((branch) => branch.some(isRest));
+      }
+      return (
+        ['ends', 'not-ends', 'matches', 'not-matches'].includes(w.op) ||
+        (['in', 'not-in'].includes(w.op) && (w.values?.length ?? 0) > MAX_IN)
+      );
+    };
     return { native: where.filter((w) => !isRest(w)), rest: where.filter(isRest) };
   }
 

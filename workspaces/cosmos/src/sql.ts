@@ -49,7 +49,15 @@ export class CosmosSql {
   where(conditions: readonly DocumentWhere[]): string {
     return conditions.length === 0
       ? 'true'
-      : conditions.map((c) => `(${'any' in c ? this.any(c) : this.condition(c)})`).join(' AND ');
+      : conditions.map((c) => `(${this.part(c)})`).join(' AND ');
+  }
+
+  /** A part of the conditions: a condition, an `any`, or an `or` of AND lists. */
+  part(part: DocumentWhere): string {
+    if ('or' in part) {
+      return part.or.map((branch) => `(${this.where(branch)})`).join(' OR ');
+    }
+    return 'any' in part ? this.any(part) : this.condition(part);
   }
 
   /** One element of the list matches every condition; elements that are not objects never do. */

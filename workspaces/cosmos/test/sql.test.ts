@@ -69,6 +69,22 @@ describe('[4.1] conditions as Cosmos DB SQL', () => {
         '(EXISTS(SELECT VALUE e1 FROM e1 IN e0["parts"] WHERE IS_OBJECT(e1) AND (e1["id"] = @p1)))))',
     );
   });
+
+  it('[4.1.6] or joins its branches, each an AND list', () => {
+    expect(
+      new CosmosSql().where([
+        {
+          or: [
+            [
+              { path: 'a', op: 'eq', values: [1] },
+              { path: 'b', op: 'eq', values: [2] },
+            ],
+            [{ path: 'c', op: 'eq', values: [3] }],
+          ],
+        },
+      ]),
+    ).toBe('(((c["v"]["a"] = @p0) AND (c["v"]["b"] = @p1)) OR ((c["v"]["c"] = @p2)))');
+  });
 });
 
 describe('[4.2] keys as item ids', () => {

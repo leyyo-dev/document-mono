@@ -198,8 +198,14 @@ export class DocumentMatcher {
     }
   }
 
-  /** Whether a document matches a part of the conditions; the semantics of `DocumentAny` too. */
+  /**
+   * Whether a document matches a part of the conditions; the semantics of `DocumentAny` and
+   * `DocumentOr` too.
+   */
   private _part(doc: DocumentValue, part: DocumentWhere): boolean {
+    if ('or' in part) {
+      return part.or.some((branch) => this.matches(doc, branch));
+    }
     if (!('any' in part)) {
       return this._condition(doc, part);
     }

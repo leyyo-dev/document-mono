@@ -445,7 +445,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
   /**
    * The conditions Firestore answers exactly, within its limits: equality, ranges of one type,
    * `!=` and `not-in` (which skip null and missing fields, as the base does), `in`, arrays by
-   * `array-contains(-any)`, `starts` as a range. The rest goes to the scan of the base; a list
+   * `array-contains(-any)`, `starts` as a range. The rest (`any`, `or`, ...) goes to the scan of the base; a list
    * condition of several values keeps its first value native.
    */
   protected override splitWhere(where: readonly DocumentWhere[]): DocumentSplit {
@@ -458,7 +458,8 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     let hasNotIn = false;
     let hasNotEq = false;
     for (const part of where) {
-      if ('any' in part) {
+      // An `or` runs on the scan; Firestore's own OR does not mix with its other limits.
+      if ('any' in part || 'or' in part) {
         rest.push(part);
         continue;
       }
@@ -549,7 +550,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     orderBy: readonly DocumentOrder[],
     native: readonly DocumentWhere[],
   ): boolean {
-    const paths = new Set(native.flatMap((w) => ('any' in w ? [] : [w.path])));
+    const paths = new Set(native.flatMap((w) => ('any' in w || 'or' in w ? [] : [w.path])));
     return orderBy.every((o) => paths.has(o.path));
   }
 
@@ -727,7 +728,9 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
   /** The query of the native conditions. */
   private _query(where: readonly DocumentWhere[]): Query {
     let q: Query = this.native;
-    for (const [field, op, value] of where.flatMap((w) => ('any' in w ? [] : this._filters(w)))) {
+    for (const [field, op, value] of where.flatMap((w) =>
+      'any' in w || 'or' in w ? [] : this._filters(w),
+    )) {
       q = q.where(field, op, value);
     }
     return q;

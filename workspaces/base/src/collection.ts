@@ -462,13 +462,21 @@ export abstract class DocumentCollection<N = unknown> {
     return found;
   }
 
+  /** The shape of a part of the conditions in the scan log: its paths and operators, no values. */
+  private _shape(part: DocumentWhere): string {
+    if ('or' in part) {
+      return `or(${part.or.map((b) => b.map((w) => this._shape(w)).join('&')).join('|')})`;
+    }
+    return 'any' in part ? `any:${part.any}` : `${part.path}:${part.op}`;
+  }
+
   /** Logs the first scan of each shape, so a developer sees which queries the store cannot run. */
   private _announce(
     op: string,
     rest: readonly DocumentWhere[],
     orderBy: readonly DocumentOrder[],
   ): void {
-    const ops = rest.map((w) => ('any' in w ? `any:${w.any}` : `${w.path}:${w.op}`));
+    const ops = rest.map((w) => this._shape(w));
     const order = orderBy.map((o) => o.path);
     const shape = JSON.stringify([this.store.name, this.name, op, ops, order]);
     if (announced.has(shape)) {

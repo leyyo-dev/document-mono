@@ -51,7 +51,15 @@ export class CouchbaseSql {
   where(conditions: readonly DocumentWhere[]): string {
     return conditions.length === 0
       ? 'TRUE'
-      : conditions.map((c) => `(${'any' in c ? this.any(c) : this.condition(c)})`).join(' AND ');
+      : conditions.map((c) => `(${this.part(c)})`).join(' AND ');
+  }
+
+  /** A part of the conditions: a condition, an `any`, or an `or` of AND lists. */
+  part(part: DocumentWhere): string {
+    if ('or' in part) {
+      return part.or.map((branch) => `(${this.where(branch)})`).join(' OR ');
+    }
+    return 'any' in part ? this.any(part) : this.condition(part);
   }
 
   /** `ANY v IN <list> SATISFIES <conditions on v> END`; false for a field that is not a list. */

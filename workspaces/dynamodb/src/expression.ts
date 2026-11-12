@@ -26,8 +26,31 @@ export class DynamoExpression {
 
   /** The conditions joined with AND; `undefined` for none. */
   filter(where: readonly DocumentWhere[]): string | undefined {
-    const parts = where.flatMap((w) => ('any' in w ? [] : [`(${this.condition(w)})`]));
+    const parts = where.flatMap((w) => {
+      const part = this.part(w);
+      return part === undefined ? [] : [`(${part})`];
+    });
     return parts.length === 0 ? undefined : parts.join(' AND ');
+  }
+
+  /**
+   * A part of the conditions: a condition, or an `or` of AND lists; `undefined` for an `any`, which
+   * is never native. The driver's split keeps an `or` native only when all of it is.
+   */
+  part(part: DocumentWhere): string | undefined {
+    if ('any' in part) {
+      return undefined;
+    }
+    if ('or' in part) {
+      // DynamoDB refuses redundant parentheses: a branch of one part is already in its own.
+      return part.or
+        .map((branch) => {
+          const inner = this.filter(branch) ?? '';
+          return branch.length === 1 ? inner : `(${inner})`;
+        })
+        .join(' OR ');
+    }
+    return this.condition(part);
   }
 
   /** The document path of a dotted path in the body: `#v.#n0.#n1`. */
@@ -35,7 +58,7 @@ export class DynamoExpression {
     return ['#v', ...queryCheck.path(path).map((s) => this._name(s))].join('.');
   }
 
-  /** One condition; `any`, `ends` and `matches` are never native (see the driver's split). */
+  /** One condition; `any`, `ends`, `matches` and an `or` holding them are never native (see the driver's split). */
   condition(condition: DocumentCondition): string {
     const x = this.path(condition.path);
     const values = condition.values ?? [];

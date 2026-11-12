@@ -32,7 +32,7 @@ export class MongoFilter {
       return {};
     }
     const loose = where.flatMap((w) => {
-      const match = 'any' in w ? undefined : this.loose(w);
+      const match = 'any' in w || 'or' in w ? undefined : this.loose(w);
       return match === undefined ? [] : [match];
     });
     return { $and: [...loose, { $expr: this.exact(where, '$$CURRENT') }] };
@@ -41,8 +41,16 @@ export class MongoFilter {
   /** The conditions joined with AND, on the object at `root`. */
   exact(where: readonly DocumentWhere[], root: string): Expr {
     return {
-      $and: where.map((w) => ('any' in w ? this.any(w, root) : this.condition(w, root))),
+      $and: where.map((w) => this.part(w, root)),
     };
+  }
+
+  /** A part of the conditions on the object at `root`: a condition, an `any`, or an `or`. */
+  part(part: DocumentWhere, root: string): Expr {
+    if ('or' in part) {
+      return { $or: part.or.map((branch) => this.exact(branch, root)) };
+    }
+    return 'any' in part ? this.any(part, root) : this.condition(part, root);
   }
 
   /** One element of the list matches every condition; elements that are not objects never do. */

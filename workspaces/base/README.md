@@ -59,6 +59,12 @@ A condition on the elements of a list is `{ any, where }`: one element matches e
 whose paths start at the element, and it nests:
 `{ any: 'lines', where: [{ path: 'sku', op: 'eq', values: ['a'] }, { path: 'qty', op: 'gt', values: [1] }] }`.
 
+The conditions of a query are joined with AND; `{ or: [[...], [...]] }` joins branches with OR,
+each branch an AND list (two branches or more, none empty), and nests with `any` and other `or`s:
+`{ or: [[{ path: 'owner', op: 'eq', values: ['u1'] }], [{ path: 'shared', op: 'true' }]] }`.
+MongoDB, Couchbase and Cosmos DB run it natively, DynamoDB when every part of it is native,
+Firestore on the scan path of the base.
+
 Errors: `DocumentExistsError` and `DocumentChangedError` (409), `DocumentMissingError` (404),
 `DocumentScanLimitError` (422), `DocumentUnavailableError` (503), `DocumentStoreError` for
 anything else.

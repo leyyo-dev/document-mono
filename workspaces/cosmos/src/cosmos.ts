@@ -693,7 +693,9 @@ export class CosmosCollection extends DocumentCollection<Container> {
     const [order] = orderBy;
     return (
       orderBy.length === 1 &&
-      native.some((w) => !('any' in w) && w.path === order?.path && w.op !== 'undefined')
+      native.some(
+        (w) => !('any' in w) && !('or' in w) && w.path === order?.path && w.op !== 'undefined',
+      )
     );
   }
 
