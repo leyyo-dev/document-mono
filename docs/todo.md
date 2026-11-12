@@ -1,8 +1,5 @@
 # Later phases
 
-- [1][mid] **Collection command**: a command (with leyyo/cli-mono) that calls `ensureCollection`
-  and `ensureIndex` for what a caller defines; which collections and indexes those are is the
-  caller's (leyyo/entity-mono's) business.
 - [2][nth] **More drivers**: the rest of `workspaces.md`; CouchDB only when a project needs one
   (`docs/design.md` D6).
 - [3][mid] **Couchbase against the local server** (postponed by the user on 2026-11-07): the

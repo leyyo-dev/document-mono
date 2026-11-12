@@ -201,3 +201,13 @@ transaction could hold two documents, so the driver reported `hasTransactions: f
   still fails when it exists.
 - **Limits** a caller lives with: 20 GB per partition key value, 100 documents and 2 MB per
   transaction.
+
+## 4. Collections and indexes are made by their callers
+
+Closed on 2026-11-12 (todo [1]): no command of its own here. `ensureCollection` and `ensureIndex`
+are called for what a caller defines, and the caller knows which: leyyo/entity-mono's task
+`entity.schema` (`leyyo run entity.schema [--dry-run] [--store <name>]`, a task of `@leyyo/core`
+run by the application) plans every collection and index of its repositories and calls them on
+each store, the document stores of `@leyyo/entity-document` among them. A project that uses
+`@leyyo/document` without entities defines its own task the same way (`tasks.define(...)`, calling
+`ensureCollection` and `ensureIndex` of its connections).
