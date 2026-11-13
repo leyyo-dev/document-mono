@@ -431,6 +431,36 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
         DeveloperError,
       );
     });
+
+    it(`[${n}.2.14] a list index over the elements of a list field, used by intersects and includes`, async () => {
+      const index = { name: `ix_${col.name}_tags`, fields: ['tags'], isList: true };
+      await col.ensureIndex(index);
+      await col.ensureIndex(index);
+      expect(await keys(q, { path: 'tags', op: 'intersects', values: ['y', 'w'] })).toEqual([
+        'q:a',
+        'q:c',
+      ]);
+      expect(await keys(q, { path: 'tags', op: 'not-intersects', values: ['x'] })).toEqual([
+        'q:b',
+        'q:c',
+      ]);
+      expect(await keys(q, { path: 'tags', op: 'includes', values: ['y'] })).toEqual([
+        'q:a',
+        'q:c',
+      ]);
+      expect(await keys(q, { path: 'tags', op: 'not-includes', values: ['x', 'y'] })).toEqual([
+        'q:b',
+        'q:c',
+      ]);
+      const refused = [
+        { ...index, fields: ['tags', 'n'] },
+        { ...index, unique: true },
+        { ...index, where: [{ path: 't', op: 'eq' as const, values: ['q'] }] },
+      ];
+      for (const wrong of refused) {
+        await expect(col.ensureIndex(wrong)).rejects.toThrow(DeveloperError);
+      }
+    });
   });
 
   describe(`[${n}.3] transactions`, () => {

@@ -52,6 +52,14 @@ export interface DocumentIndex {
    * its params. Only stores with `hasUniqueIndexes` take it.
    */
   readonly unique?: boolean;
+  /**
+   * The one field holds a list, and the index is over its elements, for `intersects` and
+   * `includes`: an array index on Couchbase (`DISTINCT ARRAY v FOR v IN <field> END`), a multikey
+   * index on MongoDB (a plain index of a list field is one). Firestore and Cosmos DB index the
+   * elements by themselves, DynamoDB and the memory store need none, so they make nothing. Never
+   * unique, never partial: one field, no `unique`, no `where`.
+   */
+  readonly isList?: boolean;
 }
 
 /** The conditions a store answers itself, and the rest the base checks on a scan. */
@@ -282,7 +290,8 @@ export abstract class DocumentCollection<N = unknown> {
 
   /**
    * Creates the index unless it exists; run by a command, never on connect.
-   * @throws {DeveloperError} `leyyo.document.invalid-index`, `leyyo.document.no-unique-indexes`.
+   * @throws {DeveloperError} `leyyo.document.invalid-index`, `leyyo.document.invalid-list-index`,
+   * `leyyo.document.no-unique-indexes`.
    * @throws {DocumentExistsError} When a unique index finds documents that break it.
    */
   async ensureIndex(index: DocumentIndex): Promise<void> {
@@ -300,6 +309,22 @@ export abstract class DocumentCollection<N = unknown> {
     }
     index.fields.forEach((f) => queryCheck.path(f));
     queryCheck.query({ where: index.where ?? [] });
+    if (
+      index.isList === true &&
+      (index.fields.length !== 1 || index.unique === true || (index.where ?? []).length > 0)
+    ) {
+      throw new DeveloperError(
+        'leyyo.document.invalid-list-index',
+        `The list index "${index.name}" of the collection "${this.name}" has one field, is not unique and has no conditions`,
+        {
+          collection: this.name,
+          name: index.name,
+          fields: index.fields,
+          hint: 'An index over the elements of a list takes one list field; stores index no other fields, no uniqueness and no conditions with it.',
+          fix: "Give the list field alone: ensureIndex({ name: 'ix_items_tags', fields: ['tags'], isList: true }).",
+        },
+      );
+    }
     if (index.unique === true && !this.store.capabilities.hasUniqueIndexes) {
       throw new DeveloperError(
         'leyyo.document.no-unique-indexes',

@@ -65,6 +65,7 @@ DocumentMongodb.create('archive')
 - Every condition runs as an exact `$expr` (MongoDB 5.0 or later), so arrays are never matched
   element by element and values of another type never compare. Conditions an index can answer also
   get a looser query before it, so `ensureIndex` indexes are used.
+- A list index (`isList: true`) is a plain index of the field, which MongoDB makes multikey.
 - `ensureIndex` keeps the conditions MongoDB takes in a partial index (equality, ranges, booleans,
   presence); the rest are left out, so the index covers more documents than asked.
 - A unique index is a partial unique index of MongoDB: every field `$exists`, so a document missing

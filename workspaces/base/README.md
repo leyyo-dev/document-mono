@@ -51,7 +51,7 @@ const found = await products.find({
 | `increment(key, { delta, initial })`                                    | an atomic counter, e.g. for numeric ids                                                   |
 | `find(query)`, `count(where)`                                           | the query AST; `select` returns some paths only; `isConsistent` reads its own writes      |
 | `aggregate({ where, groupBy, values, having, orderBy, limit, offset })` | groups with `count`, `sum`, `avg`, `min`, `max` (over numbers), and how many groups match |
-| `ensureIndex({ name, fields, where, unique })`                          | run by a command, never on connect; `unique` only where `hasUniqueIndexes`                |
+| `ensureIndex({ name, fields, where, unique, isList })`                  | run by a command, never on connect; `unique` only where `hasUniqueIndexes`                |
 | `ensureCollection()`                                                    | creates the collection where the store needs that; run by a command, never on connect     |
 | `store.transaction(async (tx) => ...)`                                  | all writes of the work or none                                                            |
 
@@ -86,6 +86,12 @@ values of its fields; a document missing one of them is left out. A write that b
 with `DocumentExistsError`, the index's name in its params (`index`), also inside a transaction.
 MongoDB and the memory store enforce them (`hasUniqueIndexes`); the other stores refuse
 one (`leyyo.document.no-unique-indexes`).
+
+A list index (`isList: true`) indexes the elements of one list field, for `intersects` and
+`includes`: `ensureIndex({ name: 'ix_items_tags', fields: ['tags'], isList: true })`. It takes one
+field, no `unique` and no `where` (`leyyo.document.invalid-list-index`). Couchbase makes an array
+index (`DISTINCT ARRAY v FOR v IN tags END`), MongoDB a multikey index; Firestore and Cosmos DB
+index the elements by themselves, DynamoDB and the memory store need none, so they make nothing.
 
 `@leyyo/document/testing` has `DocumentMemory` (for tests of code that uses a store:
 `DocumentMemory.create().configure({}).attach()`; with `isNarrow: true` it answers nothing itself,
@@ -197,28 +203,29 @@ The error classes the package defines.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                | Message                                                                                          |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `leyyo.document.attached`           | The document setup "<name>" is already attached; create a new one                                |
-| `leyyo.document.duplicate-name`     | A document store named "<name>" is already attached                                              |
-| `leyyo.document.invalid-collection` | The collection name "<name>" of the document store "<store>" is not valid                        |
-| `leyyo.document.invalid-condition`  | <reason> (e.g. unknown operator, any needs a condition, The regular expression does not compile) |
-| `leyyo.document.invalid-group`      | <reason> (e.g. unknown function, a HAVING names a value)                                         |
-| `leyyo.document.invalid-increment`  | The counter step of the collection "<collection>" is not valid                                   |
-| `leyyo.document.invalid-index`      | The index "<name>" of the collection "<collection>" is not valid                                 |
-| `leyyo.document.invalid-key`        | A document key of the collection "<collection>" is empty or longer than 250 bytes                |
-| `leyyo.document.invalid-name`       | The document store name "<name>" must be kebab-case                                              |
-| `leyyo.document.invalid-path`       | The document path "<path>" is not valid                                                          |
-| `leyyo.document.invalid-scan-limit` | The scan limit of the document store "<store>" must be a non-negative integer                    |
-| `leyyo.document.invalid-value`      | A document of the collection "<collection>" is not a JSON object                                 |
-| `leyyo.document.invalid-window`     | The <limit or offset> of a document query must be a non-negative integer                         |
-| `leyyo.document.missing-options`    | The document setup "<name>" needs .configure(...) before .attach()                               |
-| `leyyo.document.no-scan`            | The <tech> driver left a query of the collection "<collection>" to the base but cannot scan it   |
-| `leyyo.document.no-transactions`    | The document store "<store>" (<tech>) has no transactions                                        |
-| `leyyo.document.no-unique-indexes`  | The document store "<store>" (<tech>) enforces no unique indexes                                 |
-| `leyyo.document.not-found`          | No document store named "<name>" is attached                                                     |
-| `leyyo.document.not-read`           | A transaction replaces or removes a record of the collection "<collection>" it did not read      |
-| `leyyo.document.repeated-option`    | .<method>() was called twice on the document setup "<name>"                                      |
+| Code                                | Message                                                                                                     |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `leyyo.document.attached`           | The document setup "<name>" is already attached; create a new one                                           |
+| `leyyo.document.duplicate-name`     | A document store named "<name>" is already attached                                                         |
+| `leyyo.document.invalid-collection` | The collection name "<name>" of the document store "<store>" is not valid                                   |
+| `leyyo.document.invalid-condition`  | <reason> (e.g. unknown operator, any needs a condition, The regular expression does not compile)            |
+| `leyyo.document.invalid-group`      | <reason> (e.g. unknown function, a HAVING names a value)                                                    |
+| `leyyo.document.invalid-increment`  | The counter step of the collection "<collection>" is not valid                                              |
+| `leyyo.document.invalid-index`      | The index "<name>" of the collection "<collection>" is not valid                                            |
+| `leyyo.document.invalid-key`        | A document key of the collection "<collection>" is empty or longer than 250 bytes                           |
+| `leyyo.document.invalid-list-index` | The list index "<name>" of the collection "<collection>" has one field, is not unique and has no conditions |
+| `leyyo.document.invalid-name`       | The document store name "<name>" must be kebab-case                                                         |
+| `leyyo.document.invalid-path`       | The document path "<path>" is not valid                                                                     |
+| `leyyo.document.invalid-scan-limit` | The scan limit of the document store "<store>" must be a non-negative integer                               |
+| `leyyo.document.invalid-value`      | A document of the collection "<collection>" is not a JSON object                                            |
+| `leyyo.document.invalid-window`     | The <limit or offset> of a document query must be a non-negative integer                                    |
+| `leyyo.document.missing-options`    | The document setup "<name>" needs .configure(...) before .attach()                                          |
+| `leyyo.document.no-scan`            | The <tech> driver left a query of the collection "<collection>" to the base but cannot scan it              |
+| `leyyo.document.no-transactions`    | The document store "<store>" (<tech>) has no transactions                                                   |
+| `leyyo.document.no-unique-indexes`  | The document store "<store>" (<tech>) enforces no unique indexes                                            |
+| `leyyo.document.not-found`          | No document store named "<name>" is attached                                                                |
+| `leyyo.document.not-read`           | A transaction replaces or removes a record of the collection "<collection>" it did not read                 |
+| `leyyo.document.repeated-option`    | .<method>() was called twice on the document setup "<name>"                                                 |
 
 ## Literals
 

@@ -70,7 +70,7 @@ DocumentFirestore.create('archive')
 - Transactions run on `BufferedTransaction`: Firestore takes every read before the first write.
   Firestore checks what was read and runs the work again on contention.
 - `ensureIndex` creates a composite index (all fields ascending) through the Firestore Admin API;
-  one field needs none, the emulator none at all. Firestore has no partial indexes, so `where` is
+  one field needs none (a list index, `isList`, neither), the emulator none at all. Firestore has no partial indexes, so `where` is
   left out. The index builds after the call returns. Not run against production yet.
 - Firestore keeps no arrays inside arrays and nests at most 20 levels; a document is at most
   1 MiB.

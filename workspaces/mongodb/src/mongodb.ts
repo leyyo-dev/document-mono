@@ -617,6 +617,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     };
   }
 
+  /** An index of the fields; on a list field (`isList`) MongoDB makes it a multikey index itself. */
   protected async writeIndex(index: DocumentIndex): Promise<void> {
     const filter = new MongoFilter();
     const partial = index.unique === true ? filter.uniquePartial(index) : filter.partial(index);

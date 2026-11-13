@@ -633,7 +633,8 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
 
   /**
    * Creates a composite index of the fields, ascending, through the Firestore Admin API; one
-   * field is indexed by Firestore on its own and the emulator needs none. Firestore has no
+   * field, also the elements of a list (`isList`, for `array-contains-any`), is indexed by
+   * Firestore on its own and the emulator needs none. Firestore has no
    * partial indexes, so `where` is left out. Index builds go on after this returns.
    */
   protected async writeIndex(index: DocumentIndex): Promise<void> {

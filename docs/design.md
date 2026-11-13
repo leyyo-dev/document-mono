@@ -211,3 +211,20 @@ run by the application) plans every collection and index of its repositories and
 each store, the document stores of `@leyyo/entity-document` among them. A project that uses
 `@leyyo/document` without entities defines its own task the same way (`tasks.define(...)`, calling
 `ensureCollection` and `ensureIndex` of its connections).
+
+## 5. List indexes
+
+Built on 2026-11-13. `DocumentIndex.isList` indexes the elements of one list field, for
+`intersects` and `includes`; it takes one field, no `unique` and no `where`, else
+`leyyo.document.invalid-list-index` (the base checks it before any driver).
+
+- Couchbase makes an array index, `DISTINCT ARRAY v FOR v IN <field> END`. Its planner uses one
+  only for a predicate that iterates the field, so `intersects` is
+  `ANY v IN x SATISFIES v IN $values END` (iterating the values, `ANY _v IN $values SATISFIES _v IN x END`,
+  gives the same result but always scans), and `includes` puts the same `ANY` before its `EVERY`:
+  with one value or more, a list holding them all has an element among them. `EXPLAIN` on the
+  local Couchbase shows an `IndexScan3` of the index for both (the server test `[2.6.1]`).
+  `not-intersects` and `not-includes` are their negations and scan.
+- MongoDB: a plain index of a list field is a multikey index, so nothing differs.
+- Firestore and Cosmos DB index the elements of lists by themselves, DynamoDB scans, the memory
+  store needs no index: they make nothing, as they do for other indexes they need not make.

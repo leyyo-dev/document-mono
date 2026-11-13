@@ -517,9 +517,16 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     return count ?? 0;
   }
 
+  /**
+   * `CREATE INDEX ... IF NOT EXISTS`; a list index is an array index over the elements,
+   * `DISTINCT ARRAY v FOR v IN <field> END`, which `intersects` and `includes` use.
+   */
   protected async writeIndex(index: DocumentIndex): Promise<void> {
     const sql = new CouchbaseSql(undefined, true);
-    const fields = index.fields.map((f) => sql.path(f)).join(', ');
+    const fields =
+      index.isList === true
+        ? `DISTINCT ARRAY v FOR v IN ${sql.path(index.fields[0] ?? '')} END`
+        : index.fields.map((f) => sql.path(f)).join(', ');
     const where =
       index.where === undefined || index.where.length === 0
         ? ''

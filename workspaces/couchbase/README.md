@@ -57,6 +57,10 @@ DocumentCouchbase.create('archive')
 - `collection.ensureCollection()` creates the collection in the store's scope and waits until it
   takes requests; queries need an index (a primary one at least), made by `ensureIndex` or a
   command. Run both from a command, never on connect.
+- A list index (`isList: true`) is an array index over the elements,
+  `CREATE INDEX ix ON ks(DISTINCT ARRAY v FOR v IN \`acl\`.\`tokens\` END)`. `intersects`compiles to`ANY v IN x SATISFIES v IN $values END`and`includes`puts the same`ANY`before its`EVERY`, the
+forms the index serves (an `IndexScan3`of it in`EXPLAIN`); `not-intersects`and`not-includes`
+  are their negations and scan.
 - `exists` and `not-exists` compile to `TYPE(x) = "object"` and `ARRAY_INTERSECT`, never
   `IS_OBJECT(x) AND EVERY ... OBJECT_NAMES(x)`: the planner of Couchbase 7.6 overflows its stack on
   that form and the query service dies.

@@ -80,7 +80,7 @@ DocumentCosmos.create('sales')
   ETag by a patch that leaves the body as it is but changes the ETag. A document missing when
   read is not checked. See `docs/design.md` section 3.
 - No unique indexes: Cosmos DB sets unique keys only when a container is made.
-  `ensureIndex` creates nothing: every path is indexed by default.
+  `ensureIndex` creates nothing: every path is indexed by default, the elements of lists too.
 - A counter is a document `{ value }`, added to by a patch (`incr`), so it is atomic. `patch`
   replaces the document under the ETag it read.
 - Tests: the SQL and the ids are checked as text (`test/sql.test.ts`); the shared suite and the

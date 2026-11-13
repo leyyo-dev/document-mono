@@ -16,7 +16,7 @@ export class CouchbaseSql {
   readonly parameters: Record<string, unknown> = {};
   private _alias: string | undefined;
   private readonly _isInline: boolean;
-  /** The variables of `ANY` made so far, so nested ones get their own names. */
+  /** The variables of `ANY` made so far (of `any` parts and of list operators), so nested ones get their own names. */
   private _variables = 0;
 
   /**
@@ -105,8 +105,20 @@ export class CouchbaseSql {
     // TYPE() instead of IS_OBJECT(): the planner of Couchbase 7.6 overflows its stack on
     // IS_OBJECT(x) AND EVERY ... OBJECT_NAMES(x) and the query service dies.
     const obj = `TYPE(${x}) = "object" AND `;
-    const all = (): string => `EVERY _v IN ${this.value(values)} SATISFIES _v IN ${x} END`;
-    const any = (): string => `ANY _v IN ${this.value(values)} SATISFIES _v IN ${x} END`;
+    // The elements are iterated (ANY v IN x SATISFIES v IN $values END), the form an index over
+    // the elements of x (DISTINCT ARRAY v FOR v IN x END) serves; iterating the values instead
+    // gives the same result but always scans.
+    const element = (list: string): string => {
+      const name = `v${String(this._variables++)}`;
+      return `ANY ${name} IN ${x} SATISFIES ${name} IN ${list} END`;
+    };
+    // The values are one or more, so a list holding them all has an element among them: the ANY
+    // changes nothing but lets the index narrow the documents first.
+    const all = (): string => {
+      const list = this.value(values);
+      return `${element(list)} AND EVERY _v IN ${list} SATISFIES _v IN ${x} END`;
+    };
+    const any = (): string => element(this.value(values));
     const keys = (): string => {
       const wanted = this.value([...new Set(values)]);
       return `ARRAY_LENGTH(ARRAY_INTERSECT(OBJECT_NAMES(${x}), ${wanted})) = ARRAY_LENGTH(${wanted})`;
