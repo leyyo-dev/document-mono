@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import type { CouchbaseCollection } from '@leyyo/document-couchbase';
 import {
   documentSuite,
@@ -11,14 +12,9 @@ import { CouchbaseSql } from '../src/sql.ts';
 // Runs against a real server when DOCUMENT_COUCHBASE_URL is set (e.g. the local docker Couchbase), with
 // DOCUMENT_COUCHBASE_USERNAME, DOCUMENT_COUCHBASE_PASSWORD and DOCUMENT_COUCHBASE_BUCKET; skipped otherwise. Each run creates
 // a collection of its own and drops it at the end.
-const env = process.env;
-const url = env['DOCUMENT_COUCHBASE_URL'];
-const bucket = env['DOCUMENT_COUCHBASE_BUCKET'] ?? 'leyyo_test';
-
-const wait = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+const env = testTool.envOf('DOCUMENT_COUCHBASE');
+const url = env['url'];
+const bucket = env['bucket'] ?? 'leyyo_test';
 
 const create: DocumentSuiteFactory = async (name) => {
   const store = DocumentCouchbase.create(name.replaceAll('_', '-'))
@@ -26,8 +22,8 @@ const create: DocumentSuiteFactory = async (name) => {
       url: url ?? '',
       bucket,
       scope: '_default',
-      username: env['DOCUMENT_COUCHBASE_USERNAME'] ?? '',
-      password: env['DOCUMENT_COUCHBASE_PASSWORD'] ?? '',
+      username: env['username'] ?? '',
+      password: env['password'] ?? '',
     })
     .attach();
   await store.connect();
@@ -44,7 +40,7 @@ const create: DocumentSuiteFactory = async (name) => {
       if (attempt > 40) {
         throw e;
       }
-      await wait(250);
+      await testTool.settle(250);
     }
   }
   await store.native.query(`CREATE PRIMARY INDEX ON ${collection.keyspace}`);

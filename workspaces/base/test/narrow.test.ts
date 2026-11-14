@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DeveloperError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { documents, DocumentScanLimitError } from '@leyyo/document';
 import { documentSuite, documentUniqueSuite, DocumentMemory } from '@leyyo/document/testing';
 
@@ -37,9 +38,8 @@ describe('[7.5] scan limit', () => {
     expect(col.store.scanLimit).toBe(3);
     expect(await col.count([{ path: 'n', op: 'gt', values: [1] }])).toBe(2);
     await col.insert('k4', { n: 4 });
-    const error = await col.find({ where: [{ path: 'n', op: 'gt', values: [3] }] }).then(
-      () => undefined,
-      (e: unknown) => e,
+    const error = await testTool.rejectionOf(
+      col.find({ where: [{ path: 'n', op: 'gt', values: [3] }] }),
     );
     expect(error).toBeInstanceOf(DocumentScanLimitError);
     expect((error as DocumentScanLimitError).params).toMatchObject({ limit: 3, op: 'find' });

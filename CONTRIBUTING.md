@@ -59,6 +59,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
 ## Tests
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
+- The shared helpers come from `@leyyo/core/testing` (`testTool`: config sources, `codeOf`,
+  `rejectionOf`, `settle`, a recording transport, `envOf` for the keys of a server suite) and
+  `@leyyo/test/vitest` (`guardSuite` for every `guard.test.ts`, `dataSourceContractSuite` for the
+  contract of the area in `workspaces/base/test/contract.test.ts`); they are dev dependencies of
+  the root. The contract runs through a memory store that can fail to open (`test/flaky.ts`); the pool's `$testReset` also forgets the health checks the host registered.
 - Every driver runs the shared suite of `@leyyo/document/testing` (`documentSuite`) against a real
   server when its address is set (`DOCUMENT_COUCHBASE_URL` and the rest of `DOCUMENT_COUCHBASE_*`;
   the bucket is `leyyo_test` unless `DOCUMENT_COUCHBASE_BUCKET` says otherwise;
@@ -75,6 +80,4 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 ## Before committing
 
-`npm run check` must pass. Every commit raises the version, the same in every workspace:
-`leyyo commit "<message>"` raises the build number when needed. The pre-commit hook
-(`leyyo guard`) refuses a commit whose version is not greater than the one in `HEAD`.
+`npm run check` must pass. Packages version on their own: every commit raises the version of each package it changes and leaves the others as they are. Stage the files (`git add`), then `leyyo commit "<message>"` raises the build number of the changed packages when needed (`leyyo bump minor -w <workspace>` and the like for a bigger step). The pre-commit hook (`leyyo guard`) refuses a commit that leaves a changed package at its version in `HEAD` or moves the version of a package that did not change.

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { sourceHookTool } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { documents, type DocumentSettings, type SourceOpened } from '@leyyo/document';
 import {
   DocumentMongodb,
@@ -35,9 +36,6 @@ class OfflineMongodb extends DocumentMongodb {
   }
 }
 
-/** Waits until the hooks' calls, which are not awaited, ran. */
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
 const KEY = { id: 'k1', secret: 'document-hook-key' };
 
 afterEach(() => {
@@ -57,7 +55,7 @@ describe('[5.1] hooks', () => {
       })
       .attach();
     await store.connect();
-    await settle();
+    await testTool.settle();
     expect(got[0]).toMatchObject({
       area: 'document',
       tech: 'mongodb',

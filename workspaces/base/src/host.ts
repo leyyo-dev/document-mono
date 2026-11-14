@@ -8,13 +8,10 @@ import {
 } from '@leyyo/core';
 import { DocumentUnavailableError } from './errors.ts';
 import { documentMetrics } from './metrics.ts';
-import { documents, type DocumentPoolImpl } from './pool.ts';
+import { healthChecks, documents, type DocumentPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const storePool = documents as DocumentPoolImpl;
-
-// Names of the health checks registered so far; a check is registered once per process.
-const checked = new Set<string>();
 
 /**
  * Puts the document stores into the lifecycle: they open at bootstrap and close at shutdown.
@@ -64,14 +61,14 @@ export class DocumentHost {
     documentMetrics.attach(infra.metrics);
     for (const connection of storePool.list()) {
       const name = `document-${connection.name}`;
-      if (!checked.has(name)) {
+      if (!healthChecks.has(name)) {
         infra.health.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        checked.add(name);
+        healthChecks.add(name);
       }
     }
   }

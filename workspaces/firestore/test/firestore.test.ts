@@ -1,4 +1,5 @@
 import { describe } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import {
   documentSuite,
   documentUniqueSuite,
@@ -8,7 +9,7 @@ import { DocumentFirestore } from '@leyyo/document-firestore';
 
 // Runs against the Firestore emulator when FIRESTORE_EMULATOR_HOST is set (`host:port`), skipped
 // otherwise. Each run writes to a collection of its own; the emulator keeps nothing on restart.
-const emulatorHost = process.env['FIRESTORE_EMULATOR_HOST'];
+const emulatorHost = testTool.envOf('FIRESTORE')['emulatorHost'];
 
 const create: DocumentSuiteFactory = async (name) => {
   const store = DocumentFirestore.create(name.replaceAll('_', '-'))

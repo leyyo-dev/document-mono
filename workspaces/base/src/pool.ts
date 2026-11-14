@@ -2,6 +2,12 @@ import { DeveloperError, type HookTransport, type HookAddOptions, testResets } f
 import { DOCUMENT_DEFAULT_NAME, type DocumentBase } from './base.ts';
 import { documentHooks, type DocumentHook } from './hooks.ts';
 
+/**
+ * The names of the health checks the host registered; a check is registered once per process, and
+ * `$testReset` of the pool forgets them. Internal: not exported from the package.
+ */
+export const healthChecks = new Set<string>();
+
 /** The document stores of the process, by name. */
 export interface DocumentPool {
   /**
@@ -64,6 +70,7 @@ export class DocumentPoolImpl implements DocumentPool {
     this._connections.clear();
     this._pending.clear();
     documentHooks.$testReset();
+    healthChecks.clear();
   }
 
   /** Remembers a setup until it is attached. */

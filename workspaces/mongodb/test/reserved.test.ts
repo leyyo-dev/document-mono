@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DeveloperError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { DocumentNotCounterError, documents } from '@leyyo/document';
 import { DocumentMongodb, type MongoCollection } from '@leyyo/document-mongodb';
 
 // What only the MongoDB store does; against the server of DOCUMENT_MONGODB_URL, skipped without it.
-const env = process.env;
-const url = env['DOCUMENT_MONGODB_URL'];
-const database = env['DOCUMENT_MONGODB_DATABASE'] ?? 'leyyo_test';
+const env = testTool.envOf('DOCUMENT_MONGODB');
+const url = env['url'];
+const database = env['database'] ?? 'leyyo_test';
 
 describe.skipIf(url === undefined)('[4.1] reserved fields', () => {
   let col: MongoCollection;

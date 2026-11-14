@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { DocumentChangedError } from '@leyyo/document';
 import {
   documentSuite,
@@ -12,13 +13,13 @@ import { DocumentCosmos, type DocumentCosmosOptions } from '@leyyo/document-cosm
 // DOCUMENT_COSMOS_DATABASE (`leyyo_test` by default); skipped otherwise. Each run creates a container of
 // its own and deletes it at the end. The Linux emulator (vnext-preview) runs it locally:
 // DOCUMENT_COSMOS_ENDPOINT=http://localhost:8081 and its well-known key.
-const env = process.env;
-const endpoint = env['DOCUMENT_COSMOS_ENDPOINT'];
+const env = testTool.envOf('DOCUMENT_COSMOS');
+const endpoint = env['endpoint'];
 
 const options = (container: string): DocumentCosmosOptions => ({
   endpoint: endpoint ?? '',
-  key: env['DOCUMENT_COSMOS_KEY'] ?? '',
-  database: env['DOCUMENT_COSMOS_DATABASE'] ?? 'leyyo_test',
+  key: env['key'] ?? '',
+  database: env['database'] ?? 'leyyo_test',
   container,
 });
 
@@ -84,15 +85,12 @@ describe.skipIf(endpoint === undefined)(
         const store = await partitioned('cosmos-cross');
         const records = store.collection('records');
         try {
-          const error = await store
-            .transaction(async (tx) => {
+          const error = await testTool.rejectionOf(
+            store.transaction(async (tx) => {
               await tx.insert(records, 't1::a', { v: 1 });
               await tx.insert(records, 't2::a', { v: 2 });
-            })
-            .then(
-              () => undefined,
-              (e: unknown) => e,
-            );
+            }),
+          );
           expect((error as DeveloperError).code).toBe('leyyo.document.cosmos.cross-partition');
           expect(await records.exists('t1::a')).toBe(false);
         } finally {
@@ -106,16 +104,13 @@ describe.skipIf(endpoint === undefined)(
         const records = store.collection('records');
         try {
           await records.insert('t1::r', { v: 1 });
-          const error = await store
-            .transaction(async (tx) => {
+          const error = await testTool.rejectionOf(
+            store.transaction(async (tx) => {
               await tx.get(records, 't1::r');
               await records.replace('t1::r', { v: 2 });
               await tx.insert(records, 't1::w', { v: 1 });
-            })
-            .then(
-              () => undefined,
-              (e: unknown) => e,
-            );
+            }),
+          );
           expect(error).toBeInstanceOf(DocumentChangedError);
           expect(await records.exists('t1::w')).toBe(false);
         } finally {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { MetricsService } from '@leyyo/app-infra';
 import {
   DocumentExistsError,
@@ -17,7 +18,7 @@ afterEach(() => {
 
 describe('[9.1] metrics', () => {
   it('[9.1.1] operations are counted by name and how they ended, and timed', async () => {
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [testTool.source()] });
     const service = new MetricsService();
     documentMetrics.attach(service);
     documentMetrics.attach(service);

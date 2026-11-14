@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DeveloperError, testResets } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { queryCheck } from '@leyyo/document';
 import { DocumentMemory } from '@leyyo/document/testing';
 
@@ -9,10 +10,7 @@ afterEach(async () => {
 
 /** The developer error a promise rejects with. */
 async function rejected(work: Promise<unknown>): Promise<DeveloperError> {
-  const error: unknown = await work.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
+  const error = await testTool.rejectionOf(work);
   expect(error).toBeInstanceOf(DeveloperError);
   return error as DeveloperError;
 }

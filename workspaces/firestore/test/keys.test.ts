@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import { documents } from '@leyyo/document';
 import { DocumentFirestore, type FirestoreCollection } from '@leyyo/document-firestore';
 
 // What only the Firestore store does; against the emulator of FIRESTORE_EMULATOR_HOST.
-const emulatorHost = process.env['FIRESTORE_EMULATOR_HOST'];
+const emulatorHost = testTool.envOf('FIRESTORE')['emulatorHost'];
 
 describe.skipIf(emulatorHost === undefined)('[4.1] keys and native queries', () => {
   let col: FirestoreCollection;

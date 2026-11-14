@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
 import {
   DOCUMENT_MONGODB_CONFIG,
@@ -25,7 +26,7 @@ describe('[3.1] setup without a server', () => {
   });
 
   it('[3.1.2] connecting with its config but without a URL or database is a config error', async () => {
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [testTool.source()] });
     const store = DocumentMongodb.create().configure(DOCUMENT_MONGODB_CONFIG).attach();
     await expect(store.connect()).rejects.toThrow(ConfigLoadError);
   });
@@ -52,10 +53,7 @@ describe('[3.1] setup without a server', () => {
     const store = DocumentMongodb.create('wrong')
       .configure({ url: 'nonsense://127.0.0.1', database: 'x' })
       .attach();
-    const error = await store.connect().then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(store.connect());
     expect(error).toBeInstanceOf(DeveloperError);
     expect(error).not.toBeInstanceOf(DocumentUnavailableError);
     expect((error as DeveloperError).code).toBe('leyyo.document.mongodb.bad-settings');

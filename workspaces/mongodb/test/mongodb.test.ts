@@ -1,4 +1,5 @@
 import { describe } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import {
   documentSuite,
   documentUniqueSuite,
@@ -9,9 +10,9 @@ import { DocumentMongodb } from '@leyyo/document-mongodb';
 // Runs against a real server when DOCUMENT_MONGODB_URL is set (a replica set, for transactions), with
 // DOCUMENT_MONGODB_DATABASE (`leyyo_test` by default); skipped otherwise. Each run writes to a collection
 // of its own and drops it at the end.
-const env = process.env;
-const url = env['DOCUMENT_MONGODB_URL'];
-const database = env['DOCUMENT_MONGODB_DATABASE'] ?? 'leyyo_test';
+const env = testTool.envOf('DOCUMENT_MONGODB');
+const url = env['url'];
+const database = env['database'] ?? 'leyyo_test';
 
 const create: DocumentSuiteFactory = async (name) => {
   const store = DocumentMongodb.create(name.replaceAll('_', '-'))

@@ -1,4 +1,5 @@
 import { describe } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import { DeleteTableCommand } from '@aws-sdk/client-dynamodb';
 import {
   documentSuite,
@@ -9,7 +10,7 @@ import { DocumentDynamodb } from '@leyyo/document-dynamodb';
 
 // Runs against DynamoDB Local when DOCUMENT_DYNAMODB_ENDPOINT is set (`http://host:port`), skipped
 // otherwise. Each run creates a table of its own and deletes it at the end.
-const endpoint = process.env['DOCUMENT_DYNAMODB_ENDPOINT'];
+const endpoint = testTool.envOf('DOCUMENT_DYNAMODB')['endpoint'];
 
 const create: DocumentSuiteFactory = async (name) => {
   const store = DocumentDynamodb.create(name.replaceAll('_', '-'))

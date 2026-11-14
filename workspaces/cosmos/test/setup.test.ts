@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
 import {
   cosmos,
@@ -25,7 +26,7 @@ describe('[3.1] setup without a server', () => {
   });
 
   it('[3.1.2] connecting with its config but without an endpoint or database is a config error', async () => {
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [testTool.source()] });
     const store = DocumentCosmos.create().configure(DOCUMENT_COSMOS_CONFIG).attach();
     await expect(store.connect()).rejects.toThrow(ConfigLoadError);
   });
