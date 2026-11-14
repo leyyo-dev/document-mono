@@ -30,7 +30,7 @@
 Document stores of the Leyyo platform for Node.js: the document base and its drivers. A store is
 named, opens at bootstrap and closes at shutdown; its collections read and write by key with CAS
 checks, run queries written as an AST (the operators of the `pag` rule), counters, indexes and
-transactions. All workspaces share one version.
+transactions. Each workspace versions on its own.
 
 | Workspace | Folder                 | Package                     | What it is                                                    |
 | --------- | ---------------------- | --------------------------- | ------------------------------------------------------------- |
