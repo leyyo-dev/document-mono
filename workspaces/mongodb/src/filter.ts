@@ -117,7 +117,7 @@ export class MongoFilter {
   }
 
   /** A condition on the expression `x`, the semantics of `DocumentCondition`. */
-  compare(x: string, condition: Pick<DocumentCondition, 'op' | 'values'>): Expr {
+  compare(x: string, condition: Pick<DocumentCondition, 'op' | 'values' | 'isRegexAllowed'>): Expr {
     const values = condition.values ?? [];
     const [first, second] = values as [DocumentScalar, DocumentScalar];
     const type = { $type: x };
@@ -149,7 +149,7 @@ export class MongoFilter {
     };
     const contains = { $gte: [{ $indexOfCP: [x, lit(first)] }, 0] };
     const regex = {
-      $regexMatch: { input: x, regex: lit(queryCheck.pattern(String(first)).source) },
+      $regexMatch: { input: x, regex: lit(queryCheck.pattern(condition).source) },
     };
     const between = { $and: [{ $gte: [x, lit(first)] }, { $lte: [x, lit(second)] }] };
     switch (condition.op) {

@@ -7,6 +7,7 @@ import {
   type DocumentGroupResult,
   type DocumentGroupValue,
   type DocumentOrder,
+  type DocumentPattern,
   type DocumentWhere,
 } from './query.ts';
 
@@ -26,6 +27,9 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
  * scan path of `DocumentCollection`). Queries are checked before they get here.
  */
 export class DocumentMatcher {
+  // The pattern of each `matches` condition, compiled once for all the documents of a query.
+  private readonly _patterns = new WeakMap<DocumentCondition, DocumentPattern>();
+
   /** Whether a document matches every part of the conditions. */
   matches(value: DocumentValue, where: readonly DocumentWhere[]): boolean {
     return where.every((part) => this._part(value, part));
@@ -278,9 +282,9 @@ export class DocumentMatcher {
       case 'not-contains':
         return str !== undefined && !str.includes(v as string);
       case 'matches':
-        return str !== undefined && queryCheck.pattern(v as string).test(str);
+        return str !== undefined && this._pattern(condition).test(str);
       case 'not-matches':
-        return str !== undefined && !queryCheck.pattern(v as string).test(str);
+        return str !== undefined && !this._pattern(condition).test(str);
       case 'in':
         return values.includes(x as string);
       case 'not-in':
@@ -298,6 +302,16 @@ export class DocumentMatcher {
       case 'not-exists':
         return isObject(x) && !values.every((k) => Object.hasOwn(x, k as string));
     }
+  }
+
+  /** The pattern of a `matches` condition, compiled the first time a document needs it. */
+  private _pattern(condition: DocumentCondition): DocumentPattern {
+    let pattern = this._patterns.get(condition);
+    if (pattern === undefined) {
+      pattern = queryCheck.pattern(condition);
+      this._patterns.set(condition, pattern);
+    }
+    return pattern;
   }
 
   /** The collation rank of SQL++: missing, null, false, true, numbers, strings, arrays, objects. */

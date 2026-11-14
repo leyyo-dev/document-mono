@@ -24,6 +24,13 @@ export class DocumentExistsError extends ConflictError {}
 })
 export class DocumentChangedError extends ConflictError {}
 
+/** `increment` found a document with the key that is not a counter (`{ value }`); it is left as it is. */
+@ErrorDef({
+  message: 'Document {{key}} in {{collection}} is not a counter',
+  fqn: 'leyyo.document.DocumentNotCounterError',
+})
+export class DocumentNotCounterError extends ConflictError {}
+
 /** `replace`, `patch` or `remove` found no document with the key. */
 @ErrorDef({
   message: 'Document {{key}} does not exist in {{collection}}',
@@ -47,6 +54,26 @@ export class DocumentUnavailableError extends ServiceUnavailableError {}
   fqn: 'leyyo.document.DocumentScanLimitError',
 })
 export class DocumentScanLimitError extends UnprocessableContentError {}
+
+/**
+ * A `matches` value is longer than `DOCUMENT_PATTERN_MAX_LENGTH` characters (`limit`); the
+ * pattern itself is kept only in the sensitive params.
+ */
+@ErrorDef({
+  message: 'The pattern of {{path}} is longer than {{limit}} characters',
+  fqn: 'leyyo.document.DocumentPatternLengthError',
+})
+export class DocumentPatternLengthError extends UnprocessableContentError {}
+
+/**
+ * A `matches` value is a regular expression (`/.../`), and the code did not allow one for the
+ * condition (`isRegexAllowed`); the pattern itself is kept only in the sensitive params.
+ */
+@ErrorDef({
+  message: 'The pattern of {{path}} may not be a regular expression',
+  fqn: 'leyyo.document.DocumentRegexRefusedError',
+})
+export class DocumentRegexRefusedError extends UnprocessableContentError {}
 
 /** Any other failure of the store or its library. */
 @ErrorDef({

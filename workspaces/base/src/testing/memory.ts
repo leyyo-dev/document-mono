@@ -7,6 +7,7 @@ import {
   DocumentBase,
   BufferedTransaction,
   documentMatcher,
+  documentPatcher,
   type BufferedRead,
   type BufferedWrite,
   type DocumentCapabilities,
@@ -52,12 +53,6 @@ function uniqueTuple(value: DocumentValue, fields: readonly string[]): string | 
     values.push(current);
   }
   return JSON.stringify(values);
-}
-
-/** The parent segments of a checked path and its last segment. */
-function splitPath(path: string): [string[], string] {
-  const at = path.lastIndexOf('.');
-  return at === -1 ? [[], path] : [path.slice(0, at).split('.'), path.slice(at + 1)];
 }
 
 const copy = (value: DocumentValue): DocumentValue => structuredClone(value);
@@ -108,23 +103,17 @@ export class DocumentMemory extends DocumentBase<Data> {
     this.isNarrow = 'options' in settings && settings.options.isNarrow === true;
   }
 
-  /**
-   *
-   */
+  /** The documents of every collection, by collection and key. */
   get native(): Data {
     return this._data;
   }
 
-  /**
-   *
-   */
+  /** Whether the connection is open. */
   get isConnected(): boolean {
     return this._isConnected;
   }
 
-  /**
-   *
-   */
+  /** What the store answers itself; the rest runs on the scan path of the base. */
   get capabilities(): DocumentCapabilities {
     return { hasUniqueIndexes: true, hasTransactions: true, hasDateType: false };
   }
@@ -141,9 +130,7 @@ export class DocumentMemory extends DocumentBase<Data> {
     return Promise.resolve();
   }
 
-  /**
-   *
-   */
+  /** The collection of this name. */
   collection(name: string): MemoryCollection {
     return new MemoryCollection(this, name);
   }
@@ -377,26 +364,7 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
     patch: DocumentPatch,
     options: DocumentWriteOptions,
   ): Promise<string | undefined> {
-    const value = copy(this._existing(key, options).value);
-    for (const [path, v] of Object.entries(patch.set ?? {})) {
-      const [parents, last] = splitPath(path);
-      let target: Record<string, unknown> = value;
-      for (const segment of parents) {
-        const next = target[segment];
-        target = isObject(next) ? next : (target[segment] = {});
-      }
-      target[last] = structuredClone(v);
-    }
-    for (const path of patch.unset ?? []) {
-      const [parents, last] = splitPath(path);
-      let parent: unknown = value;
-      for (const segment of parents) {
-        parent = isObject(parent) ? parent[segment] : undefined;
-      }
-      if (isObject(parent)) {
-        Reflect.deleteProperty(parent, last);
-      }
-    }
+    const value = documentPatcher.apply(this._existing(key, options).value, patch);
     return Promise.resolve(this._write(key, value));
   }
 
@@ -414,7 +382,12 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
     const where = query.where ?? [];
     const found = [...this.native]
       .filter(([, d]) => documentMatcher.matches(d.value, where))
-      .sort(([, a], [, b]) => documentMatcher.compare(a.value, b.value, query.orderBy ?? []));
+      // The key breaks ties, as in every store.
+      .sort(
+        ([ka, a], [kb, b]) =>
+          documentMatcher.compare(a.value, b.value, query.orderBy ?? []) ||
+          (ka < kb ? -1 : ka > kb ? 1 : 0),
+      );
     return Promise.resolve(
       documentMatcher
         .window(found, query.offset, query.limit)

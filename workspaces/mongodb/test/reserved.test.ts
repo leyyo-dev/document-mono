@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DeveloperError } from '@leyyo/core';
-import { documents } from '@leyyo/document';
+import { DocumentNotCounterError, documents } from '@leyyo/document';
 import { DocumentMongodb, type MongoCollection } from '@leyyo/document-mongodb';
 
 // What only the MongoDB store does; against the server of DOCUMENT_MONGODB_URL, skipped without it.
@@ -43,5 +43,16 @@ describe.skipIf(url === undefined)('[4.1] reserved fields', () => {
     expect(found).toEqual({ key: 'plain', value: { a: 1 } });
     await col.replace('plain', { a: 2 });
     expect(typeof (await col.get('plain'))?.cas).toBe('string');
+  });
+
+  it('[4.1.3] increment refuses a document that is not a counter and leaves it as it is', async () => {
+    await col.insert('doc', { a: 1 });
+    await col.insert('valued', { value: 5, owner: 'u1' });
+    await expect(col.increment('doc')).rejects.toThrow(DocumentNotCounterError);
+    await expect(col.increment('valued')).rejects.toThrow(DocumentNotCounterError);
+    expect((await col.get('doc'))?.value).toEqual({ a: 1 });
+    expect((await col.get('valued'))?.value).toEqual({ value: 5, owner: 'u1' });
+    expect(await col.increment('counter', { initial: 3 })).toBe(3);
+    expect(await col.increment('counter', { delta: 2 })).toBe(5);
   });
 });

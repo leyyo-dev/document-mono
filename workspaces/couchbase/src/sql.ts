@@ -94,7 +94,10 @@ export class CouchbaseSql {
   }
 
   /** A condition on an expression (a path, or a value of a group), the semantics of `DocumentCondition`. */
-  compare(x: string, condition: Pick<DocumentCondition, 'op' | 'values'>): string {
+  compare(
+    x: string,
+    condition: Pick<DocumentCondition, 'op' | 'values' | 'isRegexAllowed'>,
+  ): string {
     const values = condition.values ?? [];
     const [first, second] = values as [DocumentScalar, DocumentScalar];
     const valued = `${x} IS VALUED AND `;
@@ -126,7 +129,7 @@ export class CouchbaseSql {
     const starts = (): string => `POSITION(${x}, ${this.value(first)}) = 0`;
     const ends = (): string => `POSITION(REVERSE(${x}), REVERSE(${this.value(first)})) = 0`;
     const regex = (): string =>
-      `REGEXP_CONTAINS(${x}, ${this.value(queryCheck.pattern(first as string).source)})`;
+      `REGEXP_CONTAINS(${x}, ${this.value(queryCheck.pattern(condition).source)})`;
     switch (condition.op) {
       case 'null':
         return `${x} IS NULL`;

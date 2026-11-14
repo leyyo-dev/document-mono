@@ -88,9 +88,7 @@ export class BufferedTransaction implements DocumentTransaction {
     );
   }
 
-  /**
-   *
-   */
+  /** Reads a document: a write of this transaction first, else the store. */
   async get(collection: DocumentCollection, key: string): Promise<DocumentRecord | undefined> {
     const entry = this._entry(collection, key);
     if (entry.pending !== undefined) {

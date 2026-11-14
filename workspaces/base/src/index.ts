@@ -23,6 +23,9 @@ export {
   DocumentChangedError,
   DocumentExistsError,
   DocumentMissingError,
+  DocumentNotCounterError,
+  DocumentPatternLengthError,
+  DocumentRegexRefusedError,
   DocumentScanLimitError,
   DocumentStoreError,
   DocumentUnavailableError,
@@ -37,8 +40,10 @@ export {
   type DocumentResult,
   type MetricFactory,
 } from './metrics.ts';
+export { DocumentPatcher, documentPatcher } from './patcher.ts';
 export { documents, type DocumentPool } from './pool.ts';
 export {
+  DOCUMENT_PATTERN_MAX_LENGTH,
   QueryCheck,
   queryCheck,
   type DocumentAny,
@@ -51,6 +56,7 @@ export {
   type DocumentGroupValue,
   type DocumentHaving,
   type DocumentOrder,
+  type DocumentPattern,
   type DocumentQuery,
   type DocumentScalar,
   type DocumentWhere,

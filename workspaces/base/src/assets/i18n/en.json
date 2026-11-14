@@ -44,8 +44,11 @@
     "DocumentExistsError": "Document {{key}} already exists in {{collection}}",
     "DocumentChangedError": "Document {{key}} in {{collection}} changed since it was read",
     "DocumentMissingError": "Document {{key}} does not exist in {{collection}}",
+    "DocumentNotCounterError": "Document {{key}} in {{collection}} is not a counter",
     "DocumentUnavailableError": "Document store {{store}} is unavailable ({{op}})",
     "DocumentStoreError": "Document store {{store}} failed ({{op}})",
-    "DocumentScanLimitError": "The query reads more than {{limit}} documents of {{collection}} ({{op}})"
+    "DocumentScanLimitError": "The query reads more than {{limit}} documents of {{collection}} ({{op}})",
+    "DocumentPatternLengthError": "The pattern of {{path}} is longer than {{limit}} characters",
+    "DocumentRegexRefusedError": "The pattern of {{path}} may not be a regular expression"
   }
 }

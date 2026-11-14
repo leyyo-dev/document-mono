@@ -42,4 +42,18 @@ describe('[3.1] setup without a server', () => {
     await expect(store.connect()).rejects.toThrow(DocumentUnavailableError);
     expect(store.isConnected).toBe(false);
   });
+
+  it('[3.1.5] a URL the driver cannot read is a DeveloperError, never retried as unavailable', async () => {
+    const store = DocumentMongodb.create('wrong')
+      .configure({ url: 'nonsense://127.0.0.1', database: 'x' })
+      .attach();
+    const error = await store.connect().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(DeveloperError);
+    expect(error).not.toBeInstanceOf(DocumentUnavailableError);
+    expect((error as DeveloperError).code).toBe('leyyo.document.mongodb.bad-settings');
+    expect(store.isConnected).toBe(false);
+  });
 });

@@ -26,6 +26,7 @@ import {
   type DocumentValue,
   type DocumentWhere,
   type DocumentWriteOptions,
+  documentPatcher,
 } from '@leyyo/document';
 import firestoreSdk from '@google-cloud/firestore';
 import type {
@@ -142,42 +143,10 @@ function toRecord(snap: DocumentSnapshot): DocumentRecord | undefined {
   };
 }
 
-/** Whether a value is a plain object (not an array, not null). */
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** The body after a patch: set paths are created, a parent that is not an object is replaced. */
-function patched(value: DocumentValue, patch: DocumentPatch): DocumentValue {
-  const next = structuredClone(value);
-  for (const [path, v] of Object.entries(patch.set ?? {})) {
-    const segments = path.split('.');
-    const last = segments.pop() ?? path;
-    let target: Record<string, unknown> = next;
-    for (const segment of segments) {
-      const child = target[segment];
-      target = isObject(child) ? child : (target[segment] = {});
-    }
-    target[last] = structuredClone(v);
-  }
-  for (const path of patch.unset ?? []) {
-    const segments = path.split('.');
-    const last = segments.pop() ?? path;
-    let parent: unknown = next;
-    for (const segment of segments) {
-      parent = isObject(parent) ? parent[segment] : undefined;
-    }
-    if (isObject(parent)) {
-      Reflect.deleteProperty(parent, last);
-    }
-  }
-  return next;
-}
-
 /**
  * A document store on Cloud Firestore (Native mode):
- * `DocumentFirestore.create('main').firestore({ projectId }).attach()`. Missing settings come from
- * `FIRESTORE_*` when it connects. A collection is a root collection, a key a document id
+ * `DocumentFirestore.create().configure(DOCUMENT_FIRESTORE_CONFIG).attach()` reads
+ * `DOCUMENT_FIRESTORE_*`, `.configure({ projectId })` takes the options. A collection is a root collection, a key a document id
  * (escaped where Firestore forbids it), the CAS the update time. Conditions Firestore answers run
  * there; the rest (substrings, patterns, `any`, object keys, ...) runs on the scan path of the base.
  */
@@ -224,9 +193,7 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
     return this._db;
   }
 
-  /**
-   *
-   */
+  /** Whether the connection is open. */
   get isConnected(): boolean {
     return this._db !== undefined;
   }
@@ -241,9 +208,7 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
     return this._isEmulator;
   }
 
-  /**
-   *
-   */
+  /** What the store answers itself; the rest runs on the scan path of the base. */
   get capabilities(): DocumentCapabilities {
     return { hasUniqueIndexes: false, hasTransactions: true, hasDateType: false };
   }
@@ -358,9 +323,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     this._store = store;
   }
 
-  /**
-   *
-   */
+  /** The collection of the library. */
   get native(): CollectionReference {
     return this._store.native.collection(this.name);
   }
@@ -400,7 +363,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     patch: DocumentPatch,
     options: DocumentWriteOptions,
   ): Promise<string | undefined> {
-    return this._rewrite(key, options, (current) => patched(current, patch));
+    return this._rewrite(key, options, (current) => documentPatcher.apply(current, patch));
   }
 
   protected async writeRemove(key: string, options: DocumentWriteOptions): Promise<void> {

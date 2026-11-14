@@ -58,7 +58,7 @@ DocumentDynamodb.create('archive')
   `.native({ credentials })`.
 - A collection is a table `{tablePrefix}{name}`: the key is its partition key `pk`, the body is in
   `v` and the CAS in `cas`. `collection.ensureCollection()` creates it (on demand capacity) and waits
-  until it is active; run it from a command, never on connect. `ensureTable()` is its old name.
+  until it is active; run it from a command, never on connect.
 - Every query is a scan with a filter. DynamoDB filters every operator except `ends`, `matches`
   (and their `not-`), `any` and an `in` of more than 100 values; those run on the scan path of the
   base. Its `<>` and `NOT` are true for a missing or null attribute, so the filters check the type

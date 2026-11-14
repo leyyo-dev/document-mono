@@ -61,8 +61,7 @@ DocumentCosmos.create('sales')
   `DOCUMENT_COSMOS_CONTAINER`, `documents` by default) partitioned by `/pk`. The `partitioner` of
   `.native(...)`, `(collection, key) => string`, gives each document its partition key value, the
   same for a key every time; without one every document has `_`, one logical partition of at
-  most 20 GB. `collection.ensureCollection()` creates the database and the container
-  (`ensureContainer()` is its old name); run it from a command, never on connect.
+  most 20 GB. `collection.ensureCollection()` creates the database and the container; run it from a command, never on connect.
 - An item is `{ id, pk, c: collection, k: key, v: body }`; the id is `{collection}:{key}` when
   Cosmos DB takes it (at most 255 characters, no `/ \ ? #`), otherwise `~` and its SHA-256.
   The CAS is the item's ETag.

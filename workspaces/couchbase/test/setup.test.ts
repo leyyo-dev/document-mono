@@ -33,4 +33,18 @@ describe('[3.1] setup without a server', () => {
       hasDateType: false,
     });
   });
+
+  it('[3.1.4] a connection string the SDK cannot read is a DeveloperError, never retried as unavailable', async () => {
+    const store = DocumentCouchbase.create('wrong')
+      .configure({ url: 'couchbase://', bucket: 'b', username: 'u', password: 'p' })
+      .attach();
+    const error = await store.connect().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(DeveloperError);
+    expect(error).not.toBeInstanceOf(DocumentUnavailableError);
+    expect((error as DeveloperError).code).toBe('leyyo.document.couchbase.bad-settings');
+    expect(store.isConnected).toBe(false);
+  });
 });

@@ -1,6 +1,7 @@
 import { DeveloperError } from '@leyyo/core';
 import { DocumentAggregateItems, type DocumentAggregate } from './document-aggregate.ts';
 import { DocumentOpItems, type DocumentOp } from './document-op.ts';
+import { DocumentPatternLengthError, DocumentRegexRefusedError } from './errors.ts';
 
 /** A plain value a condition compares with. */
 export type DocumentScalar = string | number | boolean;
@@ -11,8 +12,9 @@ export type DocumentScalar = string | number | boolean;
  * - Every operator except `null`, `not-null`, `undefined` and `not-undefined` is false for a field
  *   that is missing or `null`, also the `not-` ones.
  * - Comparisons (`gt` ... `between`) only match a field of the value's own type.
- * - `starts`, `ends`, `contains` and `matches` only match strings; `matches` takes `*` and `?`, or
- *   a regular expression written as `/.../`.
+ * - `starts`, `ends`, `contains` and `matches` only match strings; `matches` takes `*` and `?`
+ *   (at most `DOCUMENT_PATTERN_MAX_LENGTH` characters), or a regular expression written as `/.../`
+ *   when the code allows one for the condition (`isRegexAllowed`).
  * - `includes` (all values) and `intersects` (any value) only match arrays; `exists` (all keys)
  *   only matches objects.
  */
@@ -20,7 +22,76 @@ export interface DocumentCondition {
   readonly path: string;
   readonly op: DocumentOp;
   readonly values?: readonly DocumentScalar[];
+  /**
+   * Whether a `matches` value may be a regular expression (`/.../`); set by the code that builds
+   * the condition for a field it trusts, never from what a client sent. Without it a regular
+   * expression is refused with `DocumentRegexRefusedError`.
+   */
+  readonly isRegexAllowed?: boolean;
 }
+
+/** The longest `matches` value, in characters; a longer one is refused with `DocumentPatternLengthError`. */
+export const DOCUMENT_PATTERN_MAX_LENGTH = 100;
+
+/** A checked `matches` value. */
+export interface DocumentPattern {
+  /**
+   * The regular expression for stores that match one: a wildcard pattern anchored to the whole
+   * string, its other characters escaped; a regular expression as written.
+   */
+  readonly source: string;
+  /** Whether a text matches: in linear time for a wildcard pattern. */
+  test(text: string): boolean;
+}
+
+// The characters a wildcard does not match, like `.` of a regular expression without flags.
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
+/**
+ * Whether a text matches a wildcard pattern without line breaks (`*` any run, `?` one character):
+ * two pointers that go back only to the last `*`, so no backtracking blows up.
+ */
+const wildcard = (pattern: string, text: string): boolean => {
+  let p = 0;
+  let t = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    if (pattern[p] === '*') {
+      star = p++;
+      mark = t;
+    } else if (p < pattern.length && (pattern[p] === '?' || pattern[p] === text[t])) {
+      p++;
+      t++;
+    } else if (star !== -1) {
+      p = star + 1;
+      t = ++mark;
+    } else {
+      return false;
+    }
+  }
+  while (pattern[p] === '*') {
+    p++;
+  }
+  return p === pattern.length;
+};
+
+/**
+ * Whether a text matches a wildcard pattern whose wildcards never match a line break: the line
+ * breaks of both must be the same, and each line matches its own.
+ */
+const wildcardLines = (pattern: string, text: string): boolean => {
+  if (!LINE_BREAK.test(pattern) && !LINE_BREAK.test(text)) {
+    return wildcard(pattern, text);
+  }
+  const split = /([\n\r\u2028\u2029])/;
+  const patterns = pattern.split(split);
+  const texts = text.split(split);
+  return (
+    patterns.length === texts.length &&
+    patterns.every((part, i) => (i % 2 === 1 ? part === texts[i] : wildcard(part, texts[i] ?? '')))
+  );
+};
 
 /**
  * One element of the list at `any` (dotted, from the document or from the element around it)
@@ -434,19 +505,42 @@ export class QueryCheck {
       }
     }
     if (op.endsWith('matches')) {
-      this.pattern(values[0] as string);
+      this.pattern(condition);
     }
   }
 
   /**
-   * The regular expression of a `matches` value: `*` and `?` as wildcards of the whole string, or
-   * the expression between slashes.
+   * The pattern of a `matches` condition: `*` and `?` as wildcards of the whole string, or the
+   * expression between slashes when the condition allows one (`isRegexAllowed`). Callers that
+   * test many texts compile it once per condition.
+   * @throws {DocumentPatternLengthError} for a value over `DOCUMENT_PATTERN_MAX_LENGTH` characters.
+   * @throws {DocumentRegexRefusedError} for a regular expression the condition does not allow.
    * @throws {DeveloperError} `leyyo.document.invalid-condition` for an expression that does not compile.
    */
-  pattern(value: string): RegExp {
+  pattern(
+    condition: Pick<DocumentCondition, 'values' | 'isRegexAllowed'> &
+      Partial<Pick<DocumentCondition, 'path' | 'op'>>,
+  ): DocumentPattern {
+    const value = String(condition.values?.[0] ?? '');
+    if (value.length > DOCUMENT_PATTERN_MAX_LENGTH) {
+      throw new DocumentPatternLengthError({
+        path: condition.path,
+        limit: DOCUMENT_PATTERN_MAX_LENGTH,
+        // A search pattern may hold what a user typed: kept only where logs mask it.
+        $sensitive: { pattern: value },
+      });
+    }
     if (value.length > 1 && value.startsWith('/') && value.endsWith('/')) {
+      if (condition.isRegexAllowed !== true) {
+        throw new DocumentRegexRefusedError({
+          path: condition.path,
+          $sensitive: { pattern: value },
+        });
+      }
+      const source = value.slice(1, -1);
+      let regex: RegExp;
       try {
-        return new RegExp(value.slice(1, -1));
+        regex = new RegExp(source);
       } catch {
         throw new DeveloperError(
           'leyyo.document.invalid-condition',
@@ -459,12 +553,13 @@ export class QueryCheck {
           },
         );
       }
+      return { source, test: (text) => regex.test(text) };
     }
     const escaped = value
       .replace(/[.+^${}()|[\]\\]/g, '\\$&')
       .replace(/\*/g, '.*')
       .replace(/\?/g, '.');
-    return new RegExp(`^${escaped}$`);
+    return { source: `^${escaped}$`, test: (text) => wildcardLines(value, text) };
   }
 }
 

@@ -13,13 +13,13 @@ describe('[4.1] conditions as Cosmos DB SQL', () => {
     expect(new CosmosSql().where([])).toBe('true');
   });
 
-  it('[4.1.2] not-eq is true across types and false for missing and null', () => {
+  it('[4.1.2] not-eq and not-in are true across types and false for missing and null', () => {
     const sql = new CosmosSql();
     expect(sql.condition({ path: 'n', op: 'not-eq', values: [2] })).toBe(
       'IS_DEFINED(c["v"]["n"]) AND NOT IS_NULL(c["v"]["n"]) AND ((c["v"]["n"] != @p0) ?? true)',
     );
     expect(sql.condition({ path: 'n', op: 'not-in', values: [1, 2] })).toBe(
-      'IS_DEFINED(c["v"]["n"]) AND NOT IS_NULL(c["v"]["n"]) AND NOT (c["v"]["n"] IN (@p1, @p2))',
+      'IS_DEFINED(c["v"]["n"]) AND NOT IS_NULL(c["v"]["n"]) AND ((NOT (c["v"]["n"] IN (@p1, @p2))) ?? true)',
     );
   });
 

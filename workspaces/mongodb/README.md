@@ -61,7 +61,8 @@ DocumentMongodb.create('archive')
   `_cas` (`leyyo.document.mongodb.reserved-field`). A document written by another program without
   `_cas` reads without a CAS and gets one on its next write. Keys are strings; documents with an
   `ObjectId` key are not reached.
-- A counter is a document `{ value }`, changed on the server, so increments are atomic.
+- A counter is a document `{ value }`, changed on the server, so increments are atomic. A key
+  that holds any other document is left as it is: `increment` fails with `DocumentNotCounterError`.
 - Every condition runs as an exact `$expr` (MongoDB 5.0 or later), so arrays are never matched
   element by element and values of another type never compare. Conditions an index can answer also
   get a looser query before it, so `ensureIndex` indexes are used.
@@ -109,6 +110,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 
 | Code                                      | Message                                                                                     |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `leyyo.document.mongodb.bad-settings`     | The MongoDB store "<store>" cannot connect with its settings                                |
 | `leyyo.document.mongodb.not-read`         | A transaction replaces or removes a record of the collection "<collection>" it did not read |
 | `leyyo.document.mongodb.reserved-field`   | A document of the MongoDB collection "<collection>" writes _id or _cas                      |
 | `leyyo.document.mongodb.unique-condition` | The unique index "<name>" of MongoDB cannot take the condition <op> on "<path>"             |

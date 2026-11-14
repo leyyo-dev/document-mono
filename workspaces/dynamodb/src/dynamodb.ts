@@ -72,8 +72,6 @@ interface Connected {
 // The most items DynamoDB takes in one transaction, and in one BatchGetItem.
 const MAX_TRANSACTION_ITEMS = 100;
 const MAX_BATCH_GET = 100;
-// Tries of a write guarded by the CAS it read, when the caller gave no CAS.
-const MAX_TRIES = 5;
 
 const UNAVAILABLE = new Set([
   'ProvisionedThroughputExceededException',
@@ -125,41 +123,10 @@ function toRecord(item: Item): DocumentRecord {
   return { key: item.pk, value: item.v, cas: item.cas };
 }
 
-/** Whether a value is a plain object (not an array, not null). */
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** The body after a patch: set paths are created, a parent that is not an object is replaced. */
-function patched(value: DocumentValue, patch: DocumentPatch): DocumentValue {
-  const next = structuredClone(value);
-  for (const [path, v] of Object.entries(patch.set ?? {})) {
-    const segments = path.split('.');
-    const last = segments.pop() ?? path;
-    let target: Record<string, unknown> = next;
-    for (const segment of segments) {
-      const child = target[segment];
-      target = isObject(child) ? child : (target[segment] = {});
-    }
-    target[last] = structuredClone(v);
-  }
-  for (const path of patch.unset ?? []) {
-    const segments = path.split('.');
-    const last = segments.pop() ?? path;
-    let parent: unknown = next;
-    for (const segment of segments) {
-      parent = isObject(parent) ? parent[segment] : undefined;
-    }
-    if (isObject(parent)) {
-      Reflect.deleteProperty(parent, last);
-    }
-  }
-  return next;
-}
-
 /**
- * A document store on Amazon DynamoDB: `DocumentDynamodb.create('main').dynamo({ region }).attach()`.
- * Missing options come from `DYNAMODB_*` when it connects. A collection is a table with the key as
+ * A document store on Amazon DynamoDB:
+ * `DocumentDynamodb.create().configure(DOCUMENT_DYNAMODB_CONFIG).attach()` reads
+ * `DOCUMENT_DYNAMODB_*`, `.configure({ region })` takes the options. A collection is a table with the key as
  * its partition key (`pk`), the body in `v` and the CAS in `cas`; `collection.ensureCollection()`
  * creates it. Queries run as scans with a filter: DynamoDB filters natively, but never sorts or
  * groups a scan, so those run on the scan path of the base.
@@ -216,16 +183,12 @@ export class DocumentDynamodb extends DocumentBase<
     return this._connected;
   }
 
-  /**
-   *
-   */
+  /** Whether the connection is open. */
   get isConnected(): boolean {
     return this._connected !== undefined;
   }
 
-  /**
-   *
-   */
+  /** What the store answers itself; the rest runs on the scan path of the base. */
   get capabilities(): DocumentCapabilities {
     return { hasUniqueIndexes: false, hasTransactions: true, hasDateType: false };
   }
@@ -416,14 +379,6 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     return `${this._store.connected.tablePrefix}${this.name}`;
   }
 
-  /**
-   * The same as `ensureCollection()`.
-   * @deprecated Use `ensureCollection()`.
-   */
-  async ensureTable(): Promise<void> {
-    await this.ensureCollection();
-  }
-
   /** Creates the table (on demand capacity) unless it exists and waits until it is active. */
   protected override async writeCollection(): Promise<void> {
     const { raw } = this._store.connected;
@@ -530,27 +485,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     patch: DocumentPatch,
     options: DocumentWriteOptions,
   ): Promise<string | undefined> {
-    for (let attempt = 1; ; attempt++) {
-      const found = await this.readOne(key);
-      if (found === undefined) {
-        throw new DocumentMissingError({ key, collection: this.name });
-      }
-      if (options.cas !== undefined && options.cas !== found.cas) {
-        throw new DocumentChangedError({ key, collection: this.name });
-      }
-      try {
-        return await this._put(key, patched(found.value, patch), found.cas ?? '');
-      } catch (e) {
-        // Changed in between: read again, unless the caller gave the CAS.
-        if (
-          !(e instanceof DocumentChangedError) ||
-          options.cas !== undefined ||
-          attempt >= MAX_TRIES
-        ) {
-          throw e;
-        }
-      }
-    }
+    return this.rewritePatch(key, patch, options, (value, cas) => this._put(key, value, cas));
   }
 
   protected async writeRemove(key: string, options: DocumentWriteOptions): Promise<void> {

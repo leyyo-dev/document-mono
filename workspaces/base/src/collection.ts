@@ -1,7 +1,8 @@
-import { BaseError, connections, DeveloperError, logger } from '@leyyo/core';
-import { DocumentScanLimitError, DocumentStoreError, DocumentUnavailableError } from './errors.ts';
+import { DeveloperError, logger } from '@leyyo/core';
+import { DocumentChangedError, DocumentMissingError, DocumentScanLimitError } from './errors.ts';
+import { documentCalls } from './calls.ts';
 import { documentMatcher } from './matcher.ts';
-import { documentMetrics, type DocumentResult } from './metrics.ts';
+import { documentPatcher } from './patcher.ts';
 import {
   queryCheck,
   type DocumentCondition,
@@ -12,6 +13,9 @@ import {
   type DocumentWhere,
 } from './query.ts';
 import type { DocumentBase } from './base.ts';
+
+/** Tries of `rewritePatch` when the document changes in between. */
+const MAX_PATCH_TRIES = 5;
 
 /** The body of a document: a JSON object. */
 export type DocumentValue = Record<string, unknown>;
@@ -238,7 +242,12 @@ export abstract class DocumentCollection<N = unknown> {
     }
     return this._run('find', async () => {
       const found = await this._scan('find', native, rest, query.isConsistent === true, orderBy);
-      found.sort((a, b) => documentMatcher.compare(a.value, b.value, orderBy));
+      // The key breaks ties, so pages of one order never overlap or skip a document.
+      found.sort(
+        (a, b) =>
+          documentMatcher.compare(a.value, b.value, orderBy) ||
+          (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+      );
       return projected(documentMatcher.window(found, query.offset, query.limit));
     });
   }
@@ -396,6 +405,47 @@ export abstract class DocumentCollection<N = unknown> {
     patch: DocumentPatch,
     options: DocumentWriteOptions,
   ): Promise<string | undefined>;
+  /**
+   * A patch for a store that cannot patch on the server: reads the document, applies the patch in
+   * memory (`documentPatcher`) and writes it back with `write`, guarded by the CAS it read. When
+   * the document changed in between, it reads again, up to 5 times, unless the caller gave a CAS.
+   * @param key the document's key.
+   * @param patch the paths to set and unset.
+   * @param options the CAS the caller gave, if any.
+   * @param write writes the whole body when the document's CAS is still `cas`; throws
+   * `DocumentChangedError` otherwise.
+   * @throws {DocumentMissingError} When there is no document.
+   * @throws {DocumentChangedError} When the CAS differs.
+   */
+  protected async rewritePatch(
+    key: string,
+    patch: DocumentPatch,
+    options: DocumentWriteOptions,
+    write: (value: DocumentValue, cas: string) => Promise<string | undefined>,
+  ): Promise<string | undefined> {
+    for (let attempt = 1; ; attempt++) {
+      const found = await this.readOne(key);
+      if (found === undefined) {
+        throw new DocumentMissingError({ key, collection: this.name });
+      }
+      if (options.cas !== undefined && options.cas !== found.cas) {
+        throw new DocumentChangedError({ key, collection: this.name });
+      }
+      try {
+        return await write(documentPatcher.apply(found.value, patch), found.cas ?? '');
+      } catch (e) {
+        // Changed in between: read again, unless the caller gave the CAS.
+        if (
+          !(e instanceof DocumentChangedError) ||
+          options.cas !== undefined ||
+          attempt >= MAX_PATCH_TRIES
+        ) {
+          throw e;
+        }
+      }
+    }
+  }
+
   /** Removes; throws `DocumentMissingError` and `DocumentChangedError`. */
   protected abstract writeRemove(key: string, options: DocumentWriteOptions): Promise<void>;
   /** Increments a counter. */
@@ -429,7 +479,8 @@ export abstract class DocumentCollection<N = unknown> {
   }
 
   private _value(value: DocumentValue): void {
-    if (typeof value !== 'object' || Array.isArray(value)) {
+    // `typeof null` is 'object' too; null has no fields either.
+    if (typeof value !== 'object' || (value as unknown) === null || Array.isArray(value)) {
       throw new DeveloperError(
         'leyyo.document.invalid-value',
         `A document of the collection "${this.name}" is not a JSON object`,
@@ -522,46 +573,12 @@ export abstract class DocumentCollection<N = unknown> {
    * Runs a call and measures it on `documentMetrics`; `isFound` tells a read that found nothing,
    * which counts as `not-found`.
    */
-  private async _run<T>(
-    op: string,
-    call: () => Promise<T>,
-    isFound?: (value: T) => boolean,
-  ): Promise<T> {
-    // While an optional store is down, its operations fail at once.
-    connections.find('document', this.store.name)?.assertUp();
-    const startedAt = performance.now();
-    let result: DocumentResult = 'ok';
-    try {
-      const value = await this._guarded(op, call);
-      if (isFound?.(value) === false) {
-        result = 'not-found';
-      }
-      return value;
-    } catch (e) {
-      result = documentMetrics.resultOf(e);
-      throw e;
-    } finally {
-      documentMetrics.measured(this.store.name, op, result, (performance.now() - startedAt) / 1000);
-    }
-  }
-
-  /** Runs a call, maps its error and tells the state of an optional store the result. */
-  private async _guarded<T>(op: string, call: () => Promise<T>): Promise<T> {
-    if (!this.store.isConnected) {
-      throw new DocumentUnavailableError({ store: this.store.name, collection: this.name, op });
-    }
-    const connection = connections.find('document', this.store.name);
-    try {
-      const value = await call();
-      connection?.report();
-      return value;
-    } catch (e) {
-      const error =
-        e instanceof BaseError
-          ? e
-          : DocumentStoreError.from(e, { store: this.store.name, collection: this.name, op });
-      connection?.report(error);
-      throw error;
-    }
+  private _run<T>(op: string, call: () => Promise<T>, isFound?: (value: T) => boolean): Promise<T> {
+    return documentCalls.run(
+      { store: this.store, collection: this.name },
+      op,
+      call,
+      isFound === undefined ? {} : { isFound },
+    );
   }
 }

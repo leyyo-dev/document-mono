@@ -96,7 +96,7 @@ export class CosmosSql {
     // In parentheses: the emulator reads `a AND x BETWEEN b AND c` wrongly without them.
     const between = (): string => `(${x} BETWEEN ${this.value(first)} AND ${this.value(second)})`;
     const regex = (): string =>
-      `RegexMatch(${x}, ${this.value(queryCheck.pattern(String(first)).source)})`;
+      `RegexMatch(${x}, ${this.value(queryCheck.pattern(condition).source)})`;
     switch (condition.op) {
       case 'null':
         return `IS_NULL(${x})`;
@@ -150,7 +150,8 @@ export class CosmosSql {
       case 'in':
         return `${x} IN (${list()})`;
       case 'not-in':
-        return `${isValued} AND NOT (${x} IN (${list()}))`;
+        // As for not-eq: another type compares as undefined, and it is none of the values.
+        return `${isValued} AND ((NOT (${x} IN (${list()}))) ?? true)`;
       case 'includes':
         return `${isArray} AND ${all()}`;
       case 'not-includes':

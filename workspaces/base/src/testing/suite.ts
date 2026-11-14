@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentExistsError,
   DocumentMissingError,
+  DocumentPatternLengthError,
+  DocumentRegexRefusedError,
   DocumentUnavailableError,
   type DocumentCollection,
   type DocumentWhere,
@@ -110,6 +112,31 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
       await col.ensureCollection();
       expect(await col.exists('k1')).toBe(true);
     });
+
+    it(`[${n}.1.10] find gives the CAS of each document, so a stale replace is refused`, async () => {
+      await col.upsert('cas:1', { t: 'cas', a: 1 });
+      const [found] = await col.find({
+        where: [{ path: 't', op: 'eq', values: ['cas'] }],
+        isConsistent: true,
+      });
+      expect(found?.cas).toEqual((await col.get('cas:1'))?.cas);
+      await col.replace('cas:1', { t: 'cas', a: 2 }, { cas: found?.cas ?? '' });
+      await expect(
+        col.replace('cas:1', { t: 'cas', a: 3 }, { cas: found?.cas ?? '' }),
+      ).rejects.toThrow(DocumentChangedError);
+      expect((await col.get('cas:1'))?.value).toEqual({ t: 'cas', a: 2 });
+    });
+
+    it(`[${n}.1.11] refuses null as a document, as it refuses other values that are no object`, async () => {
+      // Callers without types (JSON from a request) can pass null; it has no fields.
+      const empty = null as never;
+      await expect(col.insert('null:1', empty)).rejects.toThrow(DeveloperError);
+      await expect(col.upsert('null:1', empty)).rejects.toThrow(DeveloperError);
+      await col.insert('null:2', { a: 1 });
+      await expect(col.replace('null:2', empty)).rejects.toThrow(DeveloperError);
+      expect(await col.exists('null:1')).toBe(false);
+      expect((await col.get('null:2'))?.value).toEqual({ a: 1 });
+    });
   });
 
   describe(`[${n}.2] queries`, () => {
@@ -181,7 +208,9 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
     it(`[${n}.2.5] patterns: wildcards over the whole string, or a regular expression`, async () => {
       expect(await keys(q, { path: 's', op: 'matches', values: ['b*a'] })).toEqual(['q:b']);
       expect(await keys(q, { path: 's', op: 'matches', values: ['?pple'] })).toEqual(['q:a']);
-      expect(await keys(q, { path: 's', op: 'matches', values: ['/err/'] })).toEqual(['q:c']);
+      expect(
+        await keys(q, { path: 's', op: 'matches', values: ['/err/'], isRegexAllowed: true }),
+      ).toEqual(['q:c']);
       expect(await keys(q, { path: 's', op: 'not-matches', values: ['*a*'] })).toEqual(['q:c']);
     });
 
@@ -238,8 +267,8 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
         fields: ['t', 'n'],
         where: [{ path: 'b', op: 'undefined' as const }],
       };
-      await col.ensureIndex(index);
-      await col.ensureIndex(index);
+      await expect(col.ensureIndex(index)).resolves.toBeUndefined();
+      await expect(col.ensureIndex(index)).resolves.toBeUndefined();
     });
 
     it(`[${n}.2.10] any: one element of a list matches every condition, also nested`, async () => {
@@ -461,6 +490,63 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
         await expect(col.ensureIndex(wrong)).rejects.toThrow(DeveloperError);
       }
     });
+
+    it(`[${n}.2.15] string operators and patterns take special characters as they are`, async () => {
+      const hostile = `a'b"c\\d.e(f-g*h?i%j_k[l]m$n`;
+      await col.upsert('h:1', { t: 'h', s: hostile });
+      await col.upsert('h:2', { t: 'h', s: 'a-b.c' });
+      await col.upsert('h:3', { t: 'h', s: "o'brien \\ (x)" });
+      const h = { path: 't', op: 'eq', values: ['h'] } as const;
+      const found = async (op: 'starts' | 'ends' | 'contains' | 'matches', value: string) =>
+        keys(h, { path: 's', op, values: [value] });
+      for (const char of ["'", '"', '\\', '.', '(', '-', '*', '?', '%', '_', '[', '$']) {
+        const inHostile = hostile.includes(char) ? ['h:1'] : [];
+        const others = ['h:2', 'h:3'].filter((k) =>
+          (k === 'h:2' ? 'a-b.c' : "o'brien \\ (x)").includes(char),
+        );
+        expect(await found('contains', char), char).toEqual([...inHostile, ...others].sort());
+      }
+      expect(await found('starts', `a'b"c\\d.`)).toEqual(['h:1']);
+      expect(await found('starts', 'a.')).toEqual([]);
+      expect(await found('ends', 'm$n')).toEqual(['h:1']);
+      expect(await found('ends', '(x)')).toEqual(['h:3']);
+      expect(await found('contains', '\\ (')).toEqual(['h:3']);
+      expect(await found('contains', '.*')).toEqual([]);
+      // Special characters of regular expressions are literals in a wildcard pattern.
+      expect(await found('matches', `a'b"c\\d.e(f-g*`)).toEqual(['h:1']);
+      expect(await found('matches', 'a?b?c')).toEqual(['h:2']);
+      expect(await found('matches', 'a.b*')).toEqual([]);
+      expect(await found('matches', "o'brien \\ (?)")).toEqual(['h:3']);
+      expect(await found('matches', '*[l]m$n')).toEqual(['h:1']);
+      expect(await found('matches', '*(x)|*')).toEqual([]);
+    });
+
+    it(`[${n}.2.16] the key breaks ties of the order, so pages never overlap or skip`, async () => {
+      for (const key of ['p:3', 'p:1', 'p:4', 'p:2']) {
+        await col.upsert(key, { t: 'p', r: 1 });
+      }
+      const page = async (offset: number, isOrdered: boolean): Promise<string[]> =>
+        (
+          await col.find({
+            where: [
+              { path: 't', op: 'eq', values: ['p'] },
+              { path: 'r', op: 'gte', values: [1] },
+            ],
+            ...(isOrdered ? { orderBy: [{ path: 'r', direction: 'asc' as const }] } : {}),
+            limit: 1,
+            offset,
+            isConsistent: true,
+          })
+        ).map((r) => r.key);
+      for (const isOrdered of [true, false]) {
+        const pages: string[] = [];
+        for (let offset = 0; offset < 4; offset++) {
+          pages.push(...(await page(offset, isOrdered)));
+        }
+        // Without a sort a store keeps an order of its own, but still a total one.
+        expect(isOrdered ? pages : [...pages].sort()).toEqual(['p:1', 'p:2', 'p:3', 'p:4']);
+      }
+    });
   });
 
   describe(`[${n}.3] transactions`, () => {
@@ -531,6 +617,25 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
       }
       await expect(col.store.transaction(() => Promise.resolve())).rejects.toThrow(DeveloperError);
     });
+
+    it(`[${n}.3.5] the work's own error comes out as it was thrown, and rolls back`, async (ctx) => {
+      if (!col.store.capabilities.hasTransactions) {
+        ctx.skip();
+      }
+      // A native error of the work's own code (bad JSON), not of the store: never mapped.
+      const error = await col.store
+        .transaction(async (tx) => {
+          await tx.insert(col, 't5', { v: 5 });
+          return JSON.parse('{ not json') as unknown;
+        })
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      expect(error).toBeInstanceOf(SyntaxError);
+      expect(error).not.toBeInstanceOf(BaseError);
+      expect(await col.exists('t5')).toBe(false);
+    });
   });
 
   describe(`[${n}.4] checks and failures`, () => {
@@ -545,6 +650,27 @@ export function documentSuite(file: number, create: DocumentSuiteFactory): void 
       ).rejects.toThrow(DeveloperError);
       await expect(col.find({ limit: -1 })).rejects.toThrow(DeveloperError);
       await expect(col.increment('c', { delta: 0 })).rejects.toThrow(DeveloperError);
+    });
+
+    it(`[${n}.4.4] refuses a regular expression the code does not allow, and long patterns`, async () => {
+      const matches = (value: string, isRegexAllowed?: boolean) =>
+        col.find({
+          where: [
+            {
+              path: 's',
+              op: 'matches',
+              values: [value],
+              ...(isRegexAllowed === undefined ? {} : { isRegexAllowed }),
+            },
+          ],
+        });
+      await expect(matches('/a|b/')).rejects.toThrow(DocumentRegexRefusedError);
+      await expect(matches('/a|b/', false)).rejects.toThrow(DocumentRegexRefusedError);
+      await expect(matches('a'.repeat(101))).rejects.toThrow(DocumentPatternLengthError);
+      await expect(matches(`/${'a'.repeat(99)}/`, true)).rejects.toThrow(
+        DocumentPatternLengthError,
+      );
+      await expect(matches('a'.repeat(100))).resolves.toEqual([]);
     });
 
     it(`[${n}.4.2] answers a ping while connected`, async () => {
@@ -668,6 +794,7 @@ export function documentUniqueSuite(
       }
       await col.remove('a');
       await col.insert('b', { code: 'x' });
+      expect((await col.get('b'))?.value).toEqual({ code: 'x' });
     });
 
     it(`[${id}.6] an index the documents already break is not made`, async (ctx) => {

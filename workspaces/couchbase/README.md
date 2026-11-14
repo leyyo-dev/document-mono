@@ -90,10 +90,11 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                | Message                                                                                     |
-| ----------------------------------- | ------------------------------------------------------------------------------------------- |
-| `leyyo.document.couchbase.not-read` | A transaction replaces or removes a record of the collection "<collection>" it did not read |
-| `leyyo.document.not-open`           | The Couchbase cluster of the store "<store>" exists once the store is connected             |
+| Code                                    | Message                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `leyyo.document.couchbase.bad-settings` | The Couchbase store "<store>" cannot connect with its settings                              |
+| `leyyo.document.couchbase.not-read`     | A transaction replaces or removes a record of the collection "<collection>" it did not read |
+| `leyyo.document.not-open`               | The Couchbase cluster of the store "<store>" exists once the store is connected             |
 
 ## Literals
 

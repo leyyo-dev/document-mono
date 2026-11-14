@@ -94,8 +94,9 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
 }
 
 /**
- * A document store on Couchbase: `DocumentCouchbase.create('main').couchbase({ bucket }).attach()`.
- * Missing options come from `COUCHBASE_*` when it connects. Collections must exist; they are
+ * A document store on Couchbase:
+ * `DocumentCouchbase.create().configure(DOCUMENT_COUCHBASE_CONFIG).attach()` reads
+ * `DOCUMENT_COUCHBASE_*`, `.configure({ url, bucket, ... })` takes the options. Collections must exist; they are
  * created by a command, like the indexes.
  */
 export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOptions> {
@@ -147,16 +148,12 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
     return this._connected;
   }
 
-  /**
-   *
-   */
+  /** Whether the connection is open. */
   get isConnected(): boolean {
     return this._connected !== undefined;
   }
 
-  /**
-   *
-   */
+  /** What the store answers itself; the rest runs on the scan path of the base. */
   get capabilities(): DocumentCapabilities {
     return { hasUniqueIndexes: false, hasTransactions: true, hasDateType: false };
   }
@@ -164,6 +161,9 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
   /**
    * Connects to the cluster of the options and opens their bucket and scope.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong.
+   * @throws {DocumentUnavailableError} when the cluster cannot be reached.
+   * @throws {DeveloperError} `leyyo.document.couchbase.bad-settings` when the connection string,
+   * an option or the credentials are wrong.
    */
   protected async open(): Promise<void> {
     if (this._connected !== undefined) {
@@ -182,7 +182,20 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
       const opened = cluster.bucket(bucket);
       this._connected = { cluster, bucket: opened, scope: opened.scope(scope ?? '_default') };
     } catch (e) {
-      throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
+      if (UNAVAILABLE.some((cls) => e instanceof cls)) {
+        throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
+      }
+      // A wrong connection string, option or credential: trying again never helps.
+      throw DeveloperError.from(
+        e,
+        `The Couchbase store "${this.name}" cannot connect with its settings`,
+        {
+          $code: 'leyyo.document.couchbase.bad-settings',
+          store: this.name,
+          hint: 'The server refused the settings, or the SDK could not read them (the connection string, an option, the credentials); only an unreachable server is retried.',
+          fix: 'Correct the url, username, password or the options of .native(...) of this store (DOCUMENT_COUCHBASE_* for the config); the cause says which.',
+        },
+      );
     }
   }
 
@@ -193,9 +206,7 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
     await connected?.cluster.close();
   }
 
-  /**
-   *
-   */
+  /** The collection of this name. */
   collection(name: string): CouchbaseCollection {
     return new CouchbaseCollection(this, name);
   }
@@ -303,9 +314,7 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     this._store = store;
   }
 
-  /**
-   *
-   */
+  /** The collection of the library. */
   get native(): Collection {
     return this._store.connected.scope.collection(this.name);
   }
@@ -435,21 +444,24 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
 
   protected async readQuery(query: DocumentQuery): Promise<DocumentRecord[]> {
     const sql = new CouchbaseSql('d');
-    const order = (query.orderBy ?? []).map(
-      (o) => `${sql.path(o.path)} ${o.direction.toUpperCase()}`,
-    );
+    // The key breaks ties, so pages of one order never overlap or skip a document.
+    const order = [
+      ...(query.orderBy ?? []).map((o) => `${sql.path(o.path)} ${o.direction.toUpperCase()}`),
+      'META(d).id ASC',
+    ];
     const statement = [
-      `SELECT META(d).id AS k, ${query.select === undefined ? 'd' : this._selected(sql, query.select)} AS v FROM ${this.keyspace} AS d WHERE ${sql.where(query.where ?? [])}`,
-      order.length > 0 ? `ORDER BY ${order.join(', ')}` : '',
+      // The CAS as a string: a number of JSON loses the low digits of the 64-bit value.
+      `SELECT META(d).id AS k, TOSTRING(META(d).cas) AS c, ${query.select === undefined ? 'd' : this._selected(sql, query.select)} AS v FROM ${this.keyspace} AS d WHERE ${sql.where(query.where ?? [])}`,
+      `ORDER BY ${order.join(', ')}`,
       query.limit === undefined ? '' : `LIMIT ${sql.value(query.limit)}`,
       query.offset === undefined ? '' : `OFFSET ${sql.value(query.offset)}`,
     ].join(' ');
-    const rows = await this._query<{ k: string; v: DocumentValue }>(
+    const rows = await this._query<{ k: string; c: string; v: DocumentValue }>(
       statement,
       sql,
       query.isConsistent === true,
     );
-    return rows.map((r) => ({ key: r.k, value: r.v }));
+    return rows.map((r) => ({ key: r.k, value: r.v, cas: r.c }));
   }
 
   protected async readGroups(query: DocumentGroupQuery): Promise<DocumentGroupResult> {

@@ -1,0 +1,90 @@
+import { BaseError, connections } from '@leyyo/core';
+import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
+import { documentMetrics, type DocumentResult } from './metrics.ts';
+
+/** Where a call goes: a store, and one of its collections when the call is on one. */
+interface DocumentCallTarget {
+  readonly store: { readonly name: string; readonly isConnected: boolean };
+  readonly collection?: string;
+}
+
+/** How a call ends besides its value. */
+interface DocumentCallOptions<T> {
+  /** An error the caller's own work threw (a transaction's work): rethrown as it is. */
+  readonly own?: () => { error: unknown } | undefined;
+  /** Whether a read found something; `false` is measured as `not-found`. */
+  readonly isFound?: (value: T) => boolean;
+}
+
+/** Runs the calls of the stores and their collections the same way. */
+class DocumentCalls {
+  /**
+   * Runs a call and measures it on `documentMetrics`. While an optional store is down, it fails
+   * at once.
+   */
+  async run<T>(
+    target: DocumentCallTarget,
+    op: string,
+    call: () => Promise<T>,
+    options: DocumentCallOptions<T> = {},
+  ): Promise<T> {
+    connections.find('document', target.store.name)?.assertUp();
+    const startedAt = performance.now();
+    let result: DocumentResult = 'ok';
+    try {
+      const value = await this.guarded(target, op, call, options.own);
+      if (options.isFound?.(value) === false) {
+        result = 'not-found';
+      }
+      return value;
+    } catch (e) {
+      result = documentMetrics.resultOf(e);
+      throw e;
+    } finally {
+      documentMetrics.measured(
+        target.store.name,
+        op,
+        result,
+        (performance.now() - startedAt) / 1000,
+      );
+    }
+  }
+
+  /**
+   * Runs a call, maps its error and tells the state of an optional store the result. An error that
+   * `own` gives is rethrown as it is.
+   */
+  async guarded<T>(
+    target: DocumentCallTarget,
+    op: string,
+    call: () => Promise<T>,
+    own?: () => { error: unknown } | undefined,
+  ): Promise<T> {
+    const params = {
+      store: target.store.name,
+      ...(target.collection === undefined ? {} : { collection: target.collection }),
+      op,
+    };
+    if (!target.store.isConnected) {
+      throw new DocumentUnavailableError(params);
+    }
+    const connection = connections.find('document', target.store.name);
+    try {
+      const value = await call();
+      connection?.report();
+      return value;
+    } catch (e) {
+      const failure = own?.();
+      if (failure !== undefined) {
+        connection?.report(failure.error);
+        throw failure.error;
+      }
+      const error = e instanceof BaseError ? e : DocumentStoreError.from(e, params);
+      connection?.report(error);
+      throw error;
+    }
+  }
+}
+
+/** The runner of every store and collection call. */
+export const documentCalls = new DocumentCalls();

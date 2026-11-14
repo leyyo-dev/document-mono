@@ -4,6 +4,7 @@ import {
   DocumentCollection,
   DocumentExistsError,
   DocumentMissingError,
+  DocumentNotCounterError,
   DocumentSetup,
   type DocumentSettings,
   DocumentBase,
@@ -189,9 +190,7 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
     return this._connected;
   }
 
-  /**
-   *
-   */
+  /** Whether the connection is open. */
   get isConnected(): boolean {
     return this._connected !== undefined;
   }
@@ -206,6 +205,9 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
   /**
    * Connects the client and opens the database of the options.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong.
+   * @throws {DocumentUnavailableError} when the server cannot be reached.
+   * @throws {DeveloperError} `leyyo.document.mongodb.bad-settings` when the URL, an option or the
+   * credentials are wrong.
    */
   protected async open(): Promise<void> {
     if (this._connected !== undefined) {
@@ -217,15 +219,29 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
       client.auth === undefined && username !== undefined
         ? { auth: { username, ...(password === undefined ? {} : { password }) } }
         : {};
-    const target = { url, database };
-    const opened = new MongoClient(target.url, { ...client, ...auth });
+    let opened: MongoClient | undefined;
     try {
+      // The constructor parses the URL; a wrong one throws here.
+      opened = new MongoClient(url, { ...client, ...auth });
       await opened.connect();
     } catch (e) {
-      await opened.close().catch(() => undefined);
-      throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
+      await opened?.close().catch(() => undefined);
+      if (UNAVAILABLE.some((cls) => e instanceof cls)) {
+        throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
+      }
+      // A wrong URL, option or credential: trying again never helps.
+      throw DeveloperError.from(
+        e,
+        `The MongoDB store "${this.name}" cannot connect with its settings`,
+        {
+          $code: 'leyyo.document.mongodb.bad-settings',
+          store: this.name,
+          hint: 'The server refused the settings, or the driver could not read them (the URL, an option, the credentials); only an unreachable server is retried.',
+          fix: 'Correct the url, username, password or the options of .native(...) of this store (DOCUMENT_MONGODB_* for the config); the cause says which.',
+        },
+      );
     }
-    this._connected = { client: opened, db: opened.db(target.database) };
+    this._connected = { client: opened, db: opened.db(database) };
   }
 
   /** Closes the connection. */
@@ -235,9 +251,7 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
     await connected?.client.close();
   }
 
-  /**
-   *
-   */
+  /** The collection of this name. */
   collection(name: string): MongoCollection {
     return new MongoCollection(this, name);
   }
@@ -369,9 +383,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     this._store = store;
   }
 
-  /**
-   *
-   */
+  /** The collection of the library. */
   get native(): Collection<MongoDocument> {
     return this._store.connected.db.collection<MongoDocument>(this.name);
   }
@@ -469,8 +481,21 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     await this._matched(key, result.deletedCount);
   }
 
-  /** A counter is a document `{ value }`; the update runs on the server, so it is atomic. */
+  /**
+   * A counter is a document `{ value }`; the update runs on the server, so it is atomic. Only a
+   * counter (a number in `value` and no other field) is updated; on any other document the upsert
+   * meets the key and the increment is refused with `DocumentNotCounterError`.
+   */
   protected async writeIncrement(key: string, delta: number, initial: number): Promise<number> {
+    // $jsonSchema, not $expr: MongoDB refuses $expr in the query of an upsert.
+    const counter: Filter<MongoDocument> = {
+      _id: key,
+      $jsonSchema: {
+        required: ['value'],
+        properties: { _id: {}, _cas: {}, value: { bsonType: 'number' } },
+        additionalProperties: false,
+      },
+    };
     const update = [
       {
         $set: {
@@ -486,7 +511,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       },
     ];
     const run = (): Promise<MongoDocument | null> =>
-      this.native.findOneAndUpdate({ _id: key }, update, {
+      this.native.findOneAndUpdate(counter, update, {
         upsert: true,
         returnDocument: 'after',
       });
@@ -494,9 +519,17 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       try {
         return await run();
       } catch (e) {
-        // Two first increments race to insert; the loser adds to the winner's counter.
+        // Two first increments race to insert; the loser adds to the winner's counter. When the
+        // key meets a document again, that one is not a counter.
         if (e instanceof MongoServerError && e.code === DUPLICATE_KEY) {
-          return run();
+          try {
+            return await run();
+          } catch (again) {
+            if (again instanceof MongoServerError && again.code === DUPLICATE_KEY) {
+              throw new DocumentNotCounterError({ key, collection: this.name });
+            }
+            throw again;
+          }
         }
         throw e;
       }
@@ -510,9 +543,13 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       return [];
     }
     const filter = new MongoFilter().filter(query.where ?? []);
-    const sort = Object.fromEntries(
-      (query.orderBy ?? []).map((o) => [o.path, o.direction === 'asc' ? 1 : -1] as const),
-    );
+    // The key breaks ties, so pages of one order never overlap or skip a document.
+    const sort = {
+      ...Object.fromEntries(
+        (query.orderBy ?? []).map((o) => [o.path, o.direction === 'asc' ? 1 : -1] as const),
+      ),
+      _id: 1 as const,
+    };
     const found = await this._call(undefined, () =>
       this.native
         .find(filter, {

@@ -55,6 +55,14 @@ const found = await products.find({
 | `ensureCollection()`                                                    | creates the collection where the store needs that; run by a command, never on connect     |
 | `store.transaction(async (tx) => ...)`                                  | all writes of the work or none                                                            |
 
+A document is a JSON object; `null`, arrays and plain values are refused
+(`leyyo.document.invalid-value`). The key is the last sort key of every `find`, so pages of one
+order (`offset`, `limit`) never overlap or skip a document; Firestore orders by the document id
+last on its own, and Cosmos DB adds the key only to a query without `orderBy` (a second sort key
+there needs a composite index). An error thrown by the work of a transaction rolls it back and
+comes out as it was thrown; errors of the store (its calls on `tx`, the commit) are mapped like
+those of every other call.
+
 A condition on the elements of a list is `{ any, where }`: one element matches every condition,
 whose paths start at the element, and it nests:
 `{ any: 'lines', where: [{ path: 'sku', op: 'eq', values: ['a'] }, { path: 'qty', op: 'gt', values: [1] }] }`.
@@ -65,8 +73,17 @@ each branch an AND list (two branches or more, none empty), and nests with `any`
 MongoDB, Couchbase and Cosmos DB run it natively, DynamoDB when every part of it is native,
 Firestore on the scan path of the base.
 
-Errors: `DocumentExistsError` and `DocumentChangedError` (409), `DocumentMissingError` (404),
-`DocumentScanLimitError` (422), `DocumentUnavailableError` (503), `DocumentStoreError` for
+`matches` takes a wildcard pattern (`*` any run, `?` one character, never a line break; every
+other character as it is) of at most `DOCUMENT_PATTERN_MAX_LENGTH` (100) characters, else
+`DocumentPatternLengthError`. In JavaScript (the memory store, the scan path of the base) it runs
+in linear time, compiled once per condition; the stores get it as an escaped, anchored regular
+expression. A regular expression written as `/.../` is refused with `DocumentRegexRefusedError`
+unless the code that builds the condition allows one for that field (`isRegexAllowed: true`);
+never set it from what a client sent.
+
+Errors: `DocumentExistsError`, `DocumentChangedError` and `DocumentNotCounterError` (409),
+`DocumentMissingError` (404), `DocumentScanLimitError`, `DocumentPatternLengthError` and
+`DocumentRegexRefusedError` (422), `DocumentUnavailableError` (503), `DocumentStoreError` for
 anything else.
 
 What a store cannot run itself, the base runs: the driver splits the conditions (`splitWhere`)
@@ -190,14 +207,17 @@ None: the package reads no environment variable.
 
 The error classes the package defines.
 
-| Error                      | Extends                     | Message                                                                  |
-| -------------------------- | --------------------------- | ------------------------------------------------------------------------ |
-| `DocumentChangedError`     | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read             |
-| `DocumentExistsError`      | `ConflictError`             | Document {{key}} already exists in {{collection}}                        |
-| `DocumentMissingError`     | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                        |
-| `DocumentScanLimitError`   | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}}) |
-| `DocumentStoreError`       | `BaseError`                 | Document store {{store}} failed ({{op}})                                 |
-| `DocumentUnavailableError` | `ServiceUnavailableError`   | Document store {{store}} is unavailable ({{op}})                         |
+| Error                        | Extends                     | Message                                                                  |
+| ---------------------------- | --------------------------- | ------------------------------------------------------------------------ |
+| `DocumentChangedError`       | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read             |
+| `DocumentExistsError`        | `ConflictError`             | Document {{key}} already exists in {{collection}}                        |
+| `DocumentMissingError`       | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                        |
+| `DocumentNotCounterError`    | `ConflictError`             | Document {{key}} in {{collection}} is not a counter                      |
+| `DocumentPatternLengthError` | `UnprocessableContentError` | The pattern of {{path}} is longer than {{limit}} characters              |
+| `DocumentRegexRefusedError`  | `UnprocessableContentError` | The pattern of {{path}} may not be a regular expression                  |
+| `DocumentScanLimitError`     | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}}) |
+| `DocumentStoreError`         | `BaseError`                 | Document store {{store}} failed ({{op}})                                 |
+| `DocumentUnavailableError`   | `ServiceUnavailableError`   | Document store {{store}} is unavailable ({{op}})                         |
 
 ## Developer error codes
 

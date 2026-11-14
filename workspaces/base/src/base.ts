@@ -1,16 +1,13 @@
 import {
-  BaseError,
-  connections,
   DeveloperError,
   sourceHookTool,
   sourceSettings,
   type SourceSettings,
   type HookSet,
 } from '@leyyo/core';
+import { documentCalls } from './calls.ts';
 import type { DocumentCollection, DocumentRecord, DocumentValue } from './collection.ts';
-import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
 import { documentHooks, type DocumentHook } from './hooks.ts';
-import { documentMetrics, type DocumentResult } from './metrics.ts';
 
 /** What a driver can do natively; a caller checks it before it relies on one of them. */
 export interface DocumentCapabilities {
@@ -293,12 +290,13 @@ export abstract class DocumentBase<
    * @throws {DocumentUnavailableError} When it does not.
    */
   async ping(): Promise<void> {
-    await this._guarded('ping', () => this.sendPing());
+    await documentCalls.guarded({ store: this }, 'ping', () => this.sendPing());
   }
 
   /**
    * Runs the work in a transaction; an error thrown by the work rolls it back and comes out as it
-   * was thrown.
+   * was thrown. Errors of the store (a call on the transaction, the commit) are mapped to the
+   * errors of the document base, as every other call's.
    * @throws {DeveloperError} `leyyo.document.no-transactions` when the driver has none.
    */
   async transaction<T>(work: (tx: DocumentTransaction) => Promise<T>): Promise<T> {
@@ -314,7 +312,41 @@ export abstract class DocumentBase<
         },
       );
     }
-    return this._run('transaction', () => this.runTransaction(work));
+    // The work's own error comes out as it was thrown; errors of the store (its calls on the
+    // transaction, the commit) are mapped. The last attempt counts: a driver may run the work
+    // again after a transient error.
+    let failure: { error: unknown } | undefined;
+    const attempt = async (tx: DocumentTransaction): Promise<T> => {
+      failure = undefined;
+      const fromStore = new Set<unknown>();
+      const call = async <R>(run: () => Promise<R>): Promise<R> => {
+        try {
+          return await run();
+        } catch (e) {
+          fromStore.add(e);
+          throw e;
+        }
+      };
+      const tracked: DocumentTransaction = {
+        get: (c, k) => call(() => tx.get(c, k)),
+        insert: (c, k, v) => call(() => tx.insert(c, k, v)),
+        replace: (c, r, v) => call(() => tx.replace(c, r, v)),
+        remove: (c, r) => call(() => tx.remove(c, r)),
+      };
+      try {
+        return await work(tracked);
+      } catch (e) {
+        if (!fromStore.has(e)) {
+          failure = { error: e };
+        }
+        throw e;
+      }
+    };
+    return this._run(
+      'transaction',
+      () => this.runTransaction(attempt),
+      () => failure,
+    );
   }
 
   /** Sends a ping. */
@@ -323,37 +355,11 @@ export abstract class DocumentBase<
   protected abstract runTransaction<T>(work: (tx: DocumentTransaction) => Promise<T>): Promise<T>;
 
   /** Runs a call and measures it on `documentMetrics`. */
-  private async _run<T>(op: string, call: () => Promise<T>): Promise<T> {
-    // While an optional store is down, its operations fail at once (not the ping, which tells
-    // whether it is back).
-    connections.find('document', this.name)?.assertUp();
-    const startedAt = performance.now();
-    let result: DocumentResult = 'ok';
-    try {
-      return await this._guarded(op, call);
-    } catch (e) {
-      result = documentMetrics.resultOf(e);
-      throw e;
-    } finally {
-      documentMetrics.measured(this.name, op, result, (performance.now() - startedAt) / 1000);
-    }
-  }
-
-  /** Runs a call, maps its error and tells the state of an optional store the result. */
-  private async _guarded<T>(op: string, call: () => Promise<T>): Promise<T> {
-    if (!this.isConnected) {
-      throw new DocumentUnavailableError({ store: this.name, op });
-    }
-    const connection = connections.find('document', this.name);
-    try {
-      const value = await call();
-      connection?.report();
-      return value;
-    } catch (e) {
-      const error =
-        e instanceof BaseError ? e : DocumentStoreError.from(e, { store: this.name, op });
-      connection?.report(error);
-      throw error;
-    }
+  private _run<T>(
+    op: string,
+    call: () => Promise<T>,
+    own?: () => { error: unknown } | undefined,
+  ): Promise<T> {
+    return documentCalls.run({ store: this }, op, call, own === undefined ? {} : { own });
   }
 }

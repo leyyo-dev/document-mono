@@ -32,7 +32,12 @@ describe('[11.1] values that may be personal data stay out of the params', () =>
   it('[11.1.2] a regular expression that does not compile is kept only in sensitive', () => {
     let error: unknown;
     try {
-      queryCheck.pattern('/john(/');
+      queryCheck.pattern({
+        path: 'name',
+        op: 'matches',
+        values: ['/john(/'],
+        isRegexAllowed: true,
+      });
     } catch (e) {
       error = e;
     }
