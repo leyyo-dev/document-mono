@@ -201,6 +201,12 @@ transaction could hold two documents, so the driver reported `hasTransactions: f
   still fails when it exists.
 - **Limits** a caller lives with: 20 GB per partition key value, 100 documents and 2 MB per
   transaction.
+- **Sorts** (2026-11-14). The key `k` is the last sort key of every query, as in the other
+  drivers, so pages never overlap or skip a document. A sort by a path is then two keys and needs
+  a composite index of the container (the path in its order, then `/k` ascending). A query that
+  no index serves (Cosmos DB answers 400) is `leyyo.document.cosmos.missing-composite-index`, a
+  developer error whose `fix` gives the index for the indexing policy; there is no scan path for
+  it, since the scan would hide a missing index behind slow, billed reads.
 
 ## 4. Collections and indexes are made by their callers
 

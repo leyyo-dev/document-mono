@@ -50,6 +50,9 @@ standard TC39 decorators, `@leyyo/core` imported first.
   source (`sourceHooks` of core) or the store's own may be there without the area's;
   `sourceHookTool` builds nothing when no hook would take the event. Tests that use `sourceHooks`
   reset it with `sourceHooks.$testReset()`.
+- The connection fields of a driver's config (endpoint, URL, database, bucket, scope, container,
+  user, password, key, region, project and the like) are `@Sealed()` (`dsr.9.1`); the scan limit
+  is not.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 

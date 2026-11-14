@@ -1,4 +1,4 @@
-import { Alias, Config, Field } from '@leyyo/core';
+import { Alias, Config, Field, Sealed } from '@leyyo/core';
 import type { DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentFirestoreConfig`, its token in `.configure(...)`. */
@@ -25,11 +25,12 @@ export interface DocumentFirestoreOptions extends DocumentOptions {
 @Config(DOCUMENT_FIRESTORE_CONFIG, { prefix: 'DOCUMENT_FIRESTORE', onDemand: true })
 export class DocumentFirestoreConfig implements DocumentFirestoreOptions {
   /** `DOCUMENT_FIRESTORE_PROJECT_ID`, or `GOOGLE_CLOUD_PROJECT`. */
-  @Field('text | undefined') @Alias('GOOGLE_CLOUD_PROJECT') projectId: string | undefined;
+  @Field('text | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() projectId: string | undefined;
   /** `DOCUMENT_FIRESTORE_DATABASE_ID`. */
-  @Field('text | undefined') databaseId: string | undefined;
+  @Field('text | undefined') @Sealed() databaseId: string | undefined;
   /** `DOCUMENT_FIRESTORE_EMULATOR_HOST`, or `FIRESTORE_EMULATOR_HOST`. */
-  @Field('text | undefined') @Alias('FIRESTORE_EMULATOR_HOST') emulatorHost: string | undefined;
+  @Field('text | undefined') @Alias('FIRESTORE_EMULATOR_HOST') @Sealed() emulatorHost:
+    string | undefined;
   /** `DOCUMENT_FIRESTORE_SCAN_LIMIT`. */
   @Field('integer | undefined') scanLimit: number | undefined;
 }

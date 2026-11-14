@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentCosmosConfig`, its token in `.configure(...)`. */
@@ -24,13 +24,13 @@ export interface DocumentCosmosOptions extends DocumentOptions {
 @Config(DOCUMENT_COSMOS_CONFIG, { prefix: 'DOCUMENT_COSMOS', onDemand: true })
 export class DocumentCosmosConfig implements DocumentCosmosOptions {
   /** `DOCUMENT_COSMOS_ENDPOINT`. */
-  @Field('text') endpoint!: string;
+  @Field('text') @Sealed() endpoint!: string;
   /** `DOCUMENT_COSMOS_KEY`. */
-  @Field('text | undefined') @Secret() key: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() key: string | undefined;
   /** `DOCUMENT_COSMOS_DATABASE`. */
-  @Field('text') database!: string;
+  @Field('text') @Sealed() database!: string;
   /** `DOCUMENT_COSMOS_CONTAINER`. */
-  @Field('text | undefined') container: string | undefined;
+  @Field('text | undefined') @Sealed() container: string | undefined;
   /** `DOCUMENT_COSMOS_SCAN_LIMIT`. */
   @Field('integer | undefined') scanLimit: number | undefined;
 }

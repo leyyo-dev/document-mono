@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DeveloperError } from '@leyyo/core';
 import { idOf, itemIdOf } from '../src/cosmos.ts';
 import { CosmosSql } from '../src/sql.ts';
 
@@ -101,5 +102,43 @@ describe('[4.2] keys as item ids', () => {
     expect(itemIdOf('orders', 'o1')).toBe('orders:o1');
     expect(itemIdOf('orders', 'o1')).not.toBe(itemIdOf('lines', 'o1'));
     expect(itemIdOf('orders', 'a/b')).toMatch(/^~[0-9a-f]{64}$/);
+  });
+});
+
+describe('[4.3] sorts', () => {
+  it('[4.3.1] the key is the last sort key; a sort by paths needs the composite index of them and the key', () => {
+    const sql = new CosmosSql();
+    expect(sql.orderBy(undefined)).toBe('ORDER BY c.k ASC');
+    expect(sql.orderBy([{ path: 'o.n', direction: 'desc' }])).toBe(
+      'ORDER BY c["v"]["o"]["n"] DESC, c.k ASC',
+    );
+    expect(sql.compositeIndex([{ path: 'o.first_name', direction: 'desc' }])).toEqual([
+      { path: '/v/o/first_name', order: 'descending' },
+      { path: '/k', order: 'ascending' },
+    ]);
+  });
+
+  it('[4.3.2] a sort no composite index serves is a developer error that names the index', () => {
+    const sql = new CosmosSql();
+    const orderBy = [{ path: 'n', direction: 'asc' }] as const;
+    const target = { collection: 'orders', container: 'documents' };
+    const refused = Object.assign(
+      new Error(
+        'The order by query does not have a corresponding composite index that it can be served from.',
+      ),
+      { code: 400 },
+    );
+    const error = sql.indexError(refused, orderBy, target);
+    expect(error).toBeInstanceOf(DeveloperError);
+    expect(error?.code).toBe('leyyo.document.cosmos.missing-composite-index');
+    expect(error?.params['index']).toEqual([
+      { path: '/v/n', order: 'ascending' },
+      { path: '/k', order: 'ascending' },
+    ]);
+    expect(String(error?.params['fix'])).toContain('"path":"/v/n"');
+    expect(
+      sql.indexError(Object.assign(new Error('Syntax error'), { code: 400 }), orderBy, target),
+    ).toBe(undefined);
+    expect(sql.indexError(refused, [], target)).toBeUndefined();
   });
 });

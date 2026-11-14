@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { config, ConfigLoadError, DeveloperError } from '@leyyo/core';
+import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
-import { DOCUMENT_MONGODB_CONFIG, DocumentMongodb, mongodb } from '@leyyo/document-mongodb';
+import {
+  DOCUMENT_MONGODB_CONFIG,
+  DocumentMongodb,
+  DocumentMongodbConfig,
+  mongodb,
+} from '@leyyo/document-mongodb';
 
 /** Options that are never used to connect. */
 const OPTIONS = { url: 'mongodb://127.0.0.1:1', database: 'x' };
@@ -55,5 +60,16 @@ describe('[3.1] setup without a server', () => {
     expect(error).not.toBeInstanceOf(DocumentUnavailableError);
     expect((error as DeveloperError).code).toBe('leyyo.document.mongodb.bad-settings');
     expect(store.isConnected).toBe(false);
+  });
+
+  it('[3.1.6] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
+    const isSealed = (field: string): boolean =>
+      registry
+        .decoratorsOf(DocumentMongodbConfig, { member: field })
+        .some((e) => e.def.isA(registry.get(Sealed)));
+    for (const field of ['url', 'database', 'username', 'password']) {
+      expect(isSealed(field), field).toBe(true);
+    }
+    expect(isSealed('scanLimit')).toBe(false);
   });
 });

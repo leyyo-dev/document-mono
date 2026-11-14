@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentMongodbConfig`, its token in `.configure(...)`. */
@@ -24,13 +24,13 @@ export interface DocumentMongodbOptions extends DocumentOptions {
 @Config(DOCUMENT_MONGODB_CONFIG, { prefix: 'DOCUMENT_MONGODB', onDemand: true })
 export class DocumentMongodbConfig implements DocumentMongodbOptions {
   /** `DOCUMENT_MONGODB_URL` (a secret: it may hold credentials). */
-  @Field('text') @Secret() url!: string;
+  @Field('text') @Secret() @Sealed() url!: string;
   /** `DOCUMENT_MONGODB_DATABASE`. */
-  @Field('text') database!: string;
+  @Field('text') @Sealed() database!: string;
   /** `DOCUMENT_MONGODB_USERNAME`. */
-  @Field('text | undefined') username: string | undefined;
+  @Field('text | undefined') @Sealed() username: string | undefined;
   /** `DOCUMENT_MONGODB_PASSWORD`. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `DOCUMENT_MONGODB_SCAN_LIMIT`. */
   @Field('integer | undefined') scanLimit: number | undefined;
 }

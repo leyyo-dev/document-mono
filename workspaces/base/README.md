@@ -58,8 +58,9 @@ const found = await products.find({
 A document is a JSON object; `null`, arrays and plain values are refused
 (`leyyo.document.invalid-value`). The key is the last sort key of every `find`, so pages of one
 order (`offset`, `limit`) never overlap or skip a document; Firestore orders by the document id
-last on its own, and Cosmos DB adds the key only to a query without `orderBy` (a second sort key
-there needs a composite index). An error thrown by the work of a transaction rolls it back and
+last on its own, and Cosmos DB adds the key to every sort (a sort by a path then needs a composite
+index of the path and the key; without it the query is
+`leyyo.document.cosmos.missing-composite-index`, whose `fix` names the index). An error thrown by the work of a transaction rolls it back and
 comes out as it was thrown; errors of the store (its calls on `tx`, the commit) are mapped like
 those of every other call.
 

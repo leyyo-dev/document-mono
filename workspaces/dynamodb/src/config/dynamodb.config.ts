@@ -1,4 +1,4 @@
-import { Alias, Config, Field } from '@leyyo/core';
+import { Alias, Config, Field, Sealed } from '@leyyo/core';
 import type { DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentDynamodbConfig`, its token in `.configure(...)`. */
@@ -25,12 +25,14 @@ export interface DocumentDynamodbOptions extends DocumentOptions {
 @Config(DOCUMENT_DYNAMODB_CONFIG, { prefix: 'DOCUMENT_DYNAMODB', onDemand: true })
 export class DocumentDynamodbConfig implements DocumentDynamodbOptions {
   /** `DOCUMENT_DYNAMODB_REGION`, or `AWS_REGION`. */
-  @Field('text | undefined') @Alias('AWS_REGION') region: string | undefined;
+  @Field('text | undefined') @Alias('AWS_REGION') @Sealed() region: string | undefined;
   /** `DOCUMENT_DYNAMODB_ENDPOINT`, or `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL`. */
-  @Field('text | undefined') @Alias('AWS_ENDPOINT_URL_DYNAMODB', 'AWS_ENDPOINT_URL') endpoint:
-    string | undefined;
+  @Field('text | undefined')
+  @Alias('AWS_ENDPOINT_URL_DYNAMODB', 'AWS_ENDPOINT_URL')
+  @Sealed()
+  endpoint: string | undefined;
   /** `DOCUMENT_DYNAMODB_TABLE_PREFIX`. */
-  @Field('text | undefined') tablePrefix: string | undefined;
+  @Field('text | undefined') @Sealed() tablePrefix: string | undefined;
   /** `DOCUMENT_DYNAMODB_SCAN_LIMIT`. */
   @Field('integer | undefined') scanLimit: number | undefined;
 }

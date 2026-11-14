@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { config, ConfigLoadError, DeveloperError } from '@leyyo/core';
+import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
-import { cosmos, DOCUMENT_COSMOS_CONFIG, DocumentCosmos } from '@leyyo/document-cosmos';
+import {
+  cosmos,
+  DOCUMENT_COSMOS_CONFIG,
+  DocumentCosmos,
+  DocumentCosmosConfig,
+} from '@leyyo/document-cosmos';
 
 /** Options that are never used to connect. */
 const OPTIONS = { endpoint: 'http://127.0.0.1:1', database: 'x' };
@@ -43,5 +48,16 @@ describe('[3.1] setup without a server', () => {
     expect(() => store.partitionOf('items', 'k')).toThrow(DeveloperError);
     const fixed = DocumentCosmos.create('fixed-partition').configure(OPTIONS).attach();
     expect(fixed.partitionOf('items', 'k')).toBe('_');
+  });
+
+  it('[3.1.5] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
+    const isSealed = (field: string): boolean =>
+      registry
+        .decoratorsOf(DocumentCosmosConfig, { member: field })
+        .some((e) => e.def.isA(registry.get(Sealed)));
+    for (const field of ['endpoint', 'key', 'database', 'container']) {
+      expect(isSealed(field), field).toBe(true);
+    }
+    expect(isSealed('scanLimit')).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { config, DeveloperError } from '@leyyo/core';
+import { config, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
-import { DocumentFirestore, firestore } from '@leyyo/document-firestore';
+import { DocumentFirestore, DocumentFirestoreConfig, firestore } from '@leyyo/document-firestore';
 
 afterEach(() => {
   documents.$testReset();
@@ -23,5 +23,16 @@ describe('[3.1] setup without a server', () => {
       hasTransactions: true,
       hasDateType: false,
     });
+  });
+
+  it('[3.1.3] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
+    const isSealed = (field: string): boolean =>
+      registry
+        .decoratorsOf(DocumentFirestoreConfig, { member: field })
+        .some((e) => e.def.isA(registry.get(Sealed)));
+    for (const field of ['projectId', 'databaseId', 'emulatorHost']) {
+      expect(isSealed(field), field).toBe(true);
+    }
+    expect(isSealed('scanLimit')).toBe(false);
   });
 });

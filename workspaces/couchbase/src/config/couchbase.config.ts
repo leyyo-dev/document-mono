@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentCouchbaseConfig`, its token in `.configure(...)`. */
@@ -26,15 +26,15 @@ export interface DocumentCouchbaseOptions extends DocumentOptions {
 @Config(DOCUMENT_COUCHBASE_CONFIG, { prefix: 'DOCUMENT_COUCHBASE', onDemand: true })
 export class DocumentCouchbaseConfig implements DocumentCouchbaseOptions {
   /** `DOCUMENT_COUCHBASE_URL`. */
-  @Field('text') url!: string;
+  @Field('text') @Sealed() url!: string;
   /** `DOCUMENT_COUCHBASE_USERNAME`. */
-  @Field('text') username!: string;
+  @Field('text') @Sealed() username!: string;
   /** `DOCUMENT_COUCHBASE_PASSWORD`. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `DOCUMENT_COUCHBASE_BUCKET`. */
-  @Field('text') bucket!: string;
+  @Field('text') @Sealed() bucket!: string;
   /** `DOCUMENT_COUCHBASE_SCOPE`. */
-  @Field('text') scope = '_default';
+  @Field('text') @Sealed() scope = '_default';
   /** `DOCUMENT_COUCHBASE_SCAN_LIMIT`. */
   @Field('integer | undefined') scanLimit: number | undefined;
 }

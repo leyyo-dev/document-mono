@@ -1,7 +1,9 @@
+import { DeveloperError } from '@leyyo/core';
 import {
   queryCheck,
   type DocumentAny,
   type DocumentCondition,
+  type DocumentOrder,
   type DocumentScalar,
   type DocumentWhere,
 } from '@leyyo/document';
@@ -9,6 +11,28 @@ import type { JSONValue, SqlParameter } from '@azure/cosmos';
 
 /** The property of an item holding the document's body. */
 export const BODY = 'v';
+
+/** The property of an item holding the document's key; the last key of every sort. */
+const KEY = 'k';
+
+/** Cosmos DB's answer to a sort that no composite index serves (status 400). */
+const NO_COMPOSITE_INDEX = /composite index/i;
+
+/** One path of a composite index, as the indexing policy of a container writes it. */
+export interface CosmosIndexPath {
+  /** The JSON path: `/v/a/b`, `/k`. */
+  readonly path: string;
+  /** `ascending` or `descending`. */
+  readonly order: 'ascending' | 'descending';
+}
+
+/** Where a sort ran, for the message of a missing composite index. */
+export interface CosmosIndexTarget {
+  /** The collection queried. */
+  readonly collection: string;
+  /** The container of the store. */
+  readonly container: string;
+}
 
 /**
  * Builds the SQL of Cosmos DB (NoSQL API) from checked conditions on the body (`c["v"]`). Paths
@@ -27,6 +51,59 @@ export class CosmosSql {
   /** @param root - the body the paths start at: `c["v"]` for `FROM c`. */
   constructor(root = `c["${BODY}"]`) {
     this._root = root;
+  }
+
+  /**
+   * The sort of a query: its paths, then the key, so pages of one order never overlap or skip a
+   * document; without paths the key alone. A sort by a path takes two keys, which Cosmos DB serves
+   * only from a composite index of the container (`compositeIndex`).
+   */
+  orderBy(orderBy: readonly DocumentOrder[] | undefined): string {
+    const keys = (orderBy ?? []).map((o) => `${this.path(o.path)} ${o.direction.toUpperCase()}`);
+    return `ORDER BY ${[...keys, `c.${KEY} ASC`].join(', ')}`;
+  }
+
+  /**
+   * The composite index a sort by paths needs: each path in its order, then the key ascending.
+   */
+  compositeIndex(orderBy: readonly DocumentOrder[]): CosmosIndexPath[] {
+    // Checked paths are letters, digits and _, which index paths take as they are.
+    return [
+      ...orderBy.map((o): CosmosIndexPath => ({
+        path: `/${[BODY, ...queryCheck.path(o.path)].join('/')}`,
+        order: o.direction === 'asc' ? 'ascending' : 'descending',
+      })),
+      { path: `/${KEY}`, order: 'ascending' },
+    ];
+  }
+
+  /**
+   * The developer error of a sort that no composite index serves, naming the index to add; or
+   * `undefined` when `e` is another error.
+   */
+  indexError(
+    e: unknown,
+    orderBy: readonly DocumentOrder[],
+    target: CosmosIndexTarget,
+  ): DeveloperError | undefined {
+    const code: unknown =
+      typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
+    const message = e instanceof Error ? e.message : '';
+    if (code !== 400 || orderBy.length === 0 || !NO_COMPOSITE_INDEX.test(message)) {
+      return undefined;
+    }
+    const index = this.compositeIndex(orderBy);
+    return new DeveloperError(
+      'leyyo.document.cosmos.missing-composite-index',
+      `Cosmos DB needs a composite index for this sort of ${target.collection}`,
+      {
+        collection: target.collection,
+        container: target.container,
+        index,
+        hint: 'A sort by a path ends with the key, so pages never overlap or skip a document; Cosmos DB serves a sort by two or more keys only from a composite index of the container.',
+        fix: `Add this composite index to the indexing policy of the container ${target.container} (portal, CLI or Bicep), once:\n"compositeIndexes": [${JSON.stringify(index)}]`,
+      },
+    );
   }
 
   /** A path in bracket form: `c["v"]["a"]["b"]`. */

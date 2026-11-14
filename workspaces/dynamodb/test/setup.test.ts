@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { config, DeveloperError } from '@leyyo/core';
+import { config, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
-import { DocumentDynamodb, dynamodb } from '@leyyo/document-dynamodb';
+import { DocumentDynamodb, DocumentDynamodbConfig, dynamodb } from '@leyyo/document-dynamodb';
 
 afterEach(() => {
   documents.$testReset();
@@ -31,5 +31,16 @@ describe('[3.1] setup without a server', () => {
       .native({ maxAttempts: 1, credentials: { accessKeyId: 'local', secretAccessKey: 'local' } })
       .attach();
     await expect(store.connect()).rejects.toThrow(DocumentUnavailableError);
+  });
+
+  it('[3.1.4] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
+    const isSealed = (field: string): boolean =>
+      registry
+        .decoratorsOf(DocumentDynamodbConfig, { member: field })
+        .some((e) => e.def.isA(registry.get(Sealed)));
+    for (const field of ['region', 'endpoint', 'tablePrefix']) {
+      expect(isSealed(field), field).toBe(true);
+    }
+    expect(isSealed('scanLimit')).toBe(false);
   });
 });

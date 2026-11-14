@@ -616,8 +616,9 @@ export class CosmosCollection extends DocumentCollection<Container> {
   }
 
   /**
-   * Cosmos DB sorts by one property without a composite index, and leaves out items that lack it;
-   * so it sorts only by one path that a native condition has (which leaves them out too).
+   * Cosmos DB leaves out of a sort the items that lack its property; so it sorts only by one path
+   * that a native condition has (which leaves them out too). The key follows as the last sort
+   * key, so the container needs a composite index of the two (`readQuery`).
    */
   protected override canOrder(
     orderBy: readonly DocumentOrder[],
@@ -658,31 +659,41 @@ export class CosmosCollection extends DocumentCollection<Container> {
     }
   }
 
+  /**
+   * The documents of a query, sorted by its paths and then by the key.
+   * @throws {DeveloperError} `leyyo.document.cosmos.missing-composite-index` when the container has
+   * no composite index for the sort; its `fix` names the index.
+   */
   protected async readQuery(query: DocumentQuery): Promise<DocumentRecord[]> {
     if (query.limit === 0) {
       return [];
     }
     const sql = new CosmosSql();
     const scope = this._scope(sql);
-    // Without a sort the key orders the documents, so pages never overlap or skip one. A sort by
-    // a path takes no second key: that would need a composite index on the container.
-    const order =
-      query.orderBy === undefined || query.orderBy.length === 0
-        ? ['c.k ASC']
-        : query.orderBy.map((o) => `${sql.path(o.path)} ${o.direction.toUpperCase()}`);
+    // The key is the last sort key, so pages of one order never overlap or skip a document.
+    const orderBy = query.orderBy ?? [];
     const isWindowed = query.offset !== undefined || query.limit !== undefined;
     const statement = [
       `SELECT ${query.select === undefined ? '*' : `c.id, c.k, c._etag, ${this._selected(sql, query.select)} AS ${BODY}`} FROM c WHERE ${scope} AND ${sql.where(query.where ?? [])}`,
-      `ORDER BY ${order.join(', ')}`,
+      sql.orderBy(orderBy),
       // Cosmos DB takes OFFSET only with LIMIT.
       isWindowed
         ? `OFFSET ${sql.value(query.offset ?? 0)} LIMIT ${sql.value(query.limit ?? 2_147_483_647)}`
         : '',
     ].join(' ');
-    const found = await this._call(undefined, () =>
-      this.native.items.query<Item>({ query: statement, parameters: sql.parameters }).fetchAll(),
-    );
-    return found.resources.map(toRecord);
+    try {
+      const found = await this._call(undefined, () =>
+        this.native.items.query<Item>({ query: statement, parameters: sql.parameters }).fetchAll(),
+      );
+      return found.resources.map(toRecord);
+    } catch (e) {
+      throw (
+        sql.indexError(e, orderBy, {
+          collection: this.name,
+          container: this._store.connected.container.id,
+        }) ?? e
+      );
+    }
   }
 
   protected async readCount(where: readonly DocumentWhere[]): Promise<number> {

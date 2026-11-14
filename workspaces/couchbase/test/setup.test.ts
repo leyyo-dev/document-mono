@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { config, ConfigLoadError, DeveloperError } from '@leyyo/core';
+import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
-import { couchbase, DOCUMENT_COUCHBASE_CONFIG, DocumentCouchbase } from '@leyyo/document-couchbase';
+import {
+  couchbase,
+  DOCUMENT_COUCHBASE_CONFIG,
+  DocumentCouchbase,
+  DocumentCouchbaseConfig,
+} from '@leyyo/document-couchbase';
 
 /** Options that are never used to connect. */
 const OPTIONS = { url: 'couchbase://127.0.0.1:1', username: 'x', bucket: 'x' };
@@ -46,5 +51,16 @@ describe('[3.1] setup without a server', () => {
     expect(error).not.toBeInstanceOf(DocumentUnavailableError);
     expect((error as DeveloperError).code).toBe('leyyo.document.couchbase.bad-settings');
     expect(store.isConnected).toBe(false);
+  });
+
+  it('[3.1.5] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
+    const isSealed = (field: string): boolean =>
+      registry
+        .decoratorsOf(DocumentCouchbaseConfig, { member: field })
+        .some((e) => e.def.isA(registry.get(Sealed)));
+    for (const field of ['url', 'username', 'password', 'bucket', 'scope']) {
+      expect(isSealed(field), field).toBe(true);
+    }
+    expect(isSealed('scanLimit')).toBe(false);
   });
 });
