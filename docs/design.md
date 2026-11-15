@@ -258,7 +258,10 @@ Each driver maps its library's errors so:
   `TimeoutError` of the HTTP handler is a timeout when the socket had connected, unavailable when it
   did not or broke (`syscall`); `UnrecognizedClientException` is authentication;
   socket errors stay unavailable; `ServiceUnavailable` and a 503 are quota (a busy moment),
-  `InternalServerError` and other 5xx a `DocumentStoreError` (`dsr.10.1`, 2026-11-15).
+  `InternalServerError` and other 5xx a `DocumentStoreError` (`dsr.10.1`, 2026-11-15). Keys a
+  throttled table leaves unprocessed in `BatchGetItem` (`getMany`) are asked again with
+  `retryTool` of `@leyyo/util-retry` (50 ms doubling up to 1 s, full jitter, 8 times again at
+  most); then the read fails with `DocumentQuotaError` (2026-11-15).
 - Cosmos DB: 429 and 503 are quota, 408 and the SDK's `TimeoutError` a timeout, 449 (retry with) a
   conflict, 500 a `DocumentStoreError`; a failed operation of a transactional batch maps the same
   way (2026-11-15).

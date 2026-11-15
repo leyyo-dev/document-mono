@@ -1,4 +1,4 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { ServiceUnavailableError } from '@leyyo/core';
 import {
@@ -100,4 +100,60 @@ describe('[4.1] error mapping', () => {
     const failed = sdkError('InternalServerError', { $metadata: { httpStatusCode: 500 } });
     assert.ok(db.mapError(failed, 'get') instanceof DocumentStoreError);
   });
+});
+
+describe('[4.2] keys left unprocessed', () => {
+  /** A store whose client answers BatchGetItem with `answer`, counting the calls. */
+  const storeWith = (answer: (keys: { pk: string }[], call: number) => object) => {
+    const db = DocumentDynamodb.create('unprocessed').configure({ region: 'local' }).attach();
+    const sent: number[] = [];
+    const client = {
+      send: (command: { input: { RequestItems: Record<string, { Keys: { pk: string }[] }> } }) => {
+        const keys = command.input.RequestItems['items']?.Keys ?? [];
+        sent.push(keys.length);
+        return Promise.resolve(answer(keys, sent.length));
+      },
+    };
+    vi.spyOn(db, 'isConnected', 'get').mockReturnValue(true);
+    vi.spyOn(db, 'connected', 'get').mockReturnValue({
+      raw: {} as never,
+      client: client as never,
+      tablePrefix: '',
+    });
+    return { collection: db.collection('items'), sent };
+  };
+  const item = (pk: string) => ({ pk, v: { name: pk }, cas: 'c1' });
+
+  test('[4.2.1] are asked again after a wait until every key is read', async () => {
+    const { collection, sent } = storeWith((keys, call) =>
+      call < 3
+        ? {
+            Responses: { items: [item(keys[0]?.pk ?? '')] },
+            UnprocessedKeys: { items: { Keys: keys.slice(1) } },
+          }
+        : { Responses: { items: keys.map((k) => item(k.pk)) } },
+    );
+    const found = await collection.getMany(['a', 'b', 'c', 'd']);
+    assert.deepEqual(
+      found.map((r) => r?.key),
+      ['a', 'b', 'c', 'd'],
+    );
+    // Each call asks only for the keys the one before left.
+    assert.deepEqual(sent, [4, 3, 2]);
+  });
+
+  test('[4.2.2] a table that keeps throttling ends in DocumentQuotaError after a limited number of tries', async () => {
+    const { collection, sent } = storeWith((keys) => ({
+      Responses: { items: [] },
+      UnprocessedKeys: { items: { Keys: keys } },
+    }));
+    const error = await collection.getMany(['a', 'b']).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    assert.ok(error instanceof DocumentQuotaError);
+    assert.ok(!(error instanceof ServiceUnavailableError));
+    // The first try and 8 more.
+    assert.equal(sent.length, 9);
+  }, 20_000);
 });

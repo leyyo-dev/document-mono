@@ -48,6 +48,7 @@ import {
   type ScanCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'node:crypto';
+import { retryTool, type RetryOptions } from '@leyyo/util-retry';
 import {
   DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS,
   DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS,
@@ -82,6 +83,12 @@ interface Connected {
 // The most items DynamoDB takes in one transaction, and in one BatchGetItem.
 const MAX_TRANSACTION_ITEMS = 100;
 const MAX_BATCH_GET = 100;
+
+/**
+ * The tries of the keys BatchGetItem leaves unprocessed (throttling): 50 ms doubling up to 1 s,
+ * with full jitter, 8 times again at most; then the read fails with `DocumentQuotaError`.
+ */
+const UNPROCESSED_RETRY: RetryOptions = { times: 8, delayMs: 50, maxDelayMs: 1000 };
 
 // A service that answers is reached (dsr.10.1): `ServiceUnavailable` and a 503 are a busy moment
 // (a 429), `InternalServerError` and other 5xx the store's own failure; only a socket that cannot
@@ -517,19 +524,34 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
       let pending: Record<string, unknown>[] = unique
         .slice(at, at + MAX_BATCH_GET)
         .map((k) => ({ pk: k }));
-      while (pending.length > 0) {
-        const found = await this._call(undefined, () =>
-          this.native.send(
-            new BatchGetCommand({
-              RequestItems: { [this.table]: { Keys: pending, ConsistentRead: true } },
-            }),
-          ),
-        );
-        for (const item of (found.Responses?.[this.table] ?? []) as Item[]) {
-          byKey.set(item.pk, toRecord(item));
-        }
-        pending = found.UnprocessedKeys?.[this.table]?.Keys ?? [];
-      }
+      // The keys a throttled table left unprocessed are asked again, with a growing wait and a
+      // limit; only this error is tried again (the SDK retries its own throttling errors).
+      let leftover: DocumentQuotaError | undefined;
+      await retryTool.run(
+        async () => {
+          const found = await this._call(undefined, () =>
+            this.native.send(
+              new BatchGetCommand({
+                RequestItems: { [this.table]: { Keys: pending, ConsistentRead: true } },
+              }),
+            ),
+          );
+          for (const item of (found.Responses?.[this.table] ?? []) as Item[]) {
+            byKey.set(item.pk, toRecord(item));
+          }
+          pending = found.UnprocessedKeys?.[this.table]?.Keys ?? [];
+          if (pending.length > 0) {
+            leftover = new DocumentQuotaError({
+              store: this._store.name,
+              collection: this.name,
+              op: 'getMany',
+              unprocessed: pending.length,
+            });
+            throw leftover;
+          }
+        },
+        { ...UNPROCESSED_RETRY, isRetryable: (e) => e === leftover },
+      );
     }
     return keys.map((k) => byKey.get(k));
   }

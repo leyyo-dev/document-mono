@@ -39,7 +39,7 @@ DynamoDB SDK; applications import it from here
 (`import { dynamodb, dynamodbDocument } from '@leyyo/document-dynamodb'`).
 
 ```bash
-npm install @leyyo/core @leyyo/document @leyyo/document-dynamodb
+npm install @leyyo/core @leyyo/document @leyyo/util-retry @leyyo/document-dynamodb
 ```
 
 ```ts
@@ -84,6 +84,9 @@ DocumentDynamodb.create('archive')
 - `ensureIndex` creates nothing: no secondary index speeds up a scan. Queries through a global
   secondary index are a later phase.
 - An item is at most 400 KB.
+- `getMany` reads with `BatchGetItem`, 100 keys a call; keys a throttled table leaves unprocessed
+  are asked again after a growing wait (50 ms doubling up to 1 s, 8 times again at most, with
+  `@leyyo/util-retry`), then the read fails with `DocumentQuotaError` (429).
 - Tests: `DOCUMENT_DYNAMODB_ENDPOINT=http://127.0.0.1:8001 npm test` runs the shared suite on DynamoDB
   Local, in a table of its own, deleted at the end:
 
