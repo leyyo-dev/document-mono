@@ -115,6 +115,7 @@ export abstract class DocumentBase<
   private _resolved: O | undefined;
   private _leyyo: DocumentBaseLeyyo<O> | undefined;
   private _openedAt: number | undefined;
+  private _connecting: Promise<void> | undefined;
   private _ownHooks: HookSet<DocumentHook> | undefined;
 
   /**
@@ -229,10 +230,27 @@ export abstract class DocumentBase<
    * Opens the connection; the lifecycle calls it at bootstrap. Once it is open, the hooks are told
    * (`opened`), without waiting for them: the store's own (`.hook(...)` of its setup) when it has
    * any, else those of `documents.hook(...)` and of every data source.
+   * A second call while one is in flight waits for that one, so the driver opens one client.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong, and what the
    * driver's library throws.
    */
   async connect(): Promise<void> {
+    if (this._connecting !== undefined) {
+      return this._connecting;
+    }
+    const connecting = this._open();
+    this._connecting = connecting;
+    try {
+      await connecting;
+    } finally {
+      if (this._connecting === connecting) {
+        this._connecting = undefined;
+      }
+    }
+  }
+
+  /** Opens the driver's client, then tells the hooks; `connect` keeps it in flight. */
+  private async _open(): Promise<void> {
     await this.open();
     if (this._openedAt !== undefined) {
       return;
@@ -252,9 +270,14 @@ export abstract class DocumentBase<
 
   /**
    * Closes the connection; the lifecycle calls it at shutdown. The same hooks as at `connect` are
-   * told (`closed`), without waiting for them.
+   * told (`closed`), without waiting for them. An open still in flight is waited for and its
+   * client closed, so none is left behind.
    */
   async close(): Promise<void> {
+    if (this._connecting !== undefined) {
+      // Its failure belongs to the caller of `connect`; there is nothing more to close then.
+      await this._connecting.catch(() => undefined);
+    }
     try {
       await this.shut();
     } finally {
