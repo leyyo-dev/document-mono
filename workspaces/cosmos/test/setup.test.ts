@@ -6,6 +6,7 @@ import { documents, DocumentUnavailableError } from '@leyyo/document';
 import {
   cosmos,
   DOCUMENT_COSMOS_CONFIG,
+  DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS,
   DocumentCosmos,
   DocumentCosmosConfig,
 } from '@leyyo/document-cosmos';
@@ -61,5 +62,26 @@ describe('[3.1] setup without a server', () => {
       assert.equal(isSealed(field), true, field);
     }
     assert.equal(isSealed('scanLimit'), false);
+  });
+
+  test('[3.1.6] a request waits at most 60 s by default (dsr.10.3), a tuning field of the config', () => {
+    assert.equal(DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS, 60_000);
+    const keys = {
+      DOCUMENT_COSMOS_ENDPOINT: 'https://x.documents.azure.com/',
+      DOCUMENT_COSMOS_DATABASE: 'x',
+    };
+    config.load({ sources: [testTool.source(keys)] });
+    assert.equal(config.get(DocumentCosmosConfig).requestTimeoutMs, 60_000);
+    config.$testReset();
+    config.load({
+      sources: [testTool.source({ ...keys, DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS: '0' })],
+    });
+    assert.equal(config.get(DocumentCosmosConfig).requestTimeoutMs, 0);
+    assert.equal(
+      registry
+        .decoratorsOf(DocumentCosmosConfig, { member: 'requestTimeoutMs' })
+        .some((e) => e.def.isA(registry.get(Sealed))),
+      false,
+    );
   });
 });

@@ -52,6 +52,13 @@ DocumentCouchbase.create('archive')
 - `DocumentCouchbaseConfig` reads `DOCUMENT_COUCHBASE_URL`, `_USERNAME`, `_PASSWORD` (a secret),
   `_BUCKET`, `_SCOPE` (`_default`) and `_SCAN_LIMIT`; the SDK reads no variable of its own.
   `.native(...)` takes the SDK's connect options and the durability of transactions.
+- `DOCUMENT_COUCHBASE_KV_TIMEOUT_MS` (`kvTimeoutMs`, 10000 by default) and
+  `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS` (`queryTimeoutMs`, 300000 by default) go to the SDK's
+  `timeouts.kvTimeout` and `timeouts.queryTimeout`: ceilings that only stop a call from waiting
+  forever (the leyyo `dsr.10.3` rule). The SDK's own defaults are 2.5 s for key-value calls and
+  75 s for queries; leyyo's 10 s and 5 min sit above them, so a busy moment never cuts work short. The SDK has no "no limit", so `0` keeps its own default; a value of the options
+  wins over `timeouts` of `.native(...)`, which wins over the default.
+- `getMany` reads its keys one by one, at most `DOCUMENT_READ_CONCURRENCY` (32) at once.
 - Transactions use durability `none` by default, which suits a single node; set `majority` on a
   cluster with replicas.
 - `collection.ensureCollection()` creates the collection in the store's scope and waits until it
@@ -71,14 +78,16 @@ forms the index serves (an `IndexScan3`of it in`EXPLAIN`); `not-intersects`and`n
 
 ## Environment variables
 
-| Key                             | Type                 | Default    | Secret | Aliases |
-| ------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `DOCUMENT_COUCHBASE_URL`        | text                 | (required) |        |         |
-| `DOCUMENT_COUCHBASE_USERNAME`   | text                 | (required) |        |         |
-| `DOCUMENT_COUCHBASE_PASSWORD`   | text \| undefined    | (optional) | secret |         |
-| `DOCUMENT_COUCHBASE_BUCKET`     | text                 | (required) |        |         |
-| `DOCUMENT_COUCHBASE_SCOPE`      | text                 | '_default' |        |         |
-| `DOCUMENT_COUCHBASE_SCAN_LIMIT` | integer \| undefined | (optional) |        |         |
+| Key                                   | Type                 | Default    | Secret | Aliases |
+| ------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `DOCUMENT_COUCHBASE_URL`              | text                 | (required) |        |         |
+| `DOCUMENT_COUCHBASE_USERNAME`         | text                 | (required) |        |         |
+| `DOCUMENT_COUCHBASE_PASSWORD`         | text \| undefined    | (optional) | secret |         |
+| `DOCUMENT_COUCHBASE_BUCKET`           | text                 | (required) |        |         |
+| `DOCUMENT_COUCHBASE_SCOPE`            | text                 | '_default' |        |         |
+| `DOCUMENT_COUCHBASE_SCAN_LIMIT`       | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_COUCHBASE_KV_TIMEOUT_MS`    | integer              | `10000`    |        |         |
+| `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS` | integer              | `300000`   |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

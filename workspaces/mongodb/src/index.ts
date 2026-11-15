@@ -2,6 +2,8 @@ import './guard.ts';
 
 export {
   DOCUMENT_MONGODB_CONFIG,
+  DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS,
+  DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS,
   DocumentMongodbConfig,
   type DocumentMongodbOptions,
 } from './config/mongodb.config.ts';

@@ -57,6 +57,13 @@ DocumentMongodb.create('archive')
   `_SCAN_LIMIT`; the URL and the password are secrets, and the driver reads no variable of its
   own, so there are no aliases. `.native(...)` takes the driver's client options (`auth`, TLS,
   pool sizes).
+- `DOCUMENT_MONGODB_SOCKET_TIMEOUT_MS` (`socketTimeoutMs`, 300000 by default) and
+  `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS` (`acquireTimeoutMs`, 10000 by default) go to the driver's
+  `socketTimeoutMS` and `waitQueueTimeoutMS`: ceilings that only stop a call from waiting forever
+  on a socket that never answers or a pool whose connections are all held (the leyyo `dsr.10.3`
+  rule). `0` turns one off; a value of the options wins over the same option of `.native(...)`,
+  which wins over the default. Running out of either is `DocumentTimeoutError` (504); the store
+  stays up. MongoDB 7's driver has no limit of a whole operation (its `timeoutMS` has no effect).
 - A document is kept as `{ _id: key, _cas, ...body }`. A body or a patch never writes `_id` or
   `_cas` (`leyyo.document.mongodb.reserved-field`). A document written by another program without
   `_cas` reads without a CAS and gets one on its next write. Keys are strings; documents with an
@@ -90,13 +97,15 @@ DocumentMongodb.create('archive')
 
 ## Environment variables
 
-| Key                           | Type                 | Default    | Secret | Aliases |
-| ----------------------------- | -------------------- | ---------- | ------ | ------- |
-| `DOCUMENT_MONGODB_URL`        | text                 | (required) | secret |         |
-| `DOCUMENT_MONGODB_DATABASE`   | text                 | (required) |        |         |
-| `DOCUMENT_MONGODB_USERNAME`   | text \| undefined    | (optional) |        |         |
-| `DOCUMENT_MONGODB_PASSWORD`   | text \| undefined    | (optional) | secret |         |
-| `DOCUMENT_MONGODB_SCAN_LIMIT` | integer \| undefined | (optional) |        |         |
+| Key                                   | Type                 | Default    | Secret | Aliases |
+| ------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `DOCUMENT_MONGODB_URL`                | text                 | (required) | secret |         |
+| `DOCUMENT_MONGODB_DATABASE`           | text                 | (required) |        |         |
+| `DOCUMENT_MONGODB_USERNAME`           | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_MONGODB_PASSWORD`           | text \| undefined    | (optional) | secret |         |
+| `DOCUMENT_MONGODB_SCAN_LIMIT`         | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_MONGODB_SOCKET_TIMEOUT_MS`  | integer              | `300000`   |        |         |
+| `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS` | integer              | `10000`    |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

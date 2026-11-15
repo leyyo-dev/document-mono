@@ -1,9 +1,12 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
+import { UnprocessableContentError } from '@leyyo/core';
 import {
   DOCUMENT_PATTERN_MAX_LENGTH,
   DocumentPatternLengthError,
+  DocumentRegexInvalidError,
   DocumentRegexRefusedError,
+  DocumentRegexUnsafeError,
   documentMatcher,
   queryCheck,
   type DocumentCondition,
@@ -149,6 +152,35 @@ describe('[12.1] matches patterns', () => {
       queryCheck.pattern(matches('a***b')).atomicSource,
       queryCheck.pattern(matches('a*b')).atomicSource,
     );
+  });
+
+  test('[12.1.8] an allowed regular expression that does not compile is a client error (422)', () => {
+    let error: unknown;
+    try {
+      queryCheck.pattern({ ...matches('/a(b/'), isRegexAllowed: true });
+    } catch (e) {
+      error = e;
+    }
+    assert.ok(error instanceof DocumentRegexInvalidError);
+    assert.ok(error instanceof UnprocessableContentError);
+    assert.equal(JSON.stringify(error.params).includes('a(b'), false);
+  });
+
+  test('[12.1.9] an allowed regular expression that repeats a repeating group is refused', () => {
+    for (const unsafe of ['/(a+)+$/', '/(a*)*b/', '/(a|aa)+/', '/((ab)*c)+/', '/(x+){2,}/']) {
+      assert.throws(
+        () => queryCheck.pattern({ ...matches(unsafe), isRegexAllowed: true }),
+        DocumentRegexUnsafeError,
+        unsafe,
+      );
+    }
+    for (const safe of ['/a+b*/', '/(ab)+/', '/[(a+)]+/', '/\\(a+\\)+/', '/(a|b)c/']) {
+      assert.equal(
+        typeof queryCheck.pattern({ ...matches(safe), isRegexAllowed: true }).test,
+        'function',
+        safe,
+      );
+    }
   });
 });
 

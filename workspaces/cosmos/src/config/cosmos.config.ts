@@ -14,7 +14,22 @@ export interface DocumentCosmosOptions extends DocumentOptions {
   readonly database: string;
   /** The container of every collection of the store; `documents` when missing. */
   readonly container?: string | undefined;
+  /**
+   * The longest wait for the answer of one request, in milliseconds (the SDK's
+   * `connectionPolicy.requestTimeout`); `0` leaves the SDK's own default, since the SDK has no
+   * "no limit". Without it, `requestTimeout` of `.native({ client })`, else
+   * `DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS` (60000). A timed-out request is
+   * `DocumentTimeoutError` (504).
+   */
+  readonly requestTimeoutMs?: number | undefined;
 }
+
+/**
+ * The default of `requestTimeoutMs`: 60 seconds, the SDK's own value, kept as a field of the
+ * config so it can be tuned. Cosmos DB answers a request in milliseconds; the ceiling only stops
+ * waiting on a socket that never answers.
+ */
+export const DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
 
 /**
  * The config of a Cosmos DB store, `DOCUMENT_COSMOS_*`, read only when a store uses it
@@ -33,4 +48,6 @@ export class DocumentCosmosConfig implements DocumentCosmosOptions {
   @Field('text | undefined') @Sealed() container: string | undefined;
   /** `DOCUMENT_COSMOS_SCAN_LIMIT`. */
   @Field('integer | undefined') scanLimit: number | undefined;
+  /** `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`: 60000 by default, `0` for the SDK's own. A tuning field. */
+  @Field('integer') requestTimeoutMs = DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS;
 }

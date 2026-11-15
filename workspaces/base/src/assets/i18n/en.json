@@ -53,6 +53,8 @@
     "DocumentStoreError": "Document store {{store}} failed ({{op}})",
     "DocumentScanLimitError": "The query reads more than {{limit}} documents of {{collection}} ({{op}})",
     "DocumentPatternLengthError": "The pattern of {{path}} is longer than {{limit}} characters",
-    "DocumentRegexRefusedError": "The pattern of {{path}} may not be a regular expression"
+    "DocumentRegexRefusedError": "The pattern of {{path}} may not be a regular expression",
+    "DocumentRegexInvalidError": "The regular expression of {{path}} does not compile",
+    "DocumentRegexUnsafeError": "The regular expression of {{path}} may backtrack without end"
   }
 }

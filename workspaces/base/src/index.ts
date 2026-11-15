@@ -8,6 +8,7 @@ export {
   type BufferedWrite,
 } from './buffered.ts';
 export {
+  DOCUMENT_READ_CONCURRENCY,
   DocumentCollection,
   type DocumentIncrement,
   type DocumentIndex,
@@ -27,7 +28,9 @@ export { DocumentMissingError } from './errors/document-missing.error.ts';
 export { DocumentNotCounterError } from './errors/document-not-counter.error.ts';
 export { DocumentPatternLengthError } from './errors/document-pattern-length.error.ts';
 export { DocumentQuotaError } from './errors/document-quota.error.ts';
+export { DocumentRegexInvalidError } from './errors/document-regex-invalid.error.ts';
 export { DocumentRegexRefusedError } from './errors/document-regex-refused.error.ts';
+export { DocumentRegexUnsafeError } from './errors/document-regex-unsafe.error.ts';
 export { DocumentScanLimitError } from './errors/document-scan-limit.error.ts';
 export { DocumentStoreError } from './errors/document-store.error.ts';
 export { DocumentTimeoutError } from './errors/document-timeout.error.ts';

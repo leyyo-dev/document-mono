@@ -40,7 +40,11 @@ import {
   type OperationResponse,
 } from '@azure/cosmos';
 import { createHash } from 'node:crypto';
-import { DocumentCosmosConfig, type DocumentCosmosOptions } from './config/cosmos.config.ts';
+import {
+  DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS,
+  DocumentCosmosConfig,
+  type DocumentCosmosOptions,
+} from './config/cosmos.config.ts';
 import { BODY, CosmosSql } from './sql.ts';
 
 /**
@@ -287,9 +291,19 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
     if (this._connected !== undefined) {
       return;
     }
-    const { endpoint, key, database, container } = this.resolved();
+    const { endpoint, key, database, container, requestTimeoutMs } = this.resolved();
+    const given = this._library.client;
+    // The options win over `.native(...)`; without either, the ceiling of dsr.10.3. `0` keeps the
+    // SDK's own default.
+    const requestTimeout =
+      requestTimeoutMs ??
+      given?.connectionPolicy?.requestTimeout ??
+      DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS;
     const client = new CosmosClient({
-      ...this._library.client,
+      ...given,
+      ...(requestTimeout > 0
+        ? { connectionPolicy: { ...given?.connectionPolicy, requestTimeout } }
+        : {}),
       endpoint,
       ...(key === undefined ? {} : { key }),
     });
@@ -586,8 +600,9 @@ export class CosmosCollection extends DocumentCollection<Container> {
     return found.resource === undefined ? undefined : toRecord(found.resource);
   }
 
+  /** The keys one by one, at most `DOCUMENT_READ_CONCURRENCY` at once. */
   protected async readMany(keys: readonly string[]): Promise<(DocumentRecord | undefined)[]> {
-    return Promise.all(keys.map((k) => this.readOne(k)));
+    return this.readEach(keys, (k) => this.readOne(k));
   }
 
   protected async checkExists(key: string): Promise<boolean> {

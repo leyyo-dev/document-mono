@@ -85,11 +85,16 @@ takes the first place the text fits and never tries the others, so a pattern lik
 whole query then). Unlike `%` and `_` of SQL `LIKE`, `*` and `?` never match a line break (`\n`,
 `\r`, U+2028, U+2029): the line breaks of the pattern and the text must be the same. A regular expression written as `/.../` is refused with `DocumentRegexRefusedError`
 unless the code that builds the condition allows one for that field (`isRegexAllowed: true`);
-never set it from what a client sent.
+never set it from what a client sent. An allowed expression that does not compile is refused with
+`DocumentRegexInvalidError`, and one that repeats a group which repeats or has alternatives
+(`(a+)+`, `(a|aa)*`, the shapes whose backtracking grows exponentially) with
+`DocumentRegexUnsafeError`; with the length limit this keeps a user's expression from blocking the
+scan path or a backtracking store.
 
 Errors: `DocumentExistsError`, `DocumentChangedError`, `DocumentNotCounterError` and
 `DocumentConflictError` (409), `DocumentMissingError` (404), `DocumentScanLimitError`,
-`DocumentPatternLengthError` and `DocumentRegexRefusedError` (422), `DocumentQuotaError` (429),
+`DocumentPatternLengthError`, `DocumentRegexRefusedError`, `DocumentRegexInvalidError` and
+`DocumentRegexUnsafeError` (422), `DocumentQuotaError` (429),
 `DocumentUnavailableError` (503), `DocumentTimeoutError` (504), `DocumentAuthenticationError` and
 `DocumentStoreError` for anything else (500). Only `DocumentUnavailableError` means the store cannot
 be reached (refused or broken connection, DNS, server down); a busy store (throttling, a quota) is
@@ -227,7 +232,9 @@ The error classes the package defines.
 | `DocumentNotCounterError`     | `ConflictError`             | Document {{key}} in {{collection}} is not a counter                        |
 | `DocumentQuotaError`          | `TooManyRequestsError`      | Document store {{store}} refused the call: a limit was reached ({{op}})    |
 | `DocumentPatternLengthError`  | `UnprocessableContentError` | The pattern of {{path}} is longer than {{limit}} characters                |
+| `DocumentRegexInvalidError`   | `UnprocessableContentError` | The regular expression of {{path}} does not compile                        |
 | `DocumentRegexRefusedError`   | `UnprocessableContentError` | The pattern of {{path}} may not be a regular expression                    |
+| `DocumentRegexUnsafeError`    | `UnprocessableContentError` | The regular expression of {{path}} may backtrack without end               |
 | `DocumentScanLimitError`      | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}})   |
 | `DocumentStoreError`          | `BaseError`                 | Document store {{store}} failed ({{op}})                                   |
 | `DocumentTimeoutError`        | `GatewayTimeoutError`       | Document store {{store}} did not finish the call in time ({{op}})          |
@@ -242,7 +249,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.document.attached`           | The document setup "<name>" is already attached; create a new one                                           |
 | `leyyo.document.duplicate-name`     | A document store named "<name>" is already attached                                                         |
 | `leyyo.document.invalid-collection` | The collection name "<name>" of the document store "<store>" is not valid                                   |
-| `leyyo.document.invalid-condition`  | <reason> (e.g. unknown operator, any needs a condition, The regular expression does not compile)            |
+| `leyyo.document.invalid-condition`  | <reason> (e.g. unknown operator, any needs a condition)                                                     |
 | `leyyo.document.invalid-group`      | <reason> (e.g. unknown function, a HAVING names a value)                                                    |
 | `leyyo.document.invalid-increment`  | The counter step of the collection "<collection>" is not valid                                              |
 | `leyyo.document.invalid-index`      | The index "<name>" of the collection "<collection>" is not valid                                            |

@@ -29,6 +29,7 @@ import {
   MongoClient,
   MongoClientClosedError,
   MongoNetworkError,
+  MongoNetworkTimeoutError,
   MongoNotConnectedError,
   MongoOperationTimeoutError,
   MongoServerClosedError,
@@ -42,7 +43,12 @@ import {
   type Filter,
   type MongoClientOptions,
 } from 'mongodb';
-import { DocumentMongodbConfig, type DocumentMongodbOptions } from './config/mongodb.config.ts';
+import {
+  DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS,
+  DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS,
+  DocumentMongodbConfig,
+  type DocumentMongodbOptions,
+} from './config/mongodb.config.ts';
 import { MongoFilter } from './filter.ts';
 
 /**
@@ -72,6 +78,9 @@ const RESERVED = ['_id', '_cas'];
 const DUPLICATE_KEY = 11000;
 // The collection exists already.
 const NAMESPACE_EXISTS = 48;
+// The name of the driver's error for a caller that waited too long for a pooled connection; the
+// driver does not export its class.
+const WAIT_QUEUE_TIMEOUT = 'MongoWaitQueueTimeoutError';
 
 // The errors of a server that cannot be reached; the only ones that mark an optional store down.
 const UNAVAILABLE = [
@@ -112,8 +121,15 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
       index === undefined || index === '_id_' ? params : { ...params, index },
     );
   }
-  // The timeout of one operation (`timeoutMS`): the server answers, slowly (504).
-  if (e instanceof MongoOperationTimeoutError) {
+  // The timeout of one operation (`timeoutMS`), of a socket that stopped answering
+  // (`socketTimeoutMS`) or of the wait for a pooled connection (`waitQueueTimeoutMS`): a busy or
+  // slow moment, never a reason to mark the store down (dsr.10.2) (504). At connect the driver's
+  // own path maps a timeout to unavailable.
+  if (
+    e instanceof MongoOperationTimeoutError ||
+    e instanceof MongoNetworkTimeoutError ||
+    (e instanceof Error && e.name === WAIT_QUEUE_TIMEOUT)
+  ) {
     return DocumentTimeoutError.from(e, params);
   }
   if (UNAVAILABLE.some((cls) => e instanceof cls)) {
@@ -237,8 +253,19 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
     if (this._connected !== undefined) {
       return;
     }
-    const { url, database, username, password } = this.resolved();
+    const { url, database, username, password, socketTimeoutMs, acquireTimeoutMs } =
+      this.resolved();
     const client = this._library;
+    // The options win over `.native(...)`; without either, the ceilings of dsr.10.3. `0` is the
+    // driver's own "no limit".
+    const limits = {
+      socketTimeoutMS:
+        socketTimeoutMs ?? client.socketTimeoutMS ?? DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS,
+      waitQueueTimeoutMS:
+        acquireTimeoutMs ??
+        client.waitQueueTimeoutMS ??
+        DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS,
+    };
     const auth =
       client.auth === undefined && username !== undefined
         ? { auth: { username, ...(password === undefined ? {} : { password }) } }
@@ -246,7 +273,7 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
     let opened: MongoClient | undefined;
     try {
       // The constructor parses the URL; a wrong one throws here.
-      opened = new MongoClient(url, { ...client, ...auth });
+      opened = new MongoClient(url, { ...client, ...auth, ...limits });
       await opened.connect();
     } catch (e) {
       await opened?.close().catch(() => undefined);

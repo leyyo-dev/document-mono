@@ -2,7 +2,9 @@ import { DeveloperError } from '@leyyo/core';
 import { DocumentAggregateItems, type DocumentAggregate } from './document-aggregate.ts';
 import { DocumentOpItems, type DocumentOp } from './document-op.ts';
 import { DocumentPatternLengthError } from './errors/document-pattern-length.error.ts';
+import { DocumentRegexInvalidError } from './errors/document-regex-invalid.error.ts';
 import { DocumentRegexRefusedError } from './errors/document-regex-refused.error.ts';
+import { DocumentRegexUnsafeError } from './errors/document-regex-unsafe.error.ts';
 
 /** A plain value a condition compares with. */
 export type DocumentScalar = string | number | boolean;
@@ -28,7 +30,9 @@ export interface DocumentCondition {
   /**
    * Whether a `matches` value may be a regular expression (`/.../`); set by the code that builds
    * the condition for a field it trusts, never from what a client sent. Without it a regular
-   * expression is refused with `DocumentRegexRefusedError`.
+   * expression is refused with `DocumentRegexRefusedError`. An allowed one that does not compile
+   * is refused with `DocumentRegexInvalidError`, one that repeats a group which repeats or has
+   * alternatives (`(a+)+`) with `DocumentRegexUnsafeError`; both are client errors (422).
    */
   readonly isRegexAllowed?: boolean;
 }
@@ -534,7 +538,9 @@ export class QueryCheck {
    * test many texts compile it once per condition.
    * @throws {DocumentPatternLengthError} for a value over `DOCUMENT_PATTERN_MAX_LENGTH` characters.
    * @throws {DocumentRegexRefusedError} for a regular expression the condition does not allow.
-   * @throws {DeveloperError} `leyyo.document.invalid-condition` for an expression that does not compile.
+   * @throws {DocumentRegexInvalidError} for an allowed expression that does not compile.
+   * @throws {DocumentRegexUnsafeError} for an allowed expression whose backtracking can grow
+   * exponentially (a repeated group that repeats or has alternatives).
    */
   pattern(
     condition: Pick<DocumentCondition, 'values' | 'isRegexAllowed'> &
@@ -561,16 +567,17 @@ export class QueryCheck {
       try {
         regex = new RegExp(source);
       } catch {
-        throw new DeveloperError(
-          'leyyo.document.invalid-condition',
-          'The regular expression does not compile',
-          {
-            // A search pattern may hold what a user typed: kept only where logs mask it.
-            $sensitive: { pattern: value },
-            hint: 'A matches value between slashes is a JavaScript regular expression; it has to compile.',
-            fix: "Fix the expression (escape special characters), or use a wildcard pattern with * and ? instead: 'ab*'.",
-          },
-        );
+        throw new DocumentRegexInvalidError({
+          path: condition.path,
+          // A search pattern may hold what a user typed: kept only where logs mask it.
+          $sensitive: { pattern: value },
+        });
+      }
+      if (this._isNested(source)) {
+        throw new DocumentRegexUnsafeError({
+          path: condition.path,
+          $sensitive: { pattern: value },
+        });
       }
       return { source, atomicSource: source, test: (text) => regex.test(text) };
     }
@@ -583,6 +590,61 @@ export class QueryCheck {
       atomicSource: this._atomic(value),
       test: (text) => wildcardLines(value, text),
     };
+  }
+
+  /**
+   * Whether an expression repeats (`*`, `+`, `{n,}`) a group that holds a repeat or alternatives:
+   * `(a+)+`, `(a*)*`, `(a|aa)+`, the shapes whose backtracking grows exponentially. A cheap
+   * structural check, not a proof; together with `DOCUMENT_PATTERN_MAX_LENGTH` it keeps the scan
+   * path's `RegExp` and the stores' engines from running without end on what a user typed.
+   */
+  private _isNested(source: string): boolean {
+    // Per open group: whether it holds a repeat or alternatives so far.
+    const open: boolean[] = [];
+    // The group that just closed: whether it holds one.
+    let hasClosedRepeat: boolean | undefined;
+    for (let index = 0; index < source.length; index++) {
+      const char = source[index];
+      if (char === '\\') {
+        index++;
+        hasClosedRepeat = undefined;
+        continue;
+      }
+      if (char === '[') {
+        // A class matches one character: skip to its end.
+        for (index++; index < source.length && source[index] !== ']'; index++) {
+          if (source[index] === '\\') {
+            index++;
+          }
+        }
+        hasClosedRepeat = undefined;
+        continue;
+      }
+      if (char === '(') {
+        open.push(false);
+        hasClosedRepeat = undefined;
+        continue;
+      }
+      if (char === ')') {
+        hasClosedRepeat = open.pop() ?? false;
+        if (hasClosedRepeat && open.length > 0) {
+          open[open.length - 1] = true;
+        }
+        continue;
+      }
+      const isRepeat =
+        char === '*' || char === '+' || (char === '{' && /^\{\d*,?\d*\}/.test(source.slice(index)));
+      if (isRepeat || char === '|') {
+        if (isRepeat && hasClosedRepeat === true) {
+          return true;
+        }
+        if (open.length > 0) {
+          open[open.length - 1] = true;
+        }
+      }
+      hasClosedRepeat = undefined;
+    }
+    return false;
   }
 
   /** The `atomicSource` of a wildcard pattern. */

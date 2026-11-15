@@ -272,9 +272,33 @@ Each driver maps its library's errors so:
   `QuotaLimitedError` and `TemporaryFailureError` are quota; `ServiceNotAvailableError` and
   `RequestCanceledError` stay unavailable. At connect a timeout still means the cluster cannot be
   reached.
-- MongoDB: `MongoOperationTimeoutError` is a timeout; network, server selection and closed errors
+- MongoDB: `MongoOperationTimeoutError`, `MongoNetworkTimeoutError` (`socketTimeoutMS`) and the
+  driver's `MongoWaitQueueTimeoutError` (`waitQueueTimeoutMS`) are a timeout (2026-11-16); network,
+  server selection and closed errors
   stay unavailable. At connect a timeout means unavailable, and so does a failed DNS lookup of a
   `mongodb+srv` URL (`ENOTFOUND`, `ETIMEOUT`, `ECONNREFUSED`, `ESERVFAIL`, `EAI_AGAIN`), which was a
   `bad-settings` developer error before and stopped the start even of an optional store.
 
 Each store has `mapError(e, op)`, the mapping its calls use, so the tests check it without a server.
+
+### Time limits (dsr.10.3, 2026-11-16)
+
+Every driver has a default ceiling on its calls, a tuning field of its config that only stops a
+caller from waiting forever: DynamoDB `connectTimeoutMs` 5 s and `requestTimeoutMs` 30 s; MongoDB
+`socketTimeoutMs` 5 min and `acquireTimeoutMs` 10 s (the driver of MongoDB 7 has no limit of a
+whole operation, so the socket and the pool are bounded); Cosmos DB `requestTimeoutMs` 60 s;
+Couchbase `kvTimeoutMs` 10 s and `queryTimeoutMs` 5 min. A value of the options wins over the same
+option of `.native(...)`, which wins over the default; `0` turns a limit off where the library
+allows it (MongoDB, DynamoDB) and keeps the SDK's own default where it has no "no limit" (Cosmos DB,
+Couchbase). Firestore bounds its open and `ping()` with `pingTimeoutMs` (10 s); its other calls keep
+the per-call deadlines and retries of the Google client (`gax`), which end on their own.
+
+`getMany` of the stores that read key by key (Couchbase, Cosmos DB) runs at most
+`DOCUMENT_READ_CONCURRENCY` (32) reads at once (`readEach` of `DocumentCollection`).
+
+`DocumentHost` logs a store that fails to close as a warning with its name; the others still close.
+
+A `matches` regular expression the code allows (`isRegexAllowed`) is checked before it runs: one
+that does not compile is `DocumentRegexInvalidError`, one that repeats a group which repeats or has
+alternatives (`(a+)+`, `(a|aa)*`) `DocumentRegexUnsafeError`, both 422, since the value comes from a
+user (2026-11-16; before, an expression that did not compile was a developer error, 500).

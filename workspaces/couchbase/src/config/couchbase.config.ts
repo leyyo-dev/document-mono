@@ -16,7 +16,29 @@ export interface DocumentCouchbaseOptions extends DocumentOptions {
   readonly bucket: string;
   /** The scope of the collections; `_default` when missing. */
   readonly scope?: string | undefined;
+  /**
+   * The longest wait for a key-value operation, in milliseconds (the SDK's
+   * `timeouts.kvTimeout`); `0` leaves the SDK's own default (2.5 s), since the SDK has no "no
+   * limit". Without it, `timeouts.kvTimeout` of `.native(...)`, else
+   * `DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS` (10000).
+   */
+  readonly kvTimeoutMs?: number | undefined;
+  /**
+   * The longest wait for a query, in milliseconds (the SDK's `timeouts.queryTimeout`); `0`
+   * leaves the SDK's own default (75 s). Without it, `timeouts.queryTimeout` of `.native(...)`,
+   * else `DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS` (300000).
+   */
+  readonly queryTimeoutMs?: number | undefined;
 }
+
+/**
+ * The default of `kvTimeoutMs`: 10 seconds, above the SDK's 2.5 s, so a busy moment never cuts a
+ * read or write short; it only stops waiting on a node that never answers.
+ */
+export const DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS = 10_000;
+
+/** The default of `queryTimeoutMs`: 5 minutes, the ceiling of a statement in the other stores. */
+export const DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS = 300_000;
 
 /**
  * The config of a Couchbase store, `DOCUMENT_COUCHBASE_*`, read only when a store uses it
@@ -37,4 +59,8 @@ export class DocumentCouchbaseConfig implements DocumentCouchbaseOptions {
   @Field('text') @Sealed() scope = '_default';
   /** `DOCUMENT_COUCHBASE_SCAN_LIMIT`. */
   @Field('integer | undefined') scanLimit: number | undefined;
+  /** `DOCUMENT_COUCHBASE_KV_TIMEOUT_MS`: 10000 by default, `0` for the SDK's own. A tuning field. */
+  @Field('integer') kvTimeoutMs = DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS;
+  /** `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS`: 300000 by default, `0` for the SDK's own. A tuning field. */
+  @Field('integer') queryTimeoutMs = DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS;
 }

@@ -57,6 +57,12 @@ DocumentCosmos.create('sales')
 - `DocumentCosmosConfig` reads `DOCUMENT_COSMOS_ENDPOINT`, `_KEY` (a secret), `_DATABASE`,
   `_CONTAINER` and `_SCAN_LIMIT`; the SDK reads no variable of its own. `.native(...)` takes the
   SDK's client options (`client`, e.g. `aadCredentials` for Entra ID) and the partitioner.
+- `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS` (`requestTimeoutMs`, 60000 by default, the SDK's own value)
+  goes to the SDK's `connectionPolicy.requestTimeout`: the longest wait for one request (the
+  leyyo `dsr.10.3` rule). The SDK has no "no limit", so `0` keeps its own default; a value of the
+  options wins over `client.connectionPolicy.requestTimeout` of `.native(...)`, which wins over
+  the default. A request that runs out of it is `DocumentTimeoutError` (504).
+- `getMany` reads its keys one by one, at most `DOCUMENT_READ_CONCURRENCY` (32) at once.
 - Every collection of a store lives in one container (`container` of the options,
   `DOCUMENT_COSMOS_CONTAINER`, `documents` by default) partitioned by `/pk`. The `partitioner` of
   `.native(...)`, `(collection, key) => string`, gives each document its partition key value, the
@@ -98,13 +104,14 @@ DocumentCosmos.create('sales')
 
 ## Environment variables
 
-| Key                          | Type                 | Default    | Secret | Aliases |
-| ---------------------------- | -------------------- | ---------- | ------ | ------- |
-| `DOCUMENT_COSMOS_ENDPOINT`   | text                 | (required) |        |         |
-| `DOCUMENT_COSMOS_KEY`        | text \| undefined    | (optional) | secret |         |
-| `DOCUMENT_COSMOS_DATABASE`   | text                 | (required) |        |         |
-| `DOCUMENT_COSMOS_CONTAINER`  | text \| undefined    | (optional) |        |         |
-| `DOCUMENT_COSMOS_SCAN_LIMIT` | integer \| undefined | (optional) |        |         |
+| Key                                  | Type                 | Default    | Secret | Aliases |
+| ------------------------------------ | -------------------- | ---------- | ------ | ------- |
+| `DOCUMENT_COSMOS_ENDPOINT`           | text                 | (required) |        |         |
+| `DOCUMENT_COSMOS_KEY`                | text \| undefined    | (optional) | secret |         |
+| `DOCUMENT_COSMOS_DATABASE`           | text                 | (required) |        |         |
+| `DOCUMENT_COSMOS_CONTAINER`          | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_COSMOS_SCAN_LIMIT`         | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS` | integer              | `60000`    |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

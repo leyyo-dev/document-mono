@@ -19,6 +19,12 @@ import type { DocumentBase } from './base.ts';
 /** Tries of `rewritePatch` when the document changes in between. */
 const MAX_PATCH_TRIES = 5;
 
+/**
+ * The most reads one `getMany` runs at once on a store that reads key by key (`readEach`), so a
+ * long list of keys never opens a request or a socket per key at the same moment.
+ */
+export const DOCUMENT_READ_CONCURRENCY = 32;
+
 /** The body of a document: a JSON object. */
 export type DocumentValue = Record<string, unknown>;
 
@@ -389,6 +395,38 @@ export abstract class DocumentCollection<N = unknown> {
   protected abstract readOne(key: string): Promise<DocumentRecord | undefined>;
   /** Reads documents in the order of the keys. */
   protected abstract readMany(keys: readonly string[]): Promise<(DocumentRecord | undefined)[]>;
+
+  /**
+   * Reads the keys one by one with `read`, at most `concurrency` at once
+   * (`DOCUMENT_READ_CONCURRENCY` by default), and answers in the order of the keys; for drivers
+   * whose store has no read of many keys. The first failure fails the whole read; reads already
+   * running end on their own, none starts after it.
+   */
+  protected async readEach<T>(
+    keys: readonly string[],
+    read: (key: string) => Promise<T>,
+    concurrency = DOCUMENT_READ_CONCURRENCY,
+  ): Promise<T[]> {
+    const results = new Array<T>(keys.length);
+    let next = 0;
+    let isFailed = false;
+    const worker = async (): Promise<void> => {
+      for (let key = keys[next]; !isFailed && key !== undefined; key = keys[next]) {
+        const index = next++;
+        try {
+          results[index] = await read(key);
+        } catch (e) {
+          isFailed = true;
+          throw e;
+        }
+      }
+    };
+    const workers = Array.from({ length: Math.max(1, Math.min(concurrency, keys.length)) }, () =>
+      worker(),
+    );
+    await Promise.all(workers);
+    return results;
+  }
   /** Checks a key. */
   protected abstract checkExists(key: string): Promise<boolean>;
   /** Inserts; throws `DocumentExistsError`. */

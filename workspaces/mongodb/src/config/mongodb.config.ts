@@ -14,7 +14,32 @@ export interface DocumentMongodbOptions extends DocumentOptions {
   readonly username?: string | undefined;
   /** The password of the user. */
   readonly password?: string | undefined;
+  /**
+   * The longest wait for the server to send or receive on a socket, in milliseconds (the
+   * driver's `socketTimeoutMS`); `0` turns it off. Without it, `socketTimeoutMS` of
+   * `.native(...)`, else `DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS` (300000). An operation
+   * that runs out of it is `DocumentTimeoutError` (504). The driver of MongoDB 7 has no limit of
+   * a whole operation (`timeoutMS` has no effect); this one bounds every wait for the server.
+   */
+  readonly socketTimeoutMs?: number | undefined;
+  /**
+   * The longest wait for a free connection of the pool, in milliseconds (the driver's
+   * `waitQueueTimeoutMS`); `0` turns it off. Without it, `waitQueueTimeoutMS` of `.native(...)`,
+   * else `DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS` (10000). A caller that runs out of it gets
+   * `DocumentTimeoutError` (504).
+   */
+  readonly acquireTimeoutMs?: number | undefined;
 }
+
+/**
+ * The default of `socketTimeoutMs`: 5 minutes. A ceiling that only stops an operation on a socket
+ * that never answers from waiting until TCP gives up; a server answers far sooner, also to a long
+ * query.
+ */
+export const DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS = 300_000;
+
+/** The default of `acquireTimeoutMs`: 10 seconds, the pool wait of the SQL drivers. */
+export const DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS = 10_000;
 
 /**
  * The config of a MongoDB store, `DOCUMENT_MONGODB_*`, read only when a store uses it
@@ -33,4 +58,8 @@ export class DocumentMongodbConfig implements DocumentMongodbOptions {
   @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `DOCUMENT_MONGODB_SCAN_LIMIT`. */
   @Field('integer | undefined') scanLimit: number | undefined;
+  /** `DOCUMENT_MONGODB_SOCKET_TIMEOUT_MS`: 300000 by default, `0` for none. A tuning field. */
+  @Field('integer') socketTimeoutMs = DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS;
+  /** `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS`: 10000 by default, `0` for none. A tuning field. */
+  @Field('integer') acquireTimeoutMs = DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS;
 }

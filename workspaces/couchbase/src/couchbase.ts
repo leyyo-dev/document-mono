@@ -35,6 +35,8 @@ import type {
   TransactionGetResult,
 } from 'couchbase';
 import {
+  DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS,
+  DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS,
   DocumentCouchbaseConfig,
   type DocumentCouchbaseOptions,
 } from './config/couchbase.config.ts';
@@ -183,10 +185,23 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
     if (this._connected !== undefined) {
       return;
     }
-    const { url, bucket, scope, username, password } = this.resolved();
+    const { url, bucket, scope, username, password, kvTimeoutMs, queryTimeoutMs } = this.resolved();
     // Durability is for transactions; the rest goes to the SDK's connect.
     const connect: ConnectOptions = { ...this._library };
     delete (connect as { durability?: unknown }).durability;
+    // The options win over `.native(...)`; without either, the ceilings of dsr.10.3. `0` keeps
+    // the SDK's own default.
+    const kvTimeout =
+      kvTimeoutMs ?? connect.timeouts?.kvTimeout ?? DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS;
+    const queryTimeout =
+      queryTimeoutMs ??
+      connect.timeouts?.queryTimeout ??
+      DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS;
+    connect.timeouts = {
+      ...connect.timeouts,
+      ...(kvTimeout > 0 ? { kvTimeout } : {}),
+      ...(queryTimeout > 0 ? { queryTimeout } : {}),
+    };
     try {
       const cluster = await couchbase.connect(url, {
         ...connect,
@@ -396,8 +411,9 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     }
   }
 
+  /** The keys one by one, at most `DOCUMENT_READ_CONCURRENCY` at once. */
   protected async readMany(keys: readonly string[]): Promise<(DocumentRecord | undefined)[]> {
-    return Promise.all(keys.map((k) => this.readOne(k)));
+    return this.readEach(keys, (k) => this.readOne(k));
   }
 
   protected async checkExists(key: string): Promise<boolean> {

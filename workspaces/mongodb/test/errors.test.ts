@@ -50,4 +50,16 @@ describe('[6.1] error mapping', () => {
       documents.$testReset();
     }
   });
+
+  test('[6.1.4] a socket that stopped answering and a long wait for a pooled connection are DocumentTimeoutError, the store stays up', () => {
+    const db = store();
+    const waited = Object.defineProperty(new Error('waited too long'), 'name', {
+      value: 'MongoWaitQueueTimeoutError',
+    });
+    for (const e of [new mongodb.MongoNetworkTimeoutError('socket timed out'), waited]) {
+      const error = db.mapError(e, 'get');
+      assert.ok(error instanceof DocumentTimeoutError, e.name);
+      assert.ok(!(error instanceof ServiceUnavailableError), e.name);
+    }
+  });
 });

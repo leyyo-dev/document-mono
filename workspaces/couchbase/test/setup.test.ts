@@ -6,6 +6,8 @@ import { documents, DocumentUnavailableError } from '@leyyo/document';
 import {
   couchbase,
   DOCUMENT_COUCHBASE_CONFIG,
+  DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS,
+  DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS,
   DocumentCouchbase,
   DocumentCouchbaseConfig,
 } from '@leyyo/document-couchbase';
@@ -61,5 +63,40 @@ describe('[3.1] setup without a server', () => {
       assert.equal(isSealed(field), true, field);
     }
     assert.equal(isSealed('scanLimit'), false);
+  });
+
+  test('[3.1.6] key-value calls wait at most 10 s and queries 5 min by default (dsr.10.3), tuning fields', () => {
+    assert.equal(DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS, 10_000);
+    assert.equal(DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS, 300_000);
+    const keys = {
+      DOCUMENT_COUCHBASE_URL: 'couchbase://x',
+      DOCUMENT_COUCHBASE_USERNAME: 'x',
+      DOCUMENT_COUCHBASE_BUCKET: 'x',
+    };
+    config.load({ sources: [testTool.source(keys)] });
+    testMatch.like(config.get(DocumentCouchbaseConfig), {
+      kvTimeoutMs: 10_000,
+      queryTimeoutMs: 300_000,
+    });
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({
+          ...keys,
+          DOCUMENT_COUCHBASE_KV_TIMEOUT_MS: '500',
+          DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS: '0',
+        }),
+      ],
+    });
+    testMatch.like(config.get(DocumentCouchbaseConfig), { kvTimeoutMs: 500, queryTimeoutMs: 0 });
+    for (const field of ['kvTimeoutMs', 'queryTimeoutMs']) {
+      assert.equal(
+        registry
+          .decoratorsOf(DocumentCouchbaseConfig, { member: field })
+          .some((e) => e.def.isA(registry.get(Sealed))),
+        false,
+        field,
+      );
+    }
   });
 });

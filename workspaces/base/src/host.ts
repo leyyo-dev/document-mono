@@ -2,6 +2,7 @@ import {
   connections,
   Injectable,
   type Connection,
+  logger,
   OnBootstrap,
   OnShutdown,
   packageGuard,
@@ -42,11 +43,22 @@ export class DocumentHost {
     await this._attachInfra();
   }
 
-  /** Closes every connection; one that fails to close does not keep the others open. */
+  /**
+   * Closes every connection; one that fails to close does not keep the others open, and its error
+   * is logged as a warning with the store's name.
+   */
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('document');
-    await Promise.allSettled(storePool.list().map((c) => c.close()));
+    const list = storePool.list();
+    const results = await Promise.allSettled(list.map((c) => c.close()));
+    results.forEach((r, index) => {
+      if (r.status === 'rejected') {
+        logger
+          .named(this)
+          .warn('A document store failed to close', r.reason, { store: list[index]?.name });
+      }
+    });
   }
 
   /**

@@ -1,10 +1,12 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
 import {
   DOCUMENT_MONGODB_CONFIG,
+  DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS,
+  DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS,
   DocumentMongodb,
   DocumentMongodbConfig,
   mongodb,
@@ -70,5 +72,64 @@ describe('[3.1] setup without a server', () => {
       assert.equal(isSealed(field), true, field);
     }
     assert.equal(isSealed('scanLimit'), false);
+  });
+
+  test('[3.1.7] a socket waits at most 5 min and the pool 10 s by default (dsr.10.3); the options win over .native(...), 0 is none', async () => {
+    assert.equal(DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS, 300_000);
+    assert.equal(DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS, 10_000);
+    config.load({
+      sources: [
+        testTool.source({ DOCUMENT_MONGODB_URL: OPTIONS.url, DOCUMENT_MONGODB_DATABASE: 'x' }),
+      ],
+    });
+    testMatch.like(config.get(DocumentMongodbConfig), {
+      socketTimeoutMs: 300_000,
+      acquireTimeoutMs: 10_000,
+    });
+    vi.spyOn(mongodb.MongoClient.prototype, 'connect').mockImplementation(function (
+      this: InstanceType<typeof mongodb.MongoClient>,
+    ) {
+      return Promise.resolve(this);
+    });
+    try {
+      const limitsOf = async (
+        name: string,
+        own: { socketTimeoutMs?: number; acquireTimeoutMs?: number },
+        native: { socketTimeoutMS?: number; waitQueueTimeoutMS?: number },
+      ): Promise<[number | undefined, number | undefined]> => {
+        const store = DocumentMongodb.create(name)
+          .configure({ ...OPTIONS, ...own })
+          .native(native)
+          .attach();
+        await store.connect();
+        const { socketTimeoutMS, waitQueueTimeoutMS } = store.native.options;
+        await store.close();
+        return [socketTimeoutMS, waitQueueTimeoutMS];
+      };
+      testMatch.same(await limitsOf('plain', {}, {}), [300_000, 10_000]);
+      testMatch.same(
+        await limitsOf('native', {}, { socketTimeoutMS: 1000, waitQueueTimeoutMS: 100 }),
+        [1000, 100],
+      );
+      testMatch.same(
+        await limitsOf('own', { socketTimeoutMs: 2000 }, { socketTimeoutMS: 1000 }),
+        [2000, 10_000],
+      );
+      testMatch.same(
+        await limitsOf('none', { socketTimeoutMs: 0, acquireTimeoutMs: 0 }, {}),
+        [0, 0],
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+    for (const field of ['socketTimeoutMs', 'acquireTimeoutMs']) {
+      assert.equal(
+        registry
+          .decoratorsOf(DocumentMongodbConfig, { member: field })
+          .some((e) => e.def.isA(registry.get(Sealed))),
+        false,
+        field,
+      );
+    }
   });
 });

@@ -2,6 +2,7 @@ import './guard.ts';
 
 export {
   DOCUMENT_COSMOS_CONFIG,
+  DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS,
   DocumentCosmosConfig,
   type DocumentCosmosOptions,
 } from './config/cosmos.config.ts';

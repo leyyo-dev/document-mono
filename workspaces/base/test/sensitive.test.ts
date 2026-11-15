@@ -2,7 +2,7 @@ import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { DeveloperError, testResets } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { queryCheck } from '@leyyo/document';
+import { DocumentRegexInvalidError, queryCheck } from '@leyyo/document';
 import { DocumentMemory } from '@leyyo/document/testing';
 
 afterEach(async () => {
@@ -40,7 +40,8 @@ describe('[11.1] values that may be personal data stay out of the params', () =>
     } catch (e) {
       error = e;
     }
-    assert.ok(error instanceof DeveloperError);
+    // A client error since wave 4 of the audit (it came from the user), no longer a DeveloperError.
+    assert.ok(error instanceof DocumentRegexInvalidError);
     assert.ok(!('pattern' in error.params));
     assert.equal(error.sensitive['pattern'], '/john(/');
   });
