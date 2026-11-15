@@ -1,6 +1,7 @@
 import { createServer, type Server, type Socket } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
-import { testTool } from '@leyyo/core/testing';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { config, ServiceUnavailableError } from '@leyyo/core';
 import { DocumentTimeoutError, documents } from '@leyyo/document';
 import {
@@ -83,11 +84,11 @@ afterEach(async () => {
 });
 
 describe('[5.1] request timeout', () => {
-  it('[5.1.1] the defaults are 5 s to connect and 30 s per request, read from the config', () => {
-    expect(DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS).toBe(5000);
-    expect(DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS).toBe(30_000);
+  test('[5.1.1] the defaults are 5 s to connect and 30 s per request, read from the config', () => {
+    assert.equal(DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS, 5000);
+    assert.equal(DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS, 30_000);
     config.load({ sources: [testTool.source({})] });
-    expect(config.get(DocumentDynamodbConfig)).toMatchObject({
+    testMatch.like(config.get(DocumentDynamodbConfig), {
       connectTimeoutMs: 5000,
       requestTimeoutMs: 30_000,
     });
@@ -100,31 +101,31 @@ describe('[5.1] request timeout', () => {
         }),
       ],
     });
-    expect(config.get(DocumentDynamodbConfig)).toMatchObject({
+    testMatch.like(config.get(DocumentDynamodbConfig), {
       connectTimeoutMs: 100,
       requestTimeoutMs: 200,
     });
   });
 
-  it('[5.1.2] a request without an answer fails in time with DocumentTimeoutError, not unavailable', async () => {
+  test('[5.1.2] a request without an answer fails in time with DocumentTimeoutError, not unavailable', async () => {
     const server = await serverOf();
     const store = storeOf('lost', server.endpoint, 200);
     await store.connect();
     server.lose();
     const startedAt = Date.now();
     const error = await testTool.rejectionOf(() => store.collection('items').get('a'));
-    expect(error).toBeInstanceOf(DocumentTimeoutError);
-    expect(error).not.toBeInstanceOf(ServiceUnavailableError);
-    expect(Date.now() - startedAt).toBeLessThan(2000);
-    await expect(store.ping()).rejects.toBeInstanceOf(DocumentTimeoutError);
+    assert.ok(error instanceof DocumentTimeoutError);
+    assert.ok(!(error instanceof ServiceUnavailableError));
+    assert.ok(Date.now() - startedAt < 2000);
+    await assert.rejects(store.ping(), DocumentTimeoutError);
   });
 
-  it('[5.1.3] opening on a server that never answers fails in time', async () => {
+  test('[5.1.3] opening on a server that never answers fails in time', async () => {
     const server = await serverOf();
     server.lose();
     const store = storeOf('silent', server.endpoint, 200);
     const startedAt = Date.now();
-    await expect(store.connect()).rejects.toBeInstanceOf(ServiceUnavailableError);
-    expect(Date.now() - startedAt).toBeLessThan(2000);
+    await assert.rejects(store.connect(), ServiceUnavailableError);
+    assert.ok(Date.now() - startedAt < 2000);
   });
 });

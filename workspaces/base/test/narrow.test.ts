@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { DeveloperError } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents, DocumentScanLimitError } from '@leyyo/document';
 import { documentSuite, documentUniqueSuite, DocumentMemory } from '@leyyo/document/testing';
 
@@ -33,43 +34,46 @@ describe('[7.5] scan limit', () => {
     return col;
   };
 
-  it('[7.5.1] a scan reads at most the limit, and fails past it', async () => {
+  test('[7.5.1] a scan reads at most the limit, and fails past it', async () => {
     const col = await filled('limited', 3);
-    expect(col.store.scanLimit).toBe(3);
-    expect(await col.count([{ path: 'n', op: 'gt', values: [1] }])).toBe(2);
+    assert.equal(col.store.scanLimit, 3);
+    assert.equal(await col.count([{ path: 'n', op: 'gt', values: [1] }]), 2);
     await col.insert('k4', { n: 4 });
     const error = await testTool.rejectionOf(
       col.find({ where: [{ path: 'n', op: 'gt', values: [3] }] }),
     );
-    expect(error).toBeInstanceOf(DocumentScanLimitError);
-    expect((error as DocumentScanLimitError).params).toMatchObject({ limit: 3, op: 'find' });
+    assert.ok(error instanceof DocumentScanLimitError);
+    testMatch.like(error.params, { limit: 3, op: 'find' });
   });
 
-  it('[7.5.2] 0 refuses every scan; the default is 10 000', async () => {
+  test('[7.5.2] 0 refuses every scan; the default is 10 000', async () => {
     const refused = await filled('refused', 0);
-    await expect(refused.count([{ path: 'n', op: 'eq', values: [1] }])).rejects.toThrow(
+    await assert.rejects(
+      refused.count([{ path: 'n', op: 'eq', values: [1] }]),
       DocumentScanLimitError,
     );
     // No conditions leave nothing to the base, so even a narrow store counts without a scan.
-    expect(await refused.count([])).toBe(3);
-    expect((await filled('unlimited')).store.scanLimit).toBe(10_000);
+    assert.equal(await refused.count([]), 3);
+    assert.equal((await filled('unlimited')).store.scanLimit, 10_000);
   });
 
-  it('[7.5.3] the limit is a non-negative integer of the options, given once', () => {
-    expect(() => DocumentMemory.create('bad').configure({ scanLimit: -1 }).attach()).toThrow(
+  test('[7.5.3] the limit is a non-negative integer of the options, given once', () => {
+    assert.throws(
+      () => DocumentMemory.create('bad').configure({ scanLimit: -1 }).attach(),
       DeveloperError,
     );
-    expect(() =>
-      DocumentMemory.create('twice').configure({ scanLimit: 1 }).configure({ scanLimit: 2 }),
-    ).toThrow(DeveloperError);
+    assert.throws(
+      () => DocumentMemory.create('twice').configure({ scanLimit: 1 }).configure({ scanLimit: 2 }),
+      DeveloperError,
+    );
   });
 
-  it('[7.5.4] a query the store answers needs no scan, whatever the limit', async () => {
+  test('[7.5.4] a query the store answers needs no scan, whatever the limit', async () => {
     const store = DocumentMemory.create('wide').configure({ scanLimit: 0 }).attach();
     await store.connect();
     const col = store.collection('items');
     await col.insert('k1', { n: 1 });
-    expect(await col.count([{ path: 'n', op: 'eq', values: [1] }])).toBe(1);
+    assert.equal(await col.count([{ path: 'n', op: 'eq', values: [1] }]), 1);
   });
 });
 

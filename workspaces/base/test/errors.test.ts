@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import {
   ConflictError,
   connections,
@@ -22,7 +23,7 @@ afterEach(() => {
 describe('[14.1] errors and the state of an optional store', () => {
   const PARAMS = { store: 'main', op: 'get' };
 
-  it('[14.1.1] a busy, slow, conflicting or refused call leaves the store up; only unavailable takes it down', async () => {
+  test('[14.1.1] a busy, slow, conflicting or refused call leaves the store up; only unavailable takes it down', async () => {
     connections.markOptional('document', 'main');
     const connection = await connections.open({
       area: 'document',
@@ -37,22 +38,22 @@ describe('[14.1] errors and the state of an optional store', () => {
       new DocumentAuthenticationError(PARAMS),
     ]) {
       connection.report(error);
-      expect(connection.isUp, error.name).toBe(true);
+      assert.equal(connection.isUp, true, error.name);
     }
     connection.report(new DocumentUnavailableError(PARAMS));
-    expect(connection.isUp).toBe(false);
+    assert.equal(connection.isUp, false);
     connections.stop('document');
   });
 
-  it('[14.1.2] the statuses: 429, 504, 409, and 500 for refused credentials', () => {
-    expect(new DocumentQuotaError(PARAMS)).toBeInstanceOf(TooManyRequestsError);
-    expect(new DocumentTimeoutError(PARAMS)).toBeInstanceOf(GatewayTimeoutError);
-    expect(new DocumentConflictError(PARAMS)).toBeInstanceOf(ConflictError);
-    expect(new DocumentAuthenticationError(PARAMS)).not.toBeInstanceOf(HttpError);
+  test('[14.1.2] the statuses: 429, 504, 409, and 500 for refused credentials', () => {
+    assert.ok(new DocumentQuotaError(PARAMS) instanceof TooManyRequestsError);
+    assert.ok(new DocumentTimeoutError(PARAMS) instanceof GatewayTimeoutError);
+    assert.ok(new DocumentConflictError(PARAMS) instanceof ConflictError);
+    assert.ok(!(new DocumentAuthenticationError(PARAMS) instanceof HttpError));
   });
 
-  it('[14.1.3] a conflict is counted as conflict in the metrics', () => {
-    expect(documentMetrics.resultOf(new DocumentConflictError(PARAMS))).toBe('conflict');
-    expect(documentMetrics.resultOf(new DocumentQuotaError(PARAMS))).toBe('error');
+  test('[14.1.3] a conflict is counted as conflict in the metrics', () => {
+    assert.equal(documentMetrics.resultOf(new DocumentConflictError(PARAMS)), 'conflict');
+    assert.equal(documentMetrics.resultOf(new DocumentQuotaError(PARAMS)), 'error');
   });
 });

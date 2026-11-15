@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { promises as dnsPromises } from 'node:dns';
 import { ServiceUnavailableError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
@@ -17,23 +18,23 @@ describe('[6.1] error mapping', () => {
       .native({ serverSelectionTimeoutMS: 200 })
       .attach();
 
-  it('[6.1.1] an operation that ran out of time is DocumentTimeoutError and leaves the store up', () => {
+  test('[6.1.1] an operation that ran out of time is DocumentTimeoutError and leaves the store up', () => {
     const error = store().mapError(new mongodb.MongoOperationTimeoutError('timed out'), 'get');
-    expect(error).toBeInstanceOf(DocumentTimeoutError);
-    expect(error).not.toBeInstanceOf(ServiceUnavailableError);
+    assert.ok(error instanceof DocumentTimeoutError);
+    assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  it('[6.1.2] a broken connection and a closed server stay DocumentUnavailableError', () => {
+  test('[6.1.2] a broken connection and a closed server stay DocumentUnavailableError', () => {
     const db = store();
     for (const e of [
       new mongodb.MongoNetworkError('connection reset'),
       new mongodb.MongoServerClosedError(),
     ]) {
-      expect(db.mapError(e, 'get'), e.name).toBeInstanceOf(DocumentUnavailableError);
+      assert.ok(db.mapError(e, 'get') instanceof DocumentUnavailableError, e.name);
     }
   });
 
-  it('[6.1.3] a DNS failure of a mongodb+srv URL is DocumentUnavailableError, not a settings error', async () => {
+  test('[6.1.3] a DNS failure of a mongodb+srv URL is DocumentUnavailableError, not a settings error', async () => {
     for (const code of ['ENOTFOUND', 'ETIMEOUT', 'ECONNREFUSED', 'ESERVFAIL', 'EAI_AGAIN']) {
       vi.spyOn(dnsPromises, 'resolve').mockRejectedValue(
         Object.assign(new Error(`querySrv ${code} _mongodb._tcp.cluster.example.com`), {
@@ -43,8 +44,8 @@ describe('[6.1] error mapping', () => {
       );
       const db = store('mongodb+srv://cluster.example.com');
       const error = await testTool.rejectionOf(db.connect());
-      expect(error, code).toBeInstanceOf(DocumentUnavailableError);
-      expect(db.isConnected).toBe(false);
+      assert.ok(error instanceof DocumentUnavailableError, code);
+      assert.equal(db.isConnected, false);
       vi.restoreAllMocks();
       documents.$testReset();
     }

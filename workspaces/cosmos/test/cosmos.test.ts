@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import type { DeveloperError } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { DocumentChangedError } from '@leyyo/document';
 import {
   documentSuite,
@@ -55,7 +56,7 @@ describe.skipIf(endpoint === undefined)(
         return store;
       };
 
-      it('[2.6.1] a transaction spans collections of one partition', async () => {
+      test('[2.6.1] a transaction spans collections of one partition', async () => {
         const store = await partitioned('cosmos-span');
         const records = store.collection('records');
         const outbox = store.collection('outbox');
@@ -69,19 +70,19 @@ describe.skipIf(endpoint === undefined)(
             await tx.insert(records, 't1::unique::b', { id: 'k' });
             await tx.insert(outbox, 't1::e1', { type: 'changed' });
           });
-          expect((await records.get('t1::k'))?.value).toEqual({ code: 'b' });
-          expect(await outbox.exists('t1::e1')).toBe(true);
+          testMatch.same((await records.get('t1::k'))?.value, { code: 'b' });
+          assert.equal(await outbox.exists('t1::e1'), true);
           // Same keys in two collections are two documents.
           await outbox.insert('t1::k', { other: true });
-          expect((await records.get('t1::k'))?.value).toEqual({ code: 'b' });
-          expect(await records.count()).toBe(2);
+          testMatch.same((await records.get('t1::k'))?.value, { code: 'b' });
+          assert.equal(await records.count(), 2);
         } finally {
           await records.native.delete();
           await store.close();
         }
       });
 
-      it('[2.6.2] refuses documents of two partitions', async () => {
+      test('[2.6.2] refuses documents of two partitions', async () => {
         const store = await partitioned('cosmos-cross');
         const records = store.collection('records');
         try {
@@ -91,15 +92,15 @@ describe.skipIf(endpoint === undefined)(
               await tx.insert(records, 't2::a', { v: 2 });
             }),
           );
-          expect((error as DeveloperError).code).toBe('leyyo.document.cosmos.cross-partition');
-          expect(await records.exists('t1::a')).toBe(false);
+          assert.equal((error as DeveloperError).code, 'leyyo.document.cosmos.cross-partition');
+          assert.equal(await records.exists('t1::a'), false);
         } finally {
           await records.native.delete();
           await store.close();
         }
       });
 
-      it('[2.6.3] a document read and changed meanwhile fails the commit', async () => {
+      test('[2.6.3] a document read and changed meanwhile fails the commit', async () => {
         const store = await partitioned('cosmos-read');
         const records = store.collection('records');
         try {
@@ -111,8 +112,8 @@ describe.skipIf(endpoint === undefined)(
               await tx.insert(records, 't1::w', { v: 1 });
             }),
           );
-          expect(error).toBeInstanceOf(DocumentChangedError);
-          expect(await records.exists('t1::w')).toBe(false);
+          assert.ok(error instanceof DocumentChangedError);
+          assert.equal(await records.exists('t1::w'), false);
         } finally {
           await records.native.delete();
           await store.close();

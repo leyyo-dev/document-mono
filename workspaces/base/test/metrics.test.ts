@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { MetricsService } from '@leyyo/app-infra';
@@ -17,7 +18,7 @@ afterEach(() => {
 });
 
 describe('[9.1] metrics', () => {
-  it('[9.1.1] operations are counted by name and how they ended, and timed', async () => {
+  test('[9.1.1] operations are counted by name and how they ended, and timed', async () => {
     config.load({ sources: [testTool.source()] });
     const service = new MetricsService();
     documentMetrics.attach(service);
@@ -26,25 +27,25 @@ describe('[9.1] metrics', () => {
     await store.connect();
     const orders = store.collection('orders');
     await orders.insert('a', { n: 1 });
-    await expect(orders.insert('a', { n: 2 })).rejects.toBeInstanceOf(DocumentExistsError);
+    await assert.rejects(orders.insert('a', { n: 2 }), DocumentExistsError);
     await orders.get('a');
     await orders.get('b');
     await orders.getMany(['a', 'b']);
-    await expect(orders.remove('b')).rejects.toBeInstanceOf(DocumentMissingError);
+    await assert.rejects(orders.remove('b'), DocumentMissingError);
     await store.ping();
     const text = await service.render();
     const line = (op: string, result: string, count: number): string =>
       `document_operations_total{connection="main",op="${op}",result="${result}"} ${String(count)}`;
-    expect(text).toContain(line('insert', 'ok', 1));
-    expect(text).toContain(line('insert', 'conflict', 1));
-    expect(text).toContain(line('get', 'ok', 1));
-    expect(text).toContain(line('get', 'not-found', 1));
-    expect(text).toContain(line('get-many', 'ok', 1));
-    expect(text).toContain(line('remove', 'not-found', 1));
-    expect(text).toContain(
-      'document_operation_duration_seconds_count{connection="main",op="get"} 2',
+    assert.ok(text.includes(line('insert', 'ok', 1)));
+    assert.ok(text.includes(line('insert', 'conflict', 1)));
+    assert.ok(text.includes(line('get', 'ok', 1)));
+    assert.ok(text.includes(line('get', 'not-found', 1)));
+    assert.ok(text.includes(line('get-many', 'ok', 1)));
+    assert.ok(text.includes(line('remove', 'not-found', 1)));
+    assert.ok(
+      text.includes('document_operation_duration_seconds_count{connection="main",op="get"} 2'),
     );
-    expect(text).not.toContain('op="ping"');
+    assert.ok(!text.includes('op="ping"'));
     await store.close();
   });
 });

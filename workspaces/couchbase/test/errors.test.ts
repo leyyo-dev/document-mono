@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { ServiceUnavailableError } from '@leyyo/core';
 import {
   DocumentQuotaError,
@@ -18,7 +19,7 @@ describe('[5.1] error mapping', () => {
       .configure({ url: 'couchbase://127.0.0.1:1', username: 'x', bucket: 'x' })
       .attach();
 
-  it('[5.1.1] timeouts are DocumentTimeoutError and leave the store up', () => {
+  test('[5.1.1] timeouts are DocumentTimeoutError and leave the store up', () => {
     const db = store();
     for (const e of [
       new couchbase.TimeoutError(),
@@ -26,20 +27,20 @@ describe('[5.1] error mapping', () => {
       new couchbase.AmbiguousTimeoutError(),
     ]) {
       const error = db.mapError(e, 'get');
-      expect(error, e.name).toBeInstanceOf(DocumentTimeoutError);
-      expect(error, e.name).not.toBeInstanceOf(ServiceUnavailableError);
+      assert.ok(error instanceof DocumentTimeoutError, e.name);
+      assert.ok(!(error instanceof ServiceUnavailableError), e.name);
     }
   });
 
-  it('[5.1.2] only an ambiguous timeout says that the write may have happened', () => {
+  test('[5.1.2] only an ambiguous timeout says that the write may have happened', () => {
     const db = store();
     const ambiguous = db.mapError(new couchbase.AmbiguousTimeoutError(), 'insert');
     const unambiguous = db.mapError(new couchbase.UnambiguousTimeoutError(), 'insert');
-    expect((ambiguous as DocumentTimeoutError).params['isAmbiguous']).toBe(true);
-    expect((unambiguous as DocumentTimeoutError).params['isAmbiguous']).toBeUndefined();
+    assert.equal((ambiguous as DocumentTimeoutError).params['isAmbiguous'], true);
+    assert.equal((unambiguous as DocumentTimeoutError).params['isAmbiguous'], undefined);
   });
 
-  it('[5.1.3] rate limits, quotas and a busy server are DocumentQuotaError', () => {
+  test('[5.1.3] rate limits, quotas and a busy server are DocumentQuotaError', () => {
     const db = store();
     for (const e of [
       new couchbase.RateLimitedError(),
@@ -47,18 +48,18 @@ describe('[5.1] error mapping', () => {
       new couchbase.TemporaryFailureError(),
     ]) {
       const error = db.mapError(e, 'get');
-      expect(error, e.name).toBeInstanceOf(DocumentQuotaError);
-      expect(error, e.name).not.toBeInstanceOf(ServiceUnavailableError);
+      assert.ok(error instanceof DocumentQuotaError, e.name);
+      assert.ok(!(error instanceof ServiceUnavailableError), e.name);
     }
   });
 
-  it('[5.1.4] a service that is not there and a cancelled request stay DocumentUnavailableError', () => {
+  test('[5.1.4] a service that is not there and a cancelled request stay DocumentUnavailableError', () => {
     const db = store();
     for (const e of [
       new couchbase.ServiceNotAvailableError(),
       new couchbase.RequestCanceledError(),
     ]) {
-      expect(db.mapError(e, 'get'), e.name).toBeInstanceOf(DocumentUnavailableError);
+      assert.ok(db.mapError(e, 'get') instanceof DocumentUnavailableError, e.name);
     }
   });
 });

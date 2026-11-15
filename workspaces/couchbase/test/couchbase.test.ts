@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { testTool } from '@leyyo/core/testing';
+import { afterAll, beforeAll, describe, test } from 'vitest';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import type { CouchbaseCollection } from '@leyyo/document-couchbase';
 import {
   documentSuite,
@@ -84,12 +84,12 @@ describe.skipIf(url === undefined)(
         await dispose?.();
       }, 120_000);
 
-      it('[2.6.1] intersects and includes are served by the array index', async () => {
+      test('[2.6.1] intersects and includes are served by the array index', async () => {
         const path = 'acl.tokens';
-        expect(await indexesOf([{ path, op: 'intersects', values: ['a', 'b'] }])).toEqual([
+        testMatch.same(await indexesOf([{ path, op: 'intersects', values: ['a', 'b'] }]), [
           'ix_list_tokens',
         ]);
-        expect(await indexesOf([{ path, op: 'includes', values: ['a', 'b'] }])).toEqual([
+        testMatch.same(await indexesOf([{ path, op: 'includes', values: ['a', 'b'] }]), [
           'ix_list_tokens',
         ]);
         await col.upsert('a', { acl: { tokens: ['a', 'c'] } });
@@ -98,7 +98,10 @@ describe.skipIf(url === undefined)(
           where: [{ path, op: 'intersects', values: ['a', 'b'] }],
           isConsistent: true,
         });
-        expect(found.map((r) => r.key)).toEqual(['a']);
+        testMatch.same(
+          found.map((r) => r.key),
+          ['a'],
+        );
       });
     });
   },

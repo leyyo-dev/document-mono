@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { DeveloperError } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { DocumentNotCounterError, documents, queryCheck } from '@leyyo/document';
 import { DocumentMongodb, type MongoCollection } from '@leyyo/document-mongodb';
 
@@ -31,30 +32,30 @@ describe.skipIf(url === undefined)('[4.1] reserved fields', () => {
     documents.$testReset();
   });
 
-  it('[4.1.1] bodies and paths never name _id or _cas', async () => {
-    await expect(col.insert('r1', { _id: 'x' })).rejects.toThrow(DeveloperError);
-    await expect(col.upsert('r1', { _cas: 'x' })).rejects.toThrow(DeveloperError);
-    await expect(col.patch('k1', { set: { '_cas.a': 1 } })).rejects.toThrow(DeveloperError);
-    expect((await col.get('k1'))?.value).toEqual({ a: 1 });
+  test('[4.1.1] bodies and paths never name _id or _cas', async () => {
+    await assert.rejects(col.insert('r1', { _id: 'x' }), DeveloperError);
+    await assert.rejects(col.upsert('r1', { _cas: 'x' }), DeveloperError);
+    await assert.rejects(col.patch('k1', { set: { '_cas.a': 1 } }), DeveloperError);
+    testMatch.same((await col.get('k1'))?.value, { a: 1 });
   });
 
-  it('[4.1.2] a document written by another program without _cas has no CAS', async () => {
+  test('[4.1.2] a document written by another program without _cas has no CAS', async () => {
     await col.native.insertOne({ _id: 'plain', a: 1 });
     const found = await col.get('plain');
-    expect(found).toEqual({ key: 'plain', value: { a: 1 } });
+    testMatch.same(found, { key: 'plain', value: { a: 1 } });
     await col.replace('plain', { a: 2 });
-    expect(typeof (await col.get('plain'))?.cas).toBe('string');
+    assert.equal(typeof (await col.get('plain'))?.cas, 'string');
   });
 
-  it('[4.1.3] increment refuses a document that is not a counter and leaves it as it is', async () => {
+  test('[4.1.3] increment refuses a document that is not a counter and leaves it as it is', async () => {
     await col.insert('doc', { a: 1 });
     await col.insert('valued', { value: 5, owner: 'u1' });
-    await expect(col.increment('doc')).rejects.toThrow(DocumentNotCounterError);
-    await expect(col.increment('valued')).rejects.toThrow(DocumentNotCounterError);
-    expect((await col.get('doc'))?.value).toEqual({ a: 1 });
-    expect((await col.get('valued'))?.value).toEqual({ value: 5, owner: 'u1' });
-    expect(await col.increment('counter', { initial: 3 })).toBe(3);
-    expect(await col.increment('counter', { delta: 2 })).toBe(5);
+    await assert.rejects(col.increment('doc'), DocumentNotCounterError);
+    await assert.rejects(col.increment('valued'), DocumentNotCounterError);
+    testMatch.same((await col.get('doc'))?.value, { a: 1 });
+    testMatch.same((await col.get('valued'))?.value, { value: 5, owner: 'u1' });
+    assert.equal(await col.increment('counter', { initial: 3 }), 3);
+    assert.equal(await col.increment('counter', { delta: 2 }), 5);
   });
 });
 
@@ -94,25 +95,27 @@ describe.skipIf(url === undefined)('[4.2] matches patterns on the server', () =>
     documents.$testReset();
   });
 
-  it('[4.2.1] the server finds what the matcher finds', async () => {
+  test('[4.2.1] the server finds what the matcher finds', async () => {
     const patterns = ['a*c', 'a?c', 'a*\n*c', '*', '?', 'abc', '*ab*ab*', '*aab', 'x*z', 'a**b*'];
     for (const pattern of patterns) {
       const found = await col.find({ where: [{ path: 's', op: 'matches', values: [pattern] }] });
       const checked = queryCheck.pattern({ op: 'matches', values: [pattern] });
-      expect(found.map((r) => r.value['s']).sort(), JSON.stringify(pattern)).toEqual(
+      testMatch.same(
+        found.map((r) => r.value['s']).sort(),
         texts.filter((t) => checked.test(t)).sort(),
+        JSON.stringify(pattern),
       );
     }
   });
 
-  it('[4.2.2] a pattern that keeps a backtracking engine busy ends at once', async () => {
+  test('[4.2.2] a pattern that keeps a backtracking engine busy ends at once', async () => {
     // With `b` in the text, PCRE cannot skip the search: the old `^.*a.*a...b$` hit its match limit.
     await col.insert('long', { s: `${'a'.repeat(3000)}bX` });
     const started = performance.now();
     const found = await col.find({
       where: [{ path: 's', op: 'matches', values: ['*a*a*a*a*a*a*a*a*b'] }],
     });
-    expect(found).toEqual([]);
-    expect(performance.now() - started).toBeLessThan(2000);
+    testMatch.same(found, []);
+    assert.ok(performance.now() - started < 2000);
   });
 });

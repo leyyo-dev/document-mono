@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { ServiceUnavailableError } from '@leyyo/core';
 import {
   DocumentAuthenticationError,
@@ -22,7 +23,7 @@ describe('[4.1] error mapping', () => {
   const store = (): DocumentDynamodb =>
     DocumentDynamodb.create('mapping').configure({ region: 'local' }).attach();
 
-  it('[4.1.1] throttling is DocumentQuotaError and leaves the store up', () => {
+  test('[4.1.1] throttling is DocumentQuotaError and leaves the store up', () => {
     const db = store();
     for (const name of [
       'ThrottlingException',
@@ -30,33 +31,33 @@ describe('[4.1] error mapping', () => {
       'RequestLimitExceeded',
     ]) {
       const error = db.mapError(sdkError(name, { $metadata: { httpStatusCode: 400 } }), 'get');
-      expect(error, name).toBeInstanceOf(DocumentQuotaError);
-      expect(error, name).not.toBeInstanceOf(ServiceUnavailableError);
+      assert.ok(error instanceof DocumentQuotaError, name);
+      assert.ok(!(error instanceof ServiceUnavailableError), name);
     }
   });
 
-  it('[4.1.2] a transaction cancelled by another one is DocumentConflictError', () => {
+  test('[4.1.2] a transaction cancelled by another one is DocumentConflictError', () => {
     const error = store().mapError(
       sdkError('TransactionCanceledException', {
         CancellationReasons: [{ Code: 'None' }, { Code: 'TransactionConflict' }],
       }),
       'transaction',
     );
-    expect(error).toBeInstanceOf(DocumentConflictError);
-    expect(error).not.toBeInstanceOf(ServiceUnavailableError);
+    assert.ok(error instanceof DocumentConflictError);
+    assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  it('[4.1.3] a transaction cancelled by throttling is DocumentQuotaError', () => {
+  test('[4.1.3] a transaction cancelled by throttling is DocumentQuotaError', () => {
     const error = store().mapError(
       sdkError('TransactionCanceledException', {
         CancellationReasons: [{ Code: 'None' }, { Code: 'ThrottlingError' }],
       }),
       'transaction',
     );
-    expect(error).toBeInstanceOf(DocumentQuotaError);
+    assert.ok(error instanceof DocumentQuotaError);
   });
 
-  it('[4.1.4] a call that ran out of time is DocumentTimeoutError; a socket that did not connect is unavailable', () => {
+  test('[4.1.4] a call that ran out of time is DocumentTimeoutError; a socket that did not connect is unavailable', () => {
     const db = store();
     const slow = sdkError('TimeoutError', { code: 'ETIMEDOUT' });
     slow.message =
@@ -66,35 +67,35 @@ describe('[4.1] error mapping', () => {
       '@smithy/node-http-handler - the request socket timed out after 100 ms of inactivity.';
     for (const e of [slow, idle]) {
       const error = db.mapError(e, 'get');
-      expect(error, e.message).toBeInstanceOf(DocumentTimeoutError);
-      expect(error, e.message).not.toBeInstanceOf(ServiceUnavailableError);
+      assert.ok(error instanceof DocumentTimeoutError, e.message);
+      assert.ok(!(error instanceof ServiceUnavailableError), e.message);
     }
     const unreachable = sdkError('TimeoutError');
     unreachable.message =
       '@smithy/node-http-handler - the request socket did not establish a connection with the server within the configured timeout of 100 ms.';
     const reset = sdkError('TimeoutError', { code: 'ECONNRESET', syscall: 'read' });
     for (const e of [unreachable, reset]) {
-      expect(db.mapError(e, 'get'), e.message).toBeInstanceOf(DocumentUnavailableError);
+      assert.ok(db.mapError(e, 'get') instanceof DocumentUnavailableError, e.message);
     }
   });
 
-  it('[4.1.5] refused credentials are DocumentAuthenticationError, not unavailable', () => {
+  test('[4.1.5] refused credentials are DocumentAuthenticationError, not unavailable', () => {
     const error = store().mapError(
       sdkError('UnrecognizedClientException', { $metadata: { httpStatusCode: 400 } }),
       'get',
     );
-    expect(error).toBeInstanceOf(DocumentAuthenticationError);
-    expect(error).not.toBeInstanceOf(ServiceUnavailableError);
+    assert.ok(error instanceof DocumentAuthenticationError);
+    assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  it('[4.1.6] a failing service and a refused connection stay DocumentUnavailableError', () => {
+  test('[4.1.6] a failing service and a refused connection stay DocumentUnavailableError', () => {
     const db = store();
     for (const e of [
       sdkError('InternalServerError', { $metadata: { httpStatusCode: 500 } }),
       sdkError('ServiceUnavailable', { $metadata: { httpStatusCode: 503 } }),
       sdkError('Error', { code: 'ECONNREFUSED' }),
     ]) {
-      expect(db.mapError(e, 'get'), e.name).toBeInstanceOf(DocumentUnavailableError);
+      assert.ok(db.mapError(e, 'get') instanceof DocumentUnavailableError, e.name);
     }
   });
 });

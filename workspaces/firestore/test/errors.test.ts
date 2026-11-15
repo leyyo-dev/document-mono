@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { ServiceUnavailableError } from '@leyyo/core';
 import {
   DocumentAuthenticationError,
@@ -28,9 +29,9 @@ const grpcError = (code: number): Error =>
 describe('[5.1] error mapping', () => {
   const store = (): DocumentFirestore => DocumentFirestore.create('mapping').configure({}).attach();
 
-  it('[5.1.1] the busy, slow, aborted and unauthenticated codes leave the store up', () => {
+  test('[5.1.1] the busy, slow, aborted and unauthenticated codes leave the store up', () => {
     const db = store();
-    const cases: [number, unknown][] = [
+    const cases: [number, abstract new (...args: never[]) => object][] = [
       [RESOURCE_EXHAUSTED, DocumentQuotaError],
       [DEADLINE_EXCEEDED, DocumentTimeoutError],
       [ABORTED, DocumentConflictError],
@@ -38,14 +39,12 @@ describe('[5.1] error mapping', () => {
     ];
     for (const [code, cls] of cases) {
       const error = db.mapError(grpcError(code), 'get');
-      expect(error, String(code)).toBeInstanceOf(cls);
-      expect(error, String(code)).not.toBeInstanceOf(ServiceUnavailableError);
+      assert.ok(error instanceof cls, String(code));
+      assert.ok(!(error instanceof ServiceUnavailableError), String(code));
     }
   });
 
-  it('[5.1.2] UNAVAILABLE stays DocumentUnavailableError', () => {
-    expect(store().mapError(grpcError(UNAVAILABLE), 'get')).toBeInstanceOf(
-      DocumentUnavailableError,
-    );
+  test('[5.1.2] UNAVAILABLE stays DocumentUnavailableError', () => {
+    assert.ok(store().mapError(grpcError(UNAVAILABLE), 'get') instanceof DocumentUnavailableError);
   });
 });

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { ServiceUnavailableError } from '@leyyo/core';
 import {
   DocumentConflictError,
@@ -23,31 +24,31 @@ describe('[5.1] error mapping', () => {
       .configure({ endpoint: 'http://127.0.0.1:1', database: 'x' })
       .attach();
 
-  it('[5.1.1] 429 is DocumentQuotaError and leaves the store up', () => {
+  test('[5.1.1] 429 is DocumentQuotaError and leaves the store up', () => {
     const error = store().mapError(sdkError(429), 'get');
-    expect(error).toBeInstanceOf(DocumentQuotaError);
-    expect(error).not.toBeInstanceOf(ServiceUnavailableError);
+    assert.ok(error instanceof DocumentQuotaError);
+    assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  it('[5.1.2] 408 and the timeout of the SDK are DocumentTimeoutError', () => {
+  test('[5.1.2] 408 and the timeout of the SDK are DocumentTimeoutError', () => {
     const db = store();
     for (const e of [sdkError(408), sdkError('TimeoutError', 'TimeoutError')]) {
       const error = db.mapError(e, 'get');
-      expect(error, e.message).toBeInstanceOf(DocumentTimeoutError);
-      expect(error, e.message).not.toBeInstanceOf(ServiceUnavailableError);
+      assert.ok(error instanceof DocumentTimeoutError, e.message);
+      assert.ok(!(error instanceof ServiceUnavailableError), e.message);
     }
   });
 
-  it('[5.1.3] 449 (another write got in the way) is DocumentConflictError', () => {
+  test('[5.1.3] 449 (another write got in the way) is DocumentConflictError', () => {
     const error = store().mapError(sdkError(449), 'patch');
-    expect(error).toBeInstanceOf(DocumentConflictError);
-    expect(error).not.toBeInstanceOf(ServiceUnavailableError);
+    assert.ok(error instanceof DocumentConflictError);
+    assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  it('[5.1.4] 500, 503 and a refused connection stay DocumentUnavailableError', () => {
+  test('[5.1.4] 500, 503 and a refused connection stay DocumentUnavailableError', () => {
     const db = store();
     for (const e of [sdkError(500), sdkError(503), sdkError('ECONNREFUSED', 'Error')]) {
-      expect(db.mapError(e, 'get'), e.message).toBeInstanceOf(DocumentUnavailableError);
+      assert.ok(db.mapError(e, 'get') instanceof DocumentUnavailableError, e.message);
     }
   });
 });

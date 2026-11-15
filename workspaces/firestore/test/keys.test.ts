@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { testTool } from '@leyyo/core/testing';
+import { afterAll, beforeAll, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents } from '@leyyo/document';
 import { DocumentFirestore, type FirestoreCollection } from '@leyyo/document-firestore';
 
@@ -25,19 +26,22 @@ describe.skipIf(emulatorHost === undefined)('[4.1] keys and native queries', () 
     documents.$testReset();
   });
 
-  it('[4.1.1] keys Firestore forbids are escaped and come back as they were', async () => {
+  test('[4.1.1] keys Firestore forbids are escaped and come back as they were', async () => {
     const keys = ['a/b', '.', '..', '__x__', '100%', 'ç/ğ'];
     for (const [i, key] of keys.entries()) {
       await col.insert(key, { i, t: 'k' });
     }
-    expect((await col.getMany(keys)).map((r) => r?.key)).toEqual(keys);
+    testMatch.same(
+      (await col.getMany(keys)).map((r) => r?.key),
+      keys,
+    );
     const found = await col.find({ where: [{ path: 't', op: 'eq', values: ['k'] }] });
-    expect(found.map((r) => r.key).sort()).toEqual([...keys].sort());
+    testMatch.same(found.map((r) => r.key).sort(), [...keys].sort());
     await col.remove('a/b');
-    expect(await col.exists('a/b')).toBe(false);
+    assert.equal(await col.exists('a/b'), false);
   });
 
-  it('[4.1.2] native conditions sort and count in Firestore, past the scan limit', async () => {
+  test('[4.1.2] native conditions sort and count in Firestore, past the scan limit', async () => {
     for (const n of [1, 2, 3, 4, 5, 6, 7]) {
       await col.upsert(`n${String(n)}`, { t: 'n', n });
     }
@@ -48,8 +52,11 @@ describe.skipIf(emulatorHost === undefined)('[4.1] keys and native queries', () 
       limit: 2,
       offset: 1,
     });
-    expect(found.map((r) => r.key)).toEqual(['n6', 'n5']);
-    expect(await col.count([...where])).toBe(7);
+    testMatch.same(
+      found.map((r) => r.key),
+      ['n6', 'n5'],
+    );
+    assert.equal(await col.count([...where]), 7);
     const groups = await col.aggregate({
       where,
       groupBy: [],
@@ -58,18 +65,19 @@ describe.skipIf(emulatorHost === undefined)('[4.1] keys and native queries', () 
         { as: 'mean', fn: 'avg', path: 'n' },
       ],
     });
-    expect(groups).toEqual({ groups: [{ keys: [], values: { lines: 7, mean: 4 } }], total: 1 });
+    testMatch.same(groups, { groups: [{ keys: [], values: { lines: 7, mean: 4 } }], total: 1 });
   });
 
-  it('[4.1.3] a query left to the base reads at most the scan limit', async () => {
+  test('[4.1.3] a query left to the base reads at most the scan limit', async () => {
     // `ends` is not native: the base scans the seven documents of t = n, two over the limit.
-    await expect(
+    await assert.rejects(
       col.find({
         where: [
           { path: 't', op: 'eq', values: ['n'] },
           { path: 't', op: 'ends', values: ['n'] },
         ],
       }),
-    ).rejects.toThrow('reads more than 5');
+      { message: /reads more than 5/ },
+    );
   });
 });

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import {
   DOCUMENT_PATTERN_MAX_LENGTH,
   DocumentPatternLengthError,
@@ -15,16 +16,16 @@ const matches = (value: string): DocumentCondition => ({
 });
 
 describe('[12.1] matches patterns', () => {
-  it('[12.1.1] a wildcard pattern runs in linear time, also on texts that nearly match', () => {
+  test('[12.1.1] a wildcard pattern runs in linear time, also on texts that nearly match', () => {
     const pattern = '*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b';
     const text = 'a'.repeat(5000);
     const started = performance.now();
-    expect(documentMatcher.matches({ s: text }, [matches(pattern)])).toBe(false);
-    expect(performance.now() - started).toBeLessThan(500);
-    expect(documentMatcher.matches({ s: `${text}b` }, [matches(pattern)])).toBe(true);
+    assert.equal(documentMatcher.matches({ s: text }, [matches(pattern)]), false);
+    assert.ok(performance.now() - started < 500);
+    assert.equal(documentMatcher.matches({ s: `${text}b` }, [matches(pattern)]), true);
   });
 
-  it('[12.1.2] wildcards match like the regular expression the stores get, never a line break', () => {
+  test('[12.1.2] wildcards match like the regular expression the stores get, never a line break', () => {
     const cases: [string, string, boolean][] = [
       ['a*c', 'abbc', true],
       ['a*c', 'ab\nc', false],
@@ -39,19 +40,19 @@ describe('[12.1] matches patterns', () => {
     ];
     for (const [pattern, text, expected] of cases) {
       const checked = queryCheck.pattern(matches(pattern));
-      expect(checked.test(text), `${pattern} ~ ${JSON.stringify(text)}`).toBe(expected);
-      expect(new RegExp(checked.source).test(text)).toBe(expected);
+      assert.equal(checked.test(text), expected, `${pattern} ~ ${JSON.stringify(text)}`);
+      assert.equal(new RegExp(checked.source).test(text), expected);
     }
   });
 
-  it('[12.1.3] a regular expression only where the condition allows one', () => {
-    expect(() => queryCheck.pattern(matches('/a|b/'))).toThrow(DocumentRegexRefusedError);
+  test('[12.1.3] a regular expression only where the condition allows one', () => {
+    assert.throws(() => queryCheck.pattern(matches('/a|b/')), DocumentRegexRefusedError);
     const allowed = queryCheck.pattern({ ...matches('/a|b/'), isRegexAllowed: true });
-    expect(allowed.source).toBe('a|b');
-    expect(allowed.test('xb')).toBe(true);
+    assert.equal(allowed.source, 'a|b');
+    assert.equal(allowed.test('xb'), true);
   });
 
-  it('[12.1.4] a pattern over the limit is refused, the value kept only in sensitive', () => {
+  test('[12.1.4] a pattern over the limit is refused, the value kept only in sensitive', () => {
     const value = 'a'.repeat(DOCUMENT_PATTERN_MAX_LENGTH + 1);
     let error: unknown;
     try {
@@ -59,15 +60,16 @@ describe('[12.1] matches patterns', () => {
     } catch (e) {
       error = e;
     }
-    expect(error).toBeInstanceOf(DocumentPatternLengthError);
-    expect((error as DocumentPatternLengthError).params).not.toHaveProperty('pattern');
-    expect((error as DocumentPatternLengthError).sensitive['pattern']).toBe(value);
-    expect(() => queryCheck.pattern({ ...matches(`/${value}/`), isRegexAllowed: true })).toThrow(
+    assert.ok(error instanceof DocumentPatternLengthError);
+    assert.ok(!('pattern' in error.params));
+    assert.equal(error.sensitive['pattern'], value);
+    assert.throws(
+      () => queryCheck.pattern({ ...matches(`/${value}/`), isRegexAllowed: true }),
       DocumentPatternLengthError,
     );
   });
 
-  it('[12.1.5] the matcher compiles the pattern of a condition once for every document', () => {
+  test('[12.1.5] the matcher compiles the pattern of a condition once for every document', () => {
     const condition = matches('/a/');
     const allowed = { ...condition, isRegexAllowed: true };
     const docs = Array.from({ length: 50 }, (_v, i) => ({ s: `a${String(i)}` }));
@@ -78,14 +80,17 @@ describe('[12.1] matches patterns', () => {
       return original(c);
     };
     try {
-      expect(docs.every((d) => documentMatcher.matches(d, [allowed]))).toBe(true);
+      assert.equal(
+        docs.every((d) => documentMatcher.matches(d, [allowed])),
+        true,
+      );
     } finally {
       queryCheck.pattern = original;
     }
-    expect(calls).toBe(1);
+    assert.equal(calls, 1);
   });
 
-  it('[12.1.6] the source of the backtracking stores matches like the matcher, without backtracking', () => {
+  test('[12.1.6] the source of the backtracking stores matches like the matcher, without backtracking', () => {
     const cases: [string, string][] = [
       ['a*c', 'abbc'],
       ['a*c', 'ab\nc'],
@@ -122,24 +127,26 @@ describe('[12.1] matches patterns', () => {
     ];
     for (const [pattern, text] of cases) {
       const checked = queryCheck.pattern(matches(pattern));
-      expect(
+      assert.equal(
         new RegExp(jsOf(checked.atomicSource)).test(text),
+        checked.test(text),
         `${JSON.stringify(pattern)} ~ ${JSON.stringify(text)}`,
-      ).toBe(checked.test(text));
+      );
     }
   });
 
-  it('[12.1.7] a pattern that keeps a backtracking engine busy ends at once in the source of the stores', () => {
+  test('[12.1.7] a pattern that keeps a backtracking engine busy ends at once in the source of the stores', () => {
     const checked = queryCheck.pattern(matches('*a*a*a*a*a*a*a*a*b'));
-    expect(checked.atomicSource).not.toMatch(/\.\*/);
+    assert.doesNotMatch(checked.atomicSource, /\.\*/);
     const regex = new RegExp(jsOf(checked.atomicSource));
     const text = 'a'.repeat(5000);
     const started = performance.now();
-    expect(regex.test(text)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(500);
-    expect(regex.test(`${text}b`)).toBe(true);
+    assert.equal(regex.test(text), false);
+    assert.ok(performance.now() - started < 500);
+    assert.equal(regex.test(`${text}b`), true);
     // A run of * is one.
-    expect(queryCheck.pattern(matches('a***b')).atomicSource).toBe(
+    assert.equal(
+      queryCheck.pattern(matches('a***b')).atomicSource,
       queryCheck.pattern(matches('a*b')).atomicSource,
     );
   });

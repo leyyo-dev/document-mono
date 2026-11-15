@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import {
   BufferedTransaction,
@@ -32,62 +34,74 @@ beforeEach(async () => {
 });
 
 describe('[8.1] buffered transaction', () => {
-  it('[8.1.1] reads at once and writes nothing until the commit', async () => {
+  test('[8.1.1] reads at once and writes nothing until the commit', async () => {
     const a = must(await tx.get(col, 'a'));
     await tx.insert(col, 'c', { v: 3 });
     await tx.replace(col, a, { v: 10 });
-    expect(await col.exists('c')).toBe(false);
-    expect((await col.get('a'))?.value).toEqual({ v: 1 });
+    assert.equal(await col.exists('c'), false);
+    testMatch.same((await col.get('a'))?.value, { v: 1 });
     // A replace carries the CAS it read; an insert has none.
-    expect(tx.writes.map((w) => [w.op, w.key, w.value, w.cas])).toEqual([
-      ['replace', 'a', { v: 10 }, a.cas],
-      ['insert', 'c', { v: 3 }, undefined],
-    ]);
+    testMatch.same(
+      tx.writes.map((w) => [w.op, w.key, w.value, w.cas]),
+      [
+        ['replace', 'a', { v: 10 }, a.cas],
+        ['insert', 'c', { v: 3 }, undefined],
+      ],
+    );
   });
 
-  it('[8.1.2] the work reads its own writes', async () => {
+  test('[8.1.2] the work reads its own writes', async () => {
     await tx.insert(col, 'c', { v: 3 });
     const c = must(await tx.get(col, 'c'));
-    expect(c.value).toEqual({ v: 3 });
+    testMatch.same(c.value, { v: 3 });
     await tx.remove(col, must(await tx.get(col, 'b')));
-    expect(await tx.get(col, 'b')).toBeUndefined();
+    assert.equal(await tx.get(col, 'b'), undefined);
     // Replacing its own insert keeps it an insert.
     await tx.replace(col, c, { v: 30 });
-    expect(tx.writes.map((w) => [w.op, w.key, w.value])).toEqual([
-      ['insert', 'c', { v: 30 }],
-      ['remove', 'b', undefined],
-    ]);
+    testMatch.same(
+      tx.writes.map((w) => [w.op, w.key, w.value]),
+      [
+        ['insert', 'c', { v: 30 }],
+        ['remove', 'b', undefined],
+      ],
+    );
   });
 
-  it('[8.1.3] inserting a key known to exist fails at once', async () => {
+  test('[8.1.3] inserting a key known to exist fails at once', async () => {
     await tx.get(col, 'a');
-    await expect(tx.insert(col, 'a', {})).rejects.toThrow(DocumentExistsError);
+    await assert.rejects(tx.insert(col, 'a', {}), DocumentExistsError);
     await tx.insert(col, 'c', {});
-    await expect(tx.insert(col, 'c', {})).rejects.toThrow(DocumentExistsError);
+    await assert.rejects(tx.insert(col, 'c', {}), DocumentExistsError);
   });
 
-  it('[8.1.4] removed and inserted again is a replace; inserted and removed is nothing', async () => {
+  test('[8.1.4] removed and inserted again is a replace; inserted and removed is nothing', async () => {
     const a = must(await tx.get(col, 'a'));
     await tx.remove(col, a);
-    await expect(tx.remove(col, a)).rejects.toThrow(DocumentMissingError);
+    await assert.rejects(tx.remove(col, a), DocumentMissingError);
     await tx.insert(col, 'a', { v: 'again' });
     await tx.insert(col, 'c', {});
     await tx.remove(col, must(await tx.get(col, 'c')));
-    expect(tx.writes.map((w) => [w.op, w.key])).toEqual([['replace', 'a']]);
+    testMatch.same(
+      tx.writes.map((w) => [w.op, w.key]),
+      [['replace', 'a']],
+    );
   });
 
-  it('[8.1.5] lists what was only read, with what it found', async () => {
+  test('[8.1.5] lists what was only read, with what it found', async () => {
     const b = await tx.get(col, 'b');
     await tx.get(col, 'none');
-    expect(tx.reads.map((r) => [r.key, r.isFound, r.cas === b?.cas])).toEqual([
-      ['b', true, true],
-      ['none', false, false],
-    ]);
+    testMatch.same(
+      tx.reads.map((r) => [r.key, r.isFound, r.cas === b?.cas]),
+      [
+        ['b', true, true],
+        ['none', false, false],
+      ],
+    );
   });
 
-  it('[8.1.6] replaces and removes only records it read', async () => {
+  test('[8.1.6] replaces and removes only records it read', async () => {
     const a = must(await col.get('a'));
-    expect(() => tx.replace(col, a, {})).toThrow(DeveloperError);
-    expect(() => tx.remove(col, a)).toThrow(DeveloperError);
+    assert.throws(() => tx.replace(col, a, {}), DeveloperError);
+    assert.throws(() => tx.remove(col, a), DeveloperError);
   });
 });
