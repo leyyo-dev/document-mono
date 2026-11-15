@@ -106,8 +106,9 @@ const MAX_BATCH_OPERATIONS = 100;
 // The longest id Cosmos DB takes, and the characters it refuses in one.
 const MAX_ID_CHARS = 255;
 const FORBIDDEN = /[/\\?#]/;
-// The status codes of a store that could not answer at all.
-const UNAVAILABLE: ReadonlySet<number> = new Set([500, 503]);
+// A store that answers is reached (dsr.10.1): a 503 is a busy moment (a 429), a 500 the store's
+// own failure; only a socket that cannot reach it takes the connection down.
+const BUSY = 503;
 // The status codes of a call that ran out of time (408), and the code of the SDK's own timeout.
 const TIMEOUT = 408;
 const SDK_TIMEOUT = 'TimeoutError';
@@ -153,7 +154,7 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   if (status === 409) {
     return new DocumentExistsError(params);
   }
-  if (status === QUOTA) {
+  if (status === QUOTA || status === BUSY) {
     return DocumentQuotaError.from(e, params);
   }
   if (status === RETRY_WITH) {
@@ -165,9 +166,8 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
     return DocumentTimeoutError.from(e, params);
   }
   if (
-    (status !== undefined && UNAVAILABLE.has(status)) ||
-    (typeof code === 'string' &&
-      ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(code))
+    typeof code === 'string' &&
+    ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(code)
   ) {
     return DocumentUnavailableError.from(e, params);
   }
@@ -446,7 +446,18 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
       );
     }
     if (cause === undefined) {
-      return new DocumentStoreError({ ...params, op: 'transaction', status });
+      // An operation of the batch answers like a single call: busy, out of time or in conflict.
+      const failed = { ...params, op: 'transaction', status };
+      if (status === QUOTA || status === BUSY) {
+        return new DocumentQuotaError(failed);
+      }
+      if (status === TIMEOUT) {
+        return new DocumentTimeoutError(failed);
+      }
+      if (status === RETRY_WITH) {
+        return new DocumentConflictError(failed);
+      }
+      return new DocumentStoreError(failed);
     }
     return mapError(cause, { ...params, op: 'transaction' });
   }

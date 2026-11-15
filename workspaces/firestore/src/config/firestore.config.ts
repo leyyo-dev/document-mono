@@ -15,7 +15,19 @@ export interface DocumentFirestoreOptions extends DocumentOptions {
   readonly databaseId?: string | undefined;
   /** `host:port` of the Firestore emulator, for local runs. */
   readonly emulatorHost?: string | undefined;
+  /**
+   * The longest wait for the read that opens the store and for `ping()`, in milliseconds; `0`
+   * leaves it to the client, whose retries can take minutes.
+   * `DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS` (10000) when missing.
+   */
+  readonly pingTimeoutMs?: number | undefined;
 }
+
+/**
+ * The default of `pingTimeoutMs`: 10 seconds. The client retries a read with backoff for up to
+ * minutes; a health check and an open only need to know that the store answers.
+ */
+export const DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS = 10_000;
 
 /**
  * The config of a Firestore store, `DOCUMENT_FIRESTORE_*`, read only when a store uses it
@@ -31,6 +43,8 @@ export class DocumentFirestoreConfig implements DocumentFirestoreOptions {
   /** `DOCUMENT_FIRESTORE_EMULATOR_HOST`, or `FIRESTORE_EMULATOR_HOST`. */
   @Field('text | undefined') @Alias('FIRESTORE_EMULATOR_HOST') @Sealed() emulatorHost:
     string | undefined;
+  /** `DOCUMENT_FIRESTORE_PING_TIMEOUT_MS`. */
+  @Field('integer | undefined') pingTimeoutMs: number | undefined;
   /** `DOCUMENT_FIRESTORE_SCAN_LIMIT`. */
   @Field('integer | undefined') scanLimit: number | undefined;
 }

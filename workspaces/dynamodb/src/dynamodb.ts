@@ -11,6 +11,7 @@ import {
   type DocumentSettings,
   DocumentBase,
   DocumentQuotaError,
+  DocumentStoreError,
   DocumentTimeoutError,
   DocumentUnavailableError,
   documentMatcher,
@@ -82,8 +83,10 @@ interface Connected {
 const MAX_TRANSACTION_ITEMS = 100;
 const MAX_BATCH_GET = 100;
 
-// The errors of a service that cannot answer at all; a refused or broken socket is one too.
-const UNAVAILABLE = new Set(['InternalServerError', 'ServiceUnavailable']);
+// A service that answers is reached (dsr.10.1): `ServiceUnavailable` and a 503 are a busy moment
+// (a 429), `InternalServerError` and other 5xx the store's own failure; only a socket that cannot
+// reach it takes the connection down.
+const BUSY = 'ServiceUnavailable';
 // Throttling: the store is busy, not down (429).
 const QUOTA = new Set([
   'ProvisionedThroughputExceededException',
@@ -141,7 +144,9 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
     return e;
   }
   const name = nameOf(e) ?? '';
-  if (QUOTA.has(name)) {
+  const status = (e as { $metadata?: { httpStatusCode?: number } } | undefined)?.$metadata
+    ?.httpStatusCode;
+  if (QUOTA.has(name) || name === BUSY || status === 503) {
     return DocumentQuotaError.from(e, params);
   }
   if (name === 'TransactionCanceledException') {
@@ -155,15 +160,11 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   }
   const code: unknown =
     typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
-  const status = (e as { $metadata?: { httpStatusCode?: number } } | undefined)?.$metadata
-    ?.httpStatusCode;
-  if (
-    UNAVAILABLE.has(name) ||
-    name === 'TimeoutError' ||
-    (status !== undefined && status >= 500) ||
-    (typeof code === 'string' && SOCKET_CODES.includes(code))
-  ) {
+  if (name === 'TimeoutError' || (typeof code === 'string' && SOCKET_CODES.includes(code))) {
     return DocumentUnavailableError.from(e, params);
+  }
+  if (status !== undefined && status >= 500) {
+    return DocumentStoreError.from(e, params);
   }
   return e;
 }

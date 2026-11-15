@@ -4,6 +4,7 @@ import { ServiceUnavailableError } from '@leyyo/core';
 import {
   DocumentConflictError,
   DocumentQuotaError,
+  DocumentStoreError,
   DocumentTimeoutError,
   DocumentUnavailableError,
   documents,
@@ -45,10 +46,26 @@ describe('[5.1] error mapping', () => {
     assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  test('[5.1.4] 500, 503 and a refused connection stay DocumentUnavailableError', () => {
+  test('[5.1.4] only a connection that cannot reach the store is DocumentUnavailableError; 500 and 503 are answers', () => {
     const db = store();
-    for (const e of [sdkError(500), sdkError(503), sdkError('ECONNREFUSED', 'Error')]) {
-      assert.ok(db.mapError(e, 'get') instanceof DocumentUnavailableError, e.message);
-    }
+    assert.ok(
+      db.mapError(sdkError('ECONNREFUSED', 'Error'), 'get') instanceof DocumentUnavailableError,
+    );
+    assert.ok(db.mapError(sdkError(503), 'get') instanceof DocumentQuotaError);
+    const failed = db.mapError(sdkError(500), 'get');
+    assert.ok(!(failed instanceof ServiceUnavailableError));
+  });
+
+  test('[5.1.5] a failed operation of a transactional batch maps like a single call', () => {
+    // The status of the failed operation, as the batch answers it (no SDK error to map).
+    const db = store() as unknown as {
+      _batchFailed(steps: readonly unknown[], status: number, cause: unknown): unknown;
+    };
+    const batchFailed = (status: number): unknown => db._batchFailed([], status, undefined);
+    assert.ok(batchFailed(429) instanceof DocumentQuotaError);
+    assert.ok(batchFailed(503) instanceof DocumentQuotaError);
+    assert.ok(batchFailed(408) instanceof DocumentTimeoutError);
+    assert.ok(batchFailed(449) instanceof DocumentConflictError);
+    assert.ok(batchFailed(500) instanceof DocumentStoreError);
   });
 });

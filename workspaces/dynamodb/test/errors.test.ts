@@ -5,6 +5,7 @@ import {
   DocumentAuthenticationError,
   DocumentConflictError,
   DocumentQuotaError,
+  DocumentStoreError,
   DocumentTimeoutError,
   DocumentUnavailableError,
   documents,
@@ -88,14 +89,15 @@ describe('[4.1] error mapping', () => {
     assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  test('[4.1.6] a failing service and a refused connection stay DocumentUnavailableError', () => {
+  test('[4.1.6] only a refused connection is DocumentUnavailableError; a 5xx is an answer', () => {
     const db = store();
-    for (const e of [
-      sdkError('InternalServerError', { $metadata: { httpStatusCode: 500 } }),
-      sdkError('ServiceUnavailable', { $metadata: { httpStatusCode: 503 } }),
-      sdkError('Error', { code: 'ECONNREFUSED' }),
-    ]) {
-      assert.ok(db.mapError(e, 'get') instanceof DocumentUnavailableError, e.name);
-    }
+    assert.ok(
+      db.mapError(sdkError('Error', { code: 'ECONNREFUSED' }), 'get') instanceof
+        DocumentUnavailableError,
+    );
+    const busy = sdkError('ServiceUnavailable', { $metadata: { httpStatusCode: 503 } });
+    assert.ok(db.mapError(busy, 'get') instanceof DocumentQuotaError);
+    const failed = sdkError('InternalServerError', { $metadata: { httpStatusCode: 500 } });
+    assert.ok(db.mapError(failed, 'get') instanceof DocumentStoreError);
   });
 });

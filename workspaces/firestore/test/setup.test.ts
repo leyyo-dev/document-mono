@@ -1,3 +1,4 @@
+import { createServer, type Socket } from 'node:net';
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
@@ -36,5 +37,43 @@ describe('[3.1] setup without a server', () => {
       assert.equal(isSealed(field), true, field);
     }
     assert.equal(isSealed('scanLimit'), false);
+    assert.equal(isSealed('pingTimeoutMs'), false);
+  });
+
+  test('[3.1.4] opening on a server that never answers fails after pingTimeoutMs', async () => {
+    const sockets: Socket[] = [];
+    const silent = createServer((socket) => {
+      sockets.push(socket);
+    });
+    await new Promise<void>((resolve) => {
+      silent.listen(0, '127.0.0.1', resolve);
+    });
+    const { port } = silent.address() as { port: number };
+    try {
+      const store = DocumentFirestore.create('silent')
+        .configure({
+          projectId: 'p',
+          emulatorHost: `127.0.0.1:${String(port)}`,
+          pingTimeoutMs: 200,
+        })
+        .attach();
+      const startedAt = Date.now();
+      const error = await store.connect().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      assert.ok(error instanceof DocumentUnavailableError);
+      testMatch.like(error.params, { op: 'connect' });
+      assert.ok(Date.now() - startedAt < 5_000);
+    } finally {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await new Promise<void>((resolve) => {
+        silent.close(() => {
+          resolve();
+        });
+      });
+    }
   });
 });

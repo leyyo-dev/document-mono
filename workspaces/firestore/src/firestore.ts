@@ -44,6 +44,7 @@ import type {
 } from '@google-cloud/firestore';
 import firestoreApi from '@google-cloud/firestore-api';
 import {
+  DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS,
   DocumentFirestoreConfig,
   type DocumentFirestoreOptions,
 } from './config/firestore.config.ts';
@@ -240,9 +241,10 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
     };
     const db = new Firestore(resolved);
     try {
-      await db.doc('leyyo_ping/ping').get();
+      await this._timed(db.doc('leyyo_ping/ping').get(), 'connect');
     } catch (e) {
-      await db.terminate().catch(() => undefined);
+      // Not awaited: terminate waits for the read that ran out of time, which may never answer.
+      void db.terminate().catch(() => undefined);
       throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
     }
     this._isEmulator = emulatorHost !== undefined;
@@ -275,9 +277,32 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
 
   protected async sendPing(): Promise<void> {
     try {
-      await this.native.doc('leyyo_ping/ping').get();
+      await this._timed(this.native.doc('leyyo_ping/ping').get(), 'ping');
     } catch (e) {
       throw mapError(e, { store: this.name, op: 'ping' });
+    }
+  }
+
+  /**
+   * The read, or `DocumentTimeoutError` once `pingTimeoutMs` passed; the client gives a read no
+   * time limit of its own besides its retries. The read left behind settles on its own.
+   */
+  private async _timed<T>(read: Promise<T>, op: string): Promise<T> {
+    const timeoutMs = this.resolved().pingTimeoutMs ?? DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS;
+    if (timeoutMs === 0) {
+      return read;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new DocumentTimeoutError({ store: this.name, op, timeoutMs }));
+      }, timeoutMs);
+    });
+    read.catch(() => undefined);
+    try {
+      return await Promise.race([read, limit]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 

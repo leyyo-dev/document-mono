@@ -257,9 +257,11 @@ Each driver maps its library's errors so:
   cancelled for a conflict with another one (no condition of the caller failed) is a conflict; the
   `TimeoutError` of the HTTP handler is a timeout when the socket had connected, unavailable when it
   did not or broke (`syscall`); `UnrecognizedClientException` is authentication;
-  `InternalServerError`, `ServiceUnavailable`, a 5xx and socket errors stay unavailable.
-- Cosmos DB: 429 is quota, 408 and the SDK's `TimeoutError` a timeout, 449 (retry with) a conflict;
-  500 and 503 stay unavailable.
+  socket errors stay unavailable; `ServiceUnavailable` and a 503 are quota (a busy moment),
+  `InternalServerError` and other 5xx a `DocumentStoreError` (`dsr.10.1`, 2026-11-15).
+- Cosmos DB: 429 and 503 are quota, 408 and the SDK's `TimeoutError` a timeout, 449 (retry with) a
+  conflict, 500 a `DocumentStoreError`; a failed operation of a transactional batch maps the same
+  way (2026-11-15).
 - Firestore: `RESOURCE_EXHAUSTED` is quota, `DEADLINE_EXCEEDED` a timeout, `ABORTED` a conflict,
   `UNAUTHENTICATED` authentication; `UNAVAILABLE` stays unavailable.
 - Couchbase: `TimeoutError` and its subclasses are a timeout, `AmbiguousTimeoutError` with
