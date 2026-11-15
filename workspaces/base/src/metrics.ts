@@ -1,4 +1,7 @@
-import { DocumentChangedError, DocumentExistsError, DocumentMissingError } from './errors.ts';
+import { DocumentChangedError } from './errors/document-changed.error.ts';
+import { DocumentConflictError } from './errors/document-conflict.error.ts';
+import { DocumentExistsError } from './errors/document-exists.error.ts';
+import { DocumentMissingError } from './errors/document-missing.error.ts';
 import { testResets } from '@leyyo/core';
 
 /** A counter of `@leyyo/app-infra`, as far as the document stores use it. */
@@ -27,8 +30,8 @@ export interface MetricFactory {
 
 /**
  * How an operation ended: `not-found` when `get` found no document or a write found none to
- * change (`DocumentMissingError`), `conflict` for `DocumentExistsError` and `DocumentChangedError`,
- * `error` for any other failure.
+ * change (`DocumentMissingError`), `conflict` for `DocumentExistsError`, `DocumentChangedError`
+ * and `DocumentConflictError`, `error` for any other failure.
  */
 export type DocumentResult = 'ok' | 'not-found' | 'conflict' | 'error';
 
@@ -80,7 +83,11 @@ class DocumentMetricsImpl implements DocumentMetrics {
     if (e instanceof DocumentMissingError) {
       return 'not-found';
     }
-    if (e instanceof DocumentExistsError || e instanceof DocumentChangedError) {
+    if (
+      e instanceof DocumentExistsError ||
+      e instanceof DocumentChangedError ||
+      e instanceof DocumentConflictError
+    ) {
       return 'conflict';
     }
     return 'error';

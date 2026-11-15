@@ -1,14 +1,18 @@
 import { BaseError, DeveloperError } from '@leyyo/core';
 import {
   BufferedTransaction,
+  DocumentAuthenticationError,
   DocumentChangedError,
   DocumentCollection,
+  DocumentConflictError,
   DocumentExistsError,
   DocumentMissingError,
   DocumentSetup,
   type DocumentSettings,
   DocumentBase,
+  DocumentQuotaError,
   DocumentStoreError,
+  DocumentTimeoutError,
   DocumentUnavailableError,
   documentMatcher,
   queryCheck,
@@ -74,11 +78,15 @@ const LAST = String.fromCodePoint(0x10ffff);
 // Tries of a write guarded by the update time it read, when the caller gave no CAS.
 const MAX_TRIES = 5;
 
-const UNAVAILABLE: ReadonlySet<number> = new Set([
-  GrpcStatus.UNAVAILABLE,
-  GrpcStatus.DEADLINE_EXCEEDED,
-  GrpcStatus.UNAUTHENTICATED,
-  GrpcStatus.RESOURCE_EXHAUSTED,
+// The errors of each gRPC status; only UNAVAILABLE marks an optional store down. A busy store
+// (RESOURCE_EXHAUSTED), a slow call (DEADLINE_EXCEEDED), a transaction aborted for contention
+// (ABORTED) and refused credentials (UNAUTHENTICATED) leave it up.
+const BY_STATUS: ReadonlyMap<number, typeof BaseError> = new Map<number, typeof BaseError>([
+  [GrpcStatus.UNAVAILABLE, DocumentUnavailableError],
+  [GrpcStatus.RESOURCE_EXHAUSTED, DocumentQuotaError],
+  [GrpcStatus.DEADLINE_EXCEEDED, DocumentTimeoutError],
+  [GrpcStatus.ABORTED, DocumentConflictError],
+  [GrpcStatus.UNAUTHENTICATED, DocumentAuthenticationError],
 ]);
 
 /** The gRPC status of an SDK error, or `undefined`. */
@@ -97,8 +105,9 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   if (status === GrpcStatus.ALREADY_EXISTS) {
     return new DocumentExistsError(params);
   }
-  if (status !== undefined && UNAVAILABLE.has(status)) {
-    return DocumentUnavailableError.from(e, params);
+  const cls = status === undefined ? undefined : BY_STATUS.get(status);
+  if (cls !== undefined) {
+    return cls.from(e, params);
   }
   return e;
 }
@@ -246,6 +255,15 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
     const db = this._db;
     this._db = undefined;
     await db?.terminate();
+  }
+
+  /**
+   * The error of the document base for an error of the library, as the calls of the store map it;
+   * one it does not know stays as it is. Only `DocumentUnavailableError` marks an optional store
+   * down.
+   */
+  mapError(e: unknown, op: string): unknown {
+    return mapError(e, { store: this.name, op });
   }
 
   /**

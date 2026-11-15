@@ -7,6 +7,8 @@ import {
   DocumentSetup,
   type DocumentSettings,
   DocumentBase,
+  DocumentQuotaError,
+  DocumentTimeoutError,
   DocumentUnavailableError,
   documentMatcher,
   type DocumentCapabilities,
@@ -63,14 +65,16 @@ interface Connected {
   readonly scope: Scope;
 }
 
-const UNAVAILABLE = [
-  couchbase.TimeoutError,
-  couchbase.AmbiguousTimeoutError,
-  couchbase.UnambiguousTimeoutError,
-  couchbase.ServiceNotAvailableError,
-  couchbase.RequestCanceledError,
+// The errors of a cluster that cannot be reached; the only ones that mark an optional store down.
+const UNAVAILABLE = [couchbase.ServiceNotAvailableError, couchbase.RequestCanceledError];
+// A busy cluster: a rate limit, a quota, or a server that cannot take the request now (429).
+const QUOTA = [
+  couchbase.RateLimitedError,
+  couchbase.QuotaLimitedError,
   couchbase.TemporaryFailureError,
 ];
+// At connect, a timeout or a busy server means the cluster cannot be reached.
+const UNREACHABLE = [...UNAVAILABLE, couchbase.TimeoutError, couchbase.TemporaryFailureError];
 
 // How often, and how far apart, a new collection is asked whether it takes requests.
 const READY_TRIES = 40;
@@ -86,6 +90,16 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   }
   if (e instanceof couchbase.CasMismatchError) {
     return new DocumentChangedError(params);
+  }
+  // A call that ran out of time (504); the ambiguous one may have written anyway.
+  if (e instanceof couchbase.TimeoutError) {
+    return DocumentTimeoutError.from(
+      e,
+      e instanceof couchbase.AmbiguousTimeoutError ? { ...params, isAmbiguous: true } : params,
+    );
+  }
+  if (QUOTA.some((cls) => e instanceof cls)) {
+    return DocumentQuotaError.from(e, params);
   }
   if (UNAVAILABLE.some((cls) => e instanceof cls)) {
     return DocumentUnavailableError.from(e, params);
@@ -182,7 +196,7 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
       const opened = cluster.bucket(bucket);
       this._connected = { cluster, bucket: opened, scope: opened.scope(scope ?? '_default') };
     } catch (e) {
-      if (UNAVAILABLE.some((cls) => e instanceof cls)) {
+      if (UNREACHABLE.some((cls) => e instanceof cls)) {
         throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
       }
       // A wrong connection string, option or credential: trying again never helps.
@@ -204,6 +218,15 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
     const connected = this._connected;
     this._connected = undefined;
     await connected?.cluster.close();
+  }
+
+  /**
+   * The error of the document base for an error of the library, as the calls of the store map it;
+   * one it does not know stays as it is. Only `DocumentUnavailableError` marks an optional store
+   * down.
+   */
+  mapError(e: unknown, op: string): unknown {
+    return mapError(e, { store: this.name, op });
   }
 
   /** The collection of this name. */

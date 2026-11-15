@@ -1,13 +1,17 @@
 import { BaseError, DeveloperError } from '@leyyo/core';
 import {
   BufferedTransaction,
+  DocumentAuthenticationError,
   DocumentChangedError,
   DocumentCollection,
+  DocumentConflictError,
   DocumentExistsError,
   DocumentMissingError,
   DocumentSetup,
   type DocumentSettings,
   DocumentBase,
+  DocumentQuotaError,
+  DocumentTimeoutError,
   DocumentUnavailableError,
   documentMatcher,
   type BufferedRead,
@@ -43,7 +47,12 @@ import {
   type ScanCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'node:crypto';
-import { DocumentDynamodbConfig, type DocumentDynamodbOptions } from './config/dynamodb.config.ts';
+import {
+  DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS,
+  DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS,
+  DocumentDynamodbConfig,
+  type DocumentDynamodbOptions,
+} from './config/dynamodb.config.ts';
 import { BODY, DynamoExpression, MAX_IN } from './expression.ts';
 
 /**
@@ -73,15 +82,20 @@ interface Connected {
 const MAX_TRANSACTION_ITEMS = 100;
 const MAX_BATCH_GET = 100;
 
-const UNAVAILABLE = new Set([
+// The errors of a service that cannot answer at all; a refused or broken socket is one too.
+const UNAVAILABLE = new Set(['InternalServerError', 'ServiceUnavailable']);
+// Throttling: the store is busy, not down (429).
+const QUOTA = new Set([
   'ProvisionedThroughputExceededException',
   'ThrottlingException',
   'RequestLimitExceeded',
-  'InternalServerError',
-  'ServiceUnavailable',
-  'TimeoutError',
-  'UnrecognizedClientException',
 ]);
+// The reasons of a cancelled transaction that are throttling.
+const QUOTA_REASONS = new Set(['ProvisionedThroughputExceeded', 'ThrottlingError']);
+// The reasons of a cancelled transaction that are another write getting in the way.
+const CONFLICT_REASONS = new Set(['None', 'TransactionConflict', 'ConditionalCheckFailed']);
+// Socket errors of Node.js that mean the endpoint cannot be reached.
+const SOCKET_CODES = ['ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN'];
 
 /** The name of an SDK error, or `undefined`. */
 function nameOf(e: unknown): string | undefined {
@@ -93,20 +107,61 @@ function isConditionFailed(e: unknown): boolean {
   return nameOf(e) === 'ConditionalCheckFailedException';
 }
 
+/**
+ * Whether an SDK `TimeoutError` is a call that ran out of time on a socket that connected (the
+ * request or the socket timeout). The HTTP handler gives the same name to a socket that did not
+ * connect, and to a socket error of Node.js (`syscall`, `ECONNRESET`): the endpoint cannot be
+ * reached then.
+ */
+function isCallTimeout(e: unknown): boolean {
+  if (nameOf(e) !== 'TimeoutError') {
+    return false;
+  }
+  const { syscall, message } = e as { syscall?: unknown; message: string };
+  return syscall === undefined && !message.includes('did not establish a connection');
+}
+
+/** The error of a cancelled transaction whose reasons name no item of the caller. */
+function cancelledError(e: unknown, params: Record<string, unknown>): unknown {
+  const reasons = (e as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
+  const codes = reasons.map((r) => r.Code ?? 'None');
+  if (codes.some((c) => QUOTA_REASONS.has(c))) {
+    return DocumentQuotaError.from(e, params);
+  }
+  if (codes.every((c) => CONFLICT_REASONS.has(c))) {
+    return DocumentConflictError.from(e, params);
+  }
+  // A validation error or a size limit of an item: the request itself is wrong.
+  return e;
+}
+
 /** Turns an SDK error into the error of the document base; unknown ones stay as they are. */
 function mapError(e: unknown, params: Record<string, unknown>): unknown {
   if (e instanceof BaseError) {
     return e;
+  }
+  const name = nameOf(e) ?? '';
+  if (QUOTA.has(name)) {
+    return DocumentQuotaError.from(e, params);
+  }
+  if (name === 'TransactionCanceledException') {
+    return cancelledError(e, params);
+  }
+  if (isCallTimeout(e)) {
+    return DocumentTimeoutError.from(e, params);
+  }
+  if (name === 'UnrecognizedClientException') {
+    return DocumentAuthenticationError.from(e, params);
   }
   const code: unknown =
     typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
   const status = (e as { $metadata?: { httpStatusCode?: number } } | undefined)?.$metadata
     ?.httpStatusCode;
   if (
-    UNAVAILABLE.has(nameOf(e) ?? '') ||
+    UNAVAILABLE.has(name) ||
+    name === 'TimeoutError' ||
     (status !== undefined && status >= 500) ||
-    (typeof code === 'string' &&
-      ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(code))
+    (typeof code === 'string' && SOCKET_CODES.includes(code))
   ) {
     return DocumentUnavailableError.from(e, params);
   }
@@ -204,6 +259,7 @@ export class DocumentDynamodb extends DocumentBase<
     const { region, endpoint, tablePrefix } = this.resolved();
     const raw = new DynamoDBClient({
       ...this._library,
+      ...this._requestHandler(),
       ...(region === undefined ? {} : { region }),
       ...(endpoint === undefined ? {} : { endpoint }),
     });
@@ -222,12 +278,50 @@ export class DocumentDynamodb extends DocumentBase<
     this._connected = { raw, client, tablePrefix: tablePrefix ?? '' };
   }
 
+  /**
+   * The timeouts of the SDK's HTTP handler: `connectionTimeout` from `connectTimeoutMs` (5000) and
+   * `requestTimeout` from `requestTimeoutMs` (30000), thrown as an error (`throwOnRequestTimeout`;
+   * the handler only warns otherwise). Without them the handler waits for a connection as long as
+   * the system does and for an answer until the socket has been quiet for 5 minutes, on every try.
+   * They go over the handler options of `.native({ requestHandler })`; a handler given as an
+   * instance is kept as it is.
+   */
+  private _requestHandler(): Pick<DynamoDBClientConfig, 'requestHandler'> {
+    const given = this._library.requestHandler;
+    if (typeof given === 'object' && 'handle' in given) {
+      return {};
+    }
+    const options = this.resolved();
+    const connectTimeoutMs =
+      options.connectTimeoutMs ?? DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS;
+    const requestTimeoutMs =
+      options.requestTimeoutMs ?? DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS;
+    return {
+      requestHandler: {
+        ...given,
+        ...(connectTimeoutMs > 0 ? { connectionTimeout: connectTimeoutMs } : {}),
+        ...(requestTimeoutMs > 0
+          ? { requestTimeout: requestTimeoutMs, throwOnRequestTimeout: true }
+          : {}),
+      },
+    };
+  }
+
   /** Closes the connection. */
   protected shut(): Promise<void> {
     const connected = this._connected;
     this._connected = undefined;
     connected?.raw.destroy();
     return Promise.resolve();
+  }
+
+  /**
+   * The error of the document base for an error of the library, as the calls of the store map it;
+   * one it does not know stays as it is. Only `DocumentUnavailableError` marks an optional store
+   * down.
+   */
+  mapError(e: unknown, op: string): unknown {
+    return mapError(e, { store: this.name, op });
   }
 
   /**
@@ -351,8 +445,8 @@ export class DocumentDynamodb extends DocumentBase<
     if (read !== undefined) {
       return new DocumentChangedError({ key: read.key, collection: read.collection.name });
     }
-    // Cancelled for another reason (a conflict with another transaction, throttling).
-    return DocumentUnavailableError.from(e, { store: this.name, op: 'transaction' });
+    // Cancelled for another reason: a conflict with another transaction, or throttling.
+    return mapError(e, { store: this.name, op: 'transaction' });
   }
 }
 

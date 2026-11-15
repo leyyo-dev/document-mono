@@ -1,7 +1,8 @@
 import { DeveloperError } from '@leyyo/core';
 import { DocumentAggregateItems, type DocumentAggregate } from './document-aggregate.ts';
 import { DocumentOpItems, type DocumentOp } from './document-op.ts';
-import { DocumentPatternLengthError, DocumentRegexRefusedError } from './errors.ts';
+import { DocumentPatternLengthError } from './errors/document-pattern-length.error.ts';
+import { DocumentRegexRefusedError } from './errors/document-regex-refused.error.ts';
 
 /** A plain value a condition compares with. */
 export type DocumentScalar = string | number | boolean;
@@ -13,8 +14,10 @@ export type DocumentScalar = string | number | boolean;
  *   that is missing or `null`, also the `not-` ones.
  * - Comparisons (`gt` ... `between`) only match a field of the value's own type.
  * - `starts`, `ends`, `contains` and `matches` only match strings; `matches` takes `*` and `?`
- *   (at most `DOCUMENT_PATTERN_MAX_LENGTH` characters), or a regular expression written as `/.../`
- *   when the code allows one for the condition (`isRegexAllowed`).
+ *   (at most `DOCUMENT_PATTERN_MAX_LENGTH` characters) over the whole string, or a regular
+ *   expression written as `/.../` when the code allows one for the condition (`isRegexAllowed`).
+ *   A wildcard never matches a line break (`\n`, `\r`, U+2028, U+2029), unlike `%` and `_` of SQL
+ *   `LIKE`: the line breaks of the pattern and the text must be the same.
  * - `includes` (all values) and `intersects` (any value) only match arrays; `exists` (all keys)
  *   only matches objects.
  */
@@ -40,12 +43,28 @@ export interface DocumentPattern {
    * string, its other characters escaped; a regular expression as written.
    */
   readonly source: string;
+  /**
+   * The same pattern for the backtracking engines (PCRE of MongoDB and Cosmos DB), which `source`
+   * would let a pattern like `*a*a*a*a*b` keep busy for seconds per document: each `*` with the
+   * text after it is an atomic group that takes the first place the text fits (`(?>G*?abc)`) and
+   * never gives it back, so the engine never tries the other places; the text after the last
+   * `*` takes the last place (`(?>G*abc)`), and the end of the text follows. `G` is one character
+   * that is not a line break, as for `?`; a run of `*` is one. The first place is the best one
+   * for the rest of the pattern, so the matches are those of `test`. A regular expression
+   * (`/.../`) is as written: only code that trusts the field allows one.
+   */
+  readonly atomicSource: string;
   /** Whether a text matches: in linear time for a wildcard pattern. */
   test(text: string): boolean;
 }
 
 // The characters a wildcard does not match, like `.` of a regular expression without flags.
 const LINE_BREAK = /[\n\r\u2028\u2029]/;
+// One character a wildcard matches, for `atomicSource`: the line breaks as the characters
+// themselves, since PCRE writes U+2028 as `\x{2028}` and JavaScript as `\u2028`.
+const WILDCARD_CHAR = '[^\n\r\u2028\u2029]';
+// The end of the text, also in PCRE, whose `$` matches before a final line break too.
+const TEXT_END = '(?![\\s\\S])';
 
 /**
  * Whether a text matches a wildcard pattern without line breaks (`*` any run, `?` one character):
@@ -553,13 +572,34 @@ export class QueryCheck {
           },
         );
       }
-      return { source, test: (text) => regex.test(text) };
+      return { source, atomicSource: source, test: (text) => regex.test(text) };
     }
     const escaped = value
       .replace(/[.+^${}()|[\]\\]/g, '\\$&')
       .replace(/\*/g, '.*')
       .replace(/\?/g, '.');
-    return { source: `^${escaped}$`, test: (text) => wildcardLines(value, text) };
+    return {
+      source: `^${escaped}$`,
+      atomicSource: this._atomic(value),
+      test: (text) => wildcardLines(value, text),
+    };
+  }
+
+  /** The `atomicSource` of a wildcard pattern. */
+  private _atomic(value: string): string {
+    const escape = (part: string): string =>
+      part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\?/g, WILDCARD_CHAR);
+    const parts = value.replace(/\*+/g, '*').split('*');
+    const first = escape(parts[0] ?? '');
+    if (parts.length === 1) {
+      return `^${first}${TEXT_END}`;
+    }
+    const middle = parts
+      .slice(1, -1)
+      .map((part) => `(?>${WILDCARD_CHAR}*?${escape(part)})`)
+      .join('');
+    const last = `(?>${WILDCARD_CHAR}*${escape(parts.at(-1) ?? '')})`;
+    return `^${first}${middle}${last}${TEXT_END}`;
   }
 }
 

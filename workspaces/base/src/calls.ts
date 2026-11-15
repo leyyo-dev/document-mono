@@ -1,5 +1,6 @@
 import { BaseError, connections } from '@leyyo/core';
-import { DocumentStoreError, DocumentUnavailableError } from './errors.ts';
+import { DocumentStoreError } from './errors/document-store.error.ts';
+import { DocumentUnavailableError } from './errors/document-unavailable.error.ts';
 import { documentMetrics, type DocumentResult } from './metrics.ts';
 
 /** Where a call goes: a store, and one of its collections when the call is on one. */

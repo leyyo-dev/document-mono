@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DocumentAuthenticationError,
   DocumentChangedError,
+  DocumentConflictError,
   DocumentExistsError,
   DocumentAggregateItems,
   DocumentMissingError,
   DocumentOpItems,
+  DocumentQuotaError,
   DocumentScanLimitError,
   DocumentStoreError,
+  DocumentTimeoutError,
   DocumentUnavailableError,
 } from '@leyyo/document';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
@@ -32,6 +36,10 @@ describe('[4.1] en texts', () => {
       DocumentScanLimitError,
       DocumentStoreError,
       DocumentUnavailableError,
+      DocumentTimeoutError,
+      DocumentQuotaError,
+      DocumentConflictError,
+      DocumentAuthenticationError,
     ]) {
       expect(errors[cls.name], cls.name).toBeTypeOf('string');
     }

@@ -234,3 +234,42 @@ Built on 2026-11-13. `DocumentIndex.isList` indexes the elements of one list fie
 - MongoDB: a plain index of a list field is a multikey index, so nothing differs.
 - Firestore and Cosmos DB index the elements of lists by themselves, DynamoDB scans, the memory
   store needs no index: they make nothing, as they do for other indexes they need not make.
+
+## 6. Which errors take a store down
+
+Decided by the user on 2026-11-15, for every data source of leyyo. `connections` of `@leyyo/core`
+marks an optional store down for every `ServiceUnavailableError` it is told of, and fails every
+operation at once until a background probe opens it again (1 s to 30 s apart). So only a store that
+cannot be reached is `DocumentUnavailableError` (503): a refused or broken connection, a failed DNS
+lookup, a server or a service that is down. A busy moment never takes the store down:
+
+| What happened                                       | Error                         | Status |
+| --------------------------------------------------- | ----------------------------- | ------ |
+| throttling, a rate limit, a quota, a busy server    | `DocumentQuotaError`          | 429    |
+| a call ran out of time on a connection that answers | `DocumentTimeoutError`        | 504    |
+| another write or transaction got in the way         | `DocumentConflictError`       | 409    |
+| refused credentials                                 | `DocumentAuthenticationError` | 500    |
+
+Each driver maps its library's errors so:
+
+- DynamoDB: `ThrottlingException`, `ProvisionedThroughputExceededException`,
+  `RequestLimitExceeded` and a transaction cancelled for throttling are quota; a transaction
+  cancelled for a conflict with another one (no condition of the caller failed) is a conflict; the
+  `TimeoutError` of the HTTP handler is a timeout when the socket had connected, unavailable when it
+  did not or broke (`syscall`); `UnrecognizedClientException` is authentication;
+  `InternalServerError`, `ServiceUnavailable`, a 5xx and socket errors stay unavailable.
+- Cosmos DB: 429 is quota, 408 and the SDK's `TimeoutError` a timeout, 449 (retry with) a conflict;
+  500 and 503 stay unavailable.
+- Firestore: `RESOURCE_EXHAUSTED` is quota, `DEADLINE_EXCEEDED` a timeout, `ABORTED` a conflict,
+  `UNAUTHENTICATED` authentication; `UNAVAILABLE` stays unavailable.
+- Couchbase: `TimeoutError` and its subclasses are a timeout, `AmbiguousTimeoutError` with
+  `isAmbiguous: true` in the params (the write may have happened); `RateLimitedError`,
+  `QuotaLimitedError` and `TemporaryFailureError` are quota; `ServiceNotAvailableError` and
+  `RequestCanceledError` stay unavailable. At connect a timeout still means the cluster cannot be
+  reached.
+- MongoDB: `MongoOperationTimeoutError` is a timeout; network, server selection and closed errors
+  stay unavailable. At connect a timeout means unavailable, and so does a failed DNS lookup of a
+  `mongodb+srv` URL (`ENOTFOUND`, `ETIMEOUT`, `ECONNREFUSED`, `ESERVFAIL`, `EAI_AGAIN`), which was a
+  `bad-settings` developer error before and stopped the start even of an optional store.
+
+Each store has `mapError(e, op)`, the mapping its calls use, so the tests check it without a server.

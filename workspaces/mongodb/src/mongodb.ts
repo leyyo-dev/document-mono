@@ -8,6 +8,7 @@ import {
   DocumentSetup,
   type DocumentSettings,
   DocumentBase,
+  DocumentTimeoutError,
   DocumentUnavailableError,
   documentMatcher,
   type DocumentCapabilities,
@@ -72,14 +73,32 @@ const DUPLICATE_KEY = 11000;
 // The collection exists already.
 const NAMESPACE_EXISTS = 48;
 
+// The errors of a server that cannot be reached; the only ones that mark an optional store down.
 const UNAVAILABLE = [
   MongoNetworkError,
   MongoServerSelectionError,
   MongoNotConnectedError,
   MongoServerClosedError,
   MongoClientClosedError,
-  MongoOperationTimeoutError,
 ];
+// The codes of node:dns for a lookup that failed (a `mongodb+srv` URL): the name server cannot be
+// reached or does not know the name now; trying again later may help.
+const DNS_CODES: ReadonlySet<string> = new Set([
+  'ENOTFOUND',
+  'ETIMEOUT',
+  'ECONNREFUSED',
+  'ESERVFAIL',
+  'EAI_AGAIN',
+]);
+
+/** Whether the error is a failed DNS lookup of node:dns. */
+function isDnsFailure(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null) {
+    return false;
+  }
+  const { code } = e as { code?: unknown };
+  return typeof code === 'string' && DNS_CODES.has(code);
+}
 
 /** Turns a driver error into the error of the document base; unknown ones stay as they are. */
 function mapError(e: unknown, params: Record<string, unknown>): unknown {
@@ -92,6 +111,10 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
     return new DocumentExistsError(
       index === undefined || index === '_id_' ? params : { ...params, index },
     );
+  }
+  // The timeout of one operation (`timeoutMS`): the server answers, slowly (504).
+  if (e instanceof MongoOperationTimeoutError) {
+    return DocumentTimeoutError.from(e, params);
   }
   if (UNAVAILABLE.some((cls) => e instanceof cls)) {
     return DocumentUnavailableError.from(e, params);
@@ -205,7 +228,8 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
   /**
    * Connects the client and opens the database of the options.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong.
-   * @throws {DocumentUnavailableError} when the server cannot be reached.
+   * @throws {DocumentUnavailableError} when the server cannot be reached, or the DNS lookup of a
+   * `mongodb+srv` URL fails.
    * @throws {DeveloperError} `leyyo.document.mongodb.bad-settings` when the URL, an option or the
    * credentials are wrong.
    */
@@ -226,7 +250,12 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
       await opened.connect();
     } catch (e) {
       await opened?.close().catch(() => undefined);
-      if (UNAVAILABLE.some((cls) => e instanceof cls)) {
+      // At connect a timeout means the server cannot be reached; so does a failed DNS lookup.
+      if (
+        UNAVAILABLE.some((cls) => e instanceof cls) ||
+        e instanceof MongoOperationTimeoutError ||
+        isDnsFailure(e)
+      ) {
         throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
       }
       // A wrong URL, option or credential: trying again never helps.
@@ -249,6 +278,15 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
     const connected = this._connected;
     this._connected = undefined;
     await connected?.client.close();
+  }
+
+  /**
+   * The error of the document base for an error of the library, as the calls of the store map it;
+   * one it does not know stays as it is. Only `DocumentUnavailableError` marks an optional store
+   * down.
+   */
+  mapError(e: unknown, op: string): unknown {
+    return mapError(e, { store: this.name, op });
   }
 
   /** The collection of this name. */

@@ -2,12 +2,15 @@ import { BaseError, DeveloperError } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
+  DocumentConflictError,
   DocumentExistsError,
   DocumentMissingError,
   DocumentSetup,
   type DocumentSettings,
   DocumentBase,
+  DocumentQuotaError,
   DocumentStoreError,
+  DocumentTimeoutError,
   DocumentUnavailableError,
   BufferedTransaction,
   documentMatcher,
@@ -103,8 +106,15 @@ const MAX_BATCH_OPERATIONS = 100;
 // The longest id Cosmos DB takes, and the characters it refuses in one.
 const MAX_ID_CHARS = 255;
 const FORBIDDEN = /[/\\?#]/;
-// The status codes of a store that could not answer now.
-const UNAVAILABLE: ReadonlySet<number> = new Set([408, 429, 449, 500, 503]);
+// The status codes of a store that could not answer at all.
+const UNAVAILABLE: ReadonlySet<number> = new Set([500, 503]);
+// The status codes of a call that ran out of time (408), and the code of the SDK's own timeout.
+const TIMEOUT = 408;
+const SDK_TIMEOUT = 'TimeoutError';
+// Too many request units: the store is busy, not down (429).
+const QUOTA = 429;
+// "Retry with": another write to the same document got in the way.
+const RETRY_WITH = 449;
 
 /**
  * The item id of a key: the key itself when Cosmos DB takes it as an id, otherwise `~` and the
@@ -143,8 +153,17 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   if (status === 409) {
     return new DocumentExistsError(params);
   }
+  if (status === QUOTA) {
+    return DocumentQuotaError.from(e, params);
+  }
+  if (status === RETRY_WITH) {
+    return DocumentConflictError.from(e, params);
+  }
   const code: unknown =
     typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
+  if (status === TIMEOUT || code === SDK_TIMEOUT) {
+    return DocumentTimeoutError.from(e, params);
+  }
   if (
     (status !== undefined && UNAVAILABLE.has(status)) ||
     (typeof code === 'string' &&
@@ -294,6 +313,15 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
     this._connected = undefined;
     connected?.client.dispose();
     return Promise.resolve();
+  }
+
+  /**
+   * The error of the document base for an error of the library, as the calls of the store map it;
+   * one it does not know stays as it is. Only `DocumentUnavailableError` marks an optional store
+   * down.
+   */
+  mapError(e: unknown, op: string): unknown {
+    return mapError(e, { store: this.name, op });
   }
 
   /**

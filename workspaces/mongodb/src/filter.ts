@@ -149,7 +149,7 @@ export class MongoFilter {
     };
     const contains = { $gte: [{ $indexOfCP: [x, lit(first)] }, 0] };
     const regex = {
-      $regexMatch: { input: x, regex: lit(queryCheck.pattern(condition).source) },
+      $regexMatch: { input: x, regex: lit(queryCheck.pattern(condition).atomicSource) },
     };
     const between = { $and: [{ $gte: [x, lit(first)] }, { $lte: [x, lit(second)] }] };
     switch (condition.op) {

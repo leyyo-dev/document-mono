@@ -56,6 +56,16 @@ DocumentDynamodb.create('archive')
   `_ENDPOINT` (or `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL`), `_TABLE_PREFIX` and
   `_SCAN_LIMIT`; every field is optional. Credentials come from the SDK's default chain or
   `.native({ credentials })`.
+- `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS` (`connectTimeoutMs`, 5000 by default) and
+  `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS` (`requestTimeoutMs`, 30000 by default) go to the SDK's
+  HTTP handler as `connectionTimeout` and `requestTimeout` (with `throwOnRequestTimeout`); `0`
+  turns either off. Without them the handler waits for a connection as long as the system does
+  and for an answer until the socket has been quiet for 5 minutes, on each of the SDK's tries, so a
+  server lost without a reset would hold every call (and the ping) for many minutes. A request that
+  runs out of its time fails with `DocumentTimeoutError` (504; the store stays up), one that cannot
+  connect with `DocumentUnavailableError`. The bound is per try: the SDK's retries (`maxAttempts`,
+  3 by default) come on top. A `requestHandler` given to `.native(...)` as options takes the
+  timeouts over it; one given as an instance is kept as it is, without them.
 - A collection is a table `{tablePrefix}{name}`: the key is its partition key `pk`, the body is in
   `v` and the CAS in `cas`. `collection.ensureCollection()` creates it (on demand capacity) and waits
   until it is active; run it from a command, never on connect.
@@ -85,12 +95,14 @@ DocumentDynamodb.create('archive')
 
 ## Environment variables
 
-| Key                              | Type                 | Default    | Secret | Aliases                                         |
-| -------------------------------- | -------------------- | ---------- | ------ | ----------------------------------------------- |
-| `DOCUMENT_DYNAMODB_REGION`       | text \| undefined    | (optional) |        | `AWS_REGION`                                    |
-| `DOCUMENT_DYNAMODB_ENDPOINT`     | text \| undefined    | (optional) |        | `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL` |
-| `DOCUMENT_DYNAMODB_TABLE_PREFIX` | text \| undefined    | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_SCAN_LIMIT`   | integer \| undefined | (optional) |        |                                                 |
+| Key                                    | Type                 | Default    | Secret | Aliases                                         |
+| -------------------------------------- | -------------------- | ---------- | ------ | ----------------------------------------------- |
+| `DOCUMENT_DYNAMODB_REGION`             | text \| undefined    | (optional) |        | `AWS_REGION`                                    |
+| `DOCUMENT_DYNAMODB_ENDPOINT`           | text \| undefined    | (optional) |        | `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL` |
+| `DOCUMENT_DYNAMODB_TABLE_PREFIX`       | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_SCAN_LIMIT`         | integer \| undefined | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS` | integer              | `5000`     |        |                                                 |
+| `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS` | integer              | `30000`    |        |                                                 |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

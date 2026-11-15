@@ -15,7 +15,28 @@ export interface DocumentDynamodbOptions extends DocumentOptions {
   readonly endpoint?: string | undefined;
   /** Put before every collection's table name; none when missing. */
   readonly tablePrefix?: string | undefined;
+  /**
+   * The longest wait for a socket to connect, in milliseconds; `0` leaves it to the system.
+   * `DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS` (5000) when missing.
+   */
+  readonly connectTimeoutMs?: number | undefined;
+  /**
+   * The longest wait for the answer of one request (each try of the SDK's retries), in
+   * milliseconds; `0` leaves it to the SDK's socket timeout (5 minutes of inactivity).
+   * `DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS` (30000) when missing.
+   */
+  readonly requestTimeoutMs?: number | undefined;
 }
+
+/** The default of `connectTimeoutMs`: 5 seconds. */
+export const DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS = 5000;
+
+/**
+ * The default of `requestTimeoutMs`: 30 seconds. DynamoDB answers a request in milliseconds and a
+ * page of a scan is at most 1 MB; the ceiling only stops waiting on a socket that will never
+ * answer.
+ */
+export const DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
 /**
  * The config of a DynamoDB store, `DOCUMENT_DYNAMODB_*`, read only when a store uses it
@@ -35,4 +56,8 @@ export class DocumentDynamodbConfig implements DocumentDynamodbOptions {
   @Field('text | undefined') @Sealed() tablePrefix: string | undefined;
   /** `DOCUMENT_DYNAMODB_SCAN_LIMIT`. */
   @Field('integer | undefined') scanLimit: number | undefined;
+  /** `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS`: 5000 by default, `0` for none. A tuning field. */
+  @Field('integer') connectTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS;
+  /** `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`: 30000 by default, `0` for none. A tuning field. */
+  @Field('integer') requestTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS;
 }

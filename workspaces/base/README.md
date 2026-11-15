@@ -78,14 +78,22 @@ Firestore on the scan path of the base.
 other character as it is) of at most `DOCUMENT_PATTERN_MAX_LENGTH` (100) characters, else
 `DocumentPatternLengthError`. In JavaScript (the memory store, the scan path of the base) it runs
 in linear time, compiled once per condition; the stores get it as an escaped, anchored regular
-expression. A regular expression written as `/.../` is refused with `DocumentRegexRefusedError`
+expression. Couchbase's RE2 runs `source` in linear time; MongoDB and Cosmos DB run PCRE, which
+backtracks, so they get `atomicSource`: each `*` with the text after it is an atomic group that
+takes the first place the text fits and never tries the others, so a pattern like
+`*a*a*a*a*a*a*a*a*b` ends at once instead of hitting the engine's match limit (MongoDB fails the
+whole query then). Unlike `%` and `_` of SQL `LIKE`, `*` and `?` never match a line break (`\n`,
+`\r`, U+2028, U+2029): the line breaks of the pattern and the text must be the same. A regular expression written as `/.../` is refused with `DocumentRegexRefusedError`
 unless the code that builds the condition allows one for that field (`isRegexAllowed: true`);
 never set it from what a client sent.
 
-Errors: `DocumentExistsError`, `DocumentChangedError` and `DocumentNotCounterError` (409),
-`DocumentMissingError` (404), `DocumentScanLimitError`, `DocumentPatternLengthError` and
-`DocumentRegexRefusedError` (422), `DocumentUnavailableError` (503), `DocumentStoreError` for
-anything else.
+Errors: `DocumentExistsError`, `DocumentChangedError`, `DocumentNotCounterError` and
+`DocumentConflictError` (409), `DocumentMissingError` (404), `DocumentScanLimitError`,
+`DocumentPatternLengthError` and `DocumentRegexRefusedError` (422), `DocumentQuotaError` (429),
+`DocumentUnavailableError` (503), `DocumentTimeoutError` (504), `DocumentAuthenticationError` and
+`DocumentStoreError` for anything else (500). Only `DocumentUnavailableError` means the store cannot
+be reached (refused or broken connection, DNS, server down); a busy store (throttling, a quota) is
+`DocumentQuotaError` and a slow call `DocumentTimeoutError`, and both leave the store up.
 
 What a store cannot run itself, the base runs: the driver splits the conditions (`splitWhere`)
 and may say it cannot order or group a query (`canOrder`, `canGroup`); the base then reads the
@@ -146,7 +154,8 @@ DocumentMongodb.named('audit').configure(DOCUMENT_MONGODB_CONFIG).optional();
 When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again in
 the background; its operations and those of its collections fail at once with
 `DocumentUnavailableError` until it is back, logged once too. An operation that fails with
-`DocumentUnavailableError` marks it down the same way. Its health check shows `required: false`.
+`DocumentUnavailableError` marks it down the same way; any other error, `DocumentQuotaError` and
+`DocumentTimeoutError` among them, leaves it up. Its health check shows `required: false`.
 
 ## Health and metrics
 
@@ -208,17 +217,21 @@ None: the package reads no environment variable.
 
 The error classes the package defines.
 
-| Error                        | Extends                     | Message                                                                  |
-| ---------------------------- | --------------------------- | ------------------------------------------------------------------------ |
-| `DocumentChangedError`       | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read             |
-| `DocumentExistsError`        | `ConflictError`             | Document {{key}} already exists in {{collection}}                        |
-| `DocumentMissingError`       | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                        |
-| `DocumentNotCounterError`    | `ConflictError`             | Document {{key}} in {{collection}} is not a counter                      |
-| `DocumentPatternLengthError` | `UnprocessableContentError` | The pattern of {{path}} is longer than {{limit}} characters              |
-| `DocumentRegexRefusedError`  | `UnprocessableContentError` | The pattern of {{path}} may not be a regular expression                  |
-| `DocumentScanLimitError`     | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}}) |
-| `DocumentStoreError`         | `BaseError`                 | Document store {{store}} failed ({{op}})                                 |
-| `DocumentUnavailableError`   | `ServiceUnavailableError`   | Document store {{store}} is unavailable ({{op}})                         |
+| Error                         | Extends                     | Message                                                                    |
+| ----------------------------- | --------------------------- | -------------------------------------------------------------------------- |
+| `DocumentAuthenticationError` | `BaseError`                 | Document store {{store}} refused the credentials ({{op}})                  |
+| `DocumentChangedError`        | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read               |
+| `DocumentConflictError`       | `ConflictError`             | Document store {{store}} stopped the call for a conflicting write ({{op}}) |
+| `DocumentExistsError`         | `ConflictError`             | Document {{key}} already exists in {{collection}}                          |
+| `DocumentMissingError`        | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                          |
+| `DocumentNotCounterError`     | `ConflictError`             | Document {{key}} in {{collection}} is not a counter                        |
+| `DocumentQuotaError`          | `TooManyRequestsError`      | Document store {{store}} refused the call: a limit was reached ({{op}})    |
+| `DocumentPatternLengthError`  | `UnprocessableContentError` | The pattern of {{path}} is longer than {{limit}} characters                |
+| `DocumentRegexRefusedError`   | `UnprocessableContentError` | The pattern of {{path}} may not be a regular expression                    |
+| `DocumentScanLimitError`      | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}})   |
+| `DocumentStoreError`          | `BaseError`                 | Document store {{store}} failed ({{op}})                                   |
+| `DocumentTimeoutError`        | `GatewayTimeoutError`       | Document store {{store}} did not finish the call in time ({{op}})          |
+| `DocumentUnavailableError`    | `ServiceUnavailableError`   | Document store {{store}} is unavailable ({{op}})                           |
 
 ## Developer error codes
 

@@ -173,7 +173,7 @@ export class CosmosSql {
     // In parentheses: the emulator reads `a AND x BETWEEN b AND c` wrongly without them.
     const between = (): string => `(${x} BETWEEN ${this.value(first)} AND ${this.value(second)})`;
     const regex = (): string =>
-      `RegexMatch(${x}, ${this.value(queryCheck.pattern(condition).source)})`;
+      `RegexMatch(${x}, ${this.value(queryCheck.pattern(condition).atomicSource)})`;
     switch (condition.op) {
       case 'null':
         return `IS_NULL(${x})`;

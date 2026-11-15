@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DeveloperError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { DocumentNotCounterError, documents } from '@leyyo/document';
+import { DocumentNotCounterError, documents, queryCheck } from '@leyyo/document';
 import { DocumentMongodb, type MongoCollection } from '@leyyo/document-mongodb';
 
 // What only the MongoDB store does; against the server of DOCUMENT_MONGODB_URL, skipped without it.
@@ -55,5 +55,64 @@ describe.skipIf(url === undefined)('[4.1] reserved fields', () => {
     expect((await col.get('valued'))?.value).toEqual({ value: 5, owner: 'u1' });
     expect(await col.increment('counter', { initial: 3 })).toBe(3);
     expect(await col.increment('counter', { delta: 2 })).toBe(5);
+  });
+});
+
+describe.skipIf(url === undefined)('[4.2] matches patterns on the server', () => {
+  let col: MongoCollection;
+  let store: DocumentMongodb | undefined;
+  const texts = [
+    'abbc',
+    'ab\nc',
+    'abcd',
+    'a\nc',
+    'ab\nbc',
+    'ab\rbc',
+    'abc\n',
+    'xabyab',
+    'aaab',
+    'xy\u2028z',
+    '',
+  ];
+
+  beforeAll(async () => {
+    store = DocumentMongodb.create('patterns')
+      .configure({ url: url ?? '', database })
+      .attach();
+    await store.connect();
+    col = store.collection(`patterns_${String(process.pid)}_${String(Date.now())}`);
+    for (const [index, s] of texts.entries()) {
+      await col.insert(`t${String(index)}`, { s });
+    }
+  });
+
+  afterAll(async () => {
+    if (store?.isConnected === true) {
+      await col.native.drop().catch(() => undefined);
+    }
+    await store?.close();
+    documents.$testReset();
+  });
+
+  it('[4.2.1] the server finds what the matcher finds', async () => {
+    const patterns = ['a*c', 'a?c', 'a*\n*c', '*', '?', 'abc', '*ab*ab*', '*aab', 'x*z', 'a**b*'];
+    for (const pattern of patterns) {
+      const found = await col.find({ where: [{ path: 's', op: 'matches', values: [pattern] }] });
+      const checked = queryCheck.pattern({ op: 'matches', values: [pattern] });
+      expect(found.map((r) => r.value['s']).sort(), JSON.stringify(pattern)).toEqual(
+        texts.filter((t) => checked.test(t)).sort(),
+      );
+    }
+  });
+
+  it('[4.2.2] a pattern that keeps a backtracking engine busy ends at once', async () => {
+    // With `b` in the text, PCRE cannot skip the search: the old `^.*a.*a...b$` hit its match limit.
+    await col.insert('long', { s: `${'a'.repeat(3000)}bX` });
+    const started = performance.now();
+    const found = await col.find({
+      where: [{ path: 's', op: 'matches', values: ['*a*a*a*a*a*a*a*a*b'] }],
+    });
+    expect(found).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });

@@ -1,6 +1,7 @@
 import { DeveloperError } from '@leyyo/core';
 import type { DocumentCollection, DocumentRecord, DocumentValue } from './collection.ts';
-import { DocumentExistsError, DocumentMissingError } from './errors.ts';
+import { DocumentExistsError } from './errors/document-exists.error.ts';
+import { DocumentMissingError } from './errors/document-missing.error.ts';
 import type { DocumentTransaction } from './base.ts';
 
 /** A write a buffered transaction commits: one per document, its last state. */

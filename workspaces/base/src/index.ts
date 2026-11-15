@@ -19,17 +19,19 @@ export {
 } from './collection.ts';
 export { DocumentAggregateItems, type DocumentAggregate } from './document-aggregate.ts';
 export { DocumentOpItems, type DocumentOp } from './document-op.ts';
-export {
-  DocumentChangedError,
-  DocumentExistsError,
-  DocumentMissingError,
-  DocumentNotCounterError,
-  DocumentPatternLengthError,
-  DocumentRegexRefusedError,
-  DocumentScanLimitError,
-  DocumentStoreError,
-  DocumentUnavailableError,
-} from './errors.ts';
+export { DocumentAuthenticationError } from './errors/document-authentication.error.ts';
+export { DocumentChangedError } from './errors/document-changed.error.ts';
+export { DocumentConflictError } from './errors/document-conflict.error.ts';
+export { DocumentExistsError } from './errors/document-exists.error.ts';
+export { DocumentMissingError } from './errors/document-missing.error.ts';
+export { DocumentNotCounterError } from './errors/document-not-counter.error.ts';
+export { DocumentPatternLengthError } from './errors/document-pattern-length.error.ts';
+export { DocumentQuotaError } from './errors/document-quota.error.ts';
+export { DocumentRegexRefusedError } from './errors/document-regex-refused.error.ts';
+export { DocumentScanLimitError } from './errors/document-scan-limit.error.ts';
+export { DocumentStoreError } from './errors/document-store.error.ts';
+export { DocumentTimeoutError } from './errors/document-timeout.error.ts';
+export { DocumentUnavailableError } from './errors/document-unavailable.error.ts';
 export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export type { DocumentHook } from './hooks.ts';
 export { DocumentHost } from './host.ts';

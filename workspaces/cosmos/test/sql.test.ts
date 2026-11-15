@@ -38,7 +38,10 @@ describe('[4.1] conditions as Cosmos DB SQL', () => {
     expect(sql.condition({ path: 's', op: 'matches', values: ['a*'] })).toBe(
       'IS_STRING(c["v"]["s"]) AND RegexMatch(c["v"]["s"], @p4)',
     );
-    expect(sql.parameters.at(-1)).toEqual({ name: '@p4', value: '^a.*$' });
+    expect(sql.parameters.at(-1)).toEqual({
+      name: '@p4',
+      value: '^a(?>[^\n\r\u2028\u2029]*)(?![\\s\\S])',
+    });
   });
 
   it('[4.1.4] lists, objects, null and missing', () => {

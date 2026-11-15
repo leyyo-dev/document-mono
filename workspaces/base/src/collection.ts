@@ -1,5 +1,7 @@
 import { DeveloperError, logger } from '@leyyo/core';
-import { DocumentChangedError, DocumentMissingError, DocumentScanLimitError } from './errors.ts';
+import { DocumentChangedError } from './errors/document-changed.error.ts';
+import { DocumentMissingError } from './errors/document-missing.error.ts';
+import { DocumentScanLimitError } from './errors/document-scan-limit.error.ts';
 import { documentCalls } from './calls.ts';
 import { documentMatcher } from './matcher.ts';
 import { documentPatcher } from './patcher.ts';

@@ -2,6 +2,8 @@ import './guard.ts';
 
 export {
   DOCUMENT_DYNAMODB_CONFIG,
+  DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS,
+  DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS,
   DocumentDynamodbConfig,
   type DocumentDynamodbOptions,
 } from './config/dynamodb.config.ts';

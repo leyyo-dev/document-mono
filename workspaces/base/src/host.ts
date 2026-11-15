@@ -6,7 +6,7 @@ import {
   OnShutdown,
   packageGuard,
 } from '@leyyo/core';
-import { DocumentUnavailableError } from './errors.ts';
+import { DocumentUnavailableError } from './errors/document-unavailable.error.ts';
 import { documentMetrics } from './metrics.ts';
 import { healthChecks, documents, type DocumentPoolImpl } from './pool.ts';
 
