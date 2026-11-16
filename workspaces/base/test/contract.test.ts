@@ -1,6 +1,4 @@
 import { connections } from '@leyyo/core';
-import '@leyyo/app-infra';
-import { health, metrics, MetricsService } from '@leyyo/app-infra';
 import {
   DocumentHost,
   documentMetrics,
@@ -24,19 +22,10 @@ dataSourceContractSuite(13, {
   failOpen: (store, isFailing) => {
     (store as FlakyMemory).failOpen = isFailing;
   },
-  health,
-  metrics: {
-    service: () => new MetricsService(),
-    attach: (service) => {
-      documentMetrics.attach(service);
-    },
-    render: (service) => service.render(),
-  },
+  infra: true,
   reset: () => {
     connections.$testReset();
-    health.$testReset();
-    // The host attaches the metrics to the service of the process; forget them on both sides.
-    metrics.registry.clear();
+    // Forgets the metrics; they are created again at their first use.
     documentMetrics.$testReset();
   },
 });

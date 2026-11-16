@@ -67,7 +67,9 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `rejectionOf`, `settle`, a recording transport, `envOf` for the keys of a server suite) and
   `@leyyo/test/vitest` (`guardSuite` for every `guard.test.ts`, `dataSourceContractSuite` for the
   contract of the area in `workspaces/base/test/contract.test.ts`); they are dev dependencies of
-  the root. The contract runs through a memory store that can fail to open (`test/flaky.ts`); the pool's `$testReset` also forgets the health checks the host registered.
+  the root. The contract runs through a memory store that can fail to open (`test/flaky.ts`), with
+  `infra: true`: the health checks and metrics go through the contracts of `@leyyo/core` into the
+  recorder of `testTool.infra()`, never through `@leyyo/app-infra`.
 - Every driver runs the shared suite of `@leyyo/document/testing` (`documentSuite`) against a real
   server when its address is set (`DOCUMENT_COUCHBASE_URL` and the rest of `DOCUMENT_COUCHBASE_*`;
   the bucket is `leyyo_test` unless `DOCUMENT_COUCHBASE_BUCKET` says otherwise;

@@ -164,9 +164,9 @@ the background; its operations and those of its collections fail at once with
 
 ## Health and metrics
 
-When the application has imported `@leyyo/app-infra`, `DocumentHost` gives every store a
-non-critical health check, `document-<name>` (`ping`), and `documentMetrics` measures the
-operations of the collections and the stores on the metrics endpoint:
+`DocumentHost` registers a non-critical health check per store, `document-<name>` (`ping`), in
+`healthChecks` of `@leyyo/core`, and `documentMetrics` measures the operations of the collections
+and the stores through `metricFactory` of `@leyyo/core`, creating its metrics at their first use:
 
 | Metric                                | Labels                       |
 | ------------------------------------- | ---------------------------- |
@@ -177,8 +177,11 @@ operations of the collections and the stores on the metrics endpoint:
 `insert`, `replace`, `upsert`, `patch`, `remove`, `increment`, `find`, `count`, `aggregate`,
 `ensure-collection`, `ensure-index` and `transaction`. `result` is `ok`, `not-found` (`get` found nothing, or
 `DocumentMissingError`), `conflict` (`DocumentExistsError`, `DocumentChangedError`) or `error`.
-Keys and queries never become labels, and `ping` is not measured. Without `@leyyo/app-infra`
-nothing is measured.
+Keys and queries never become labels, and `ping` is not measured.
+
+The package never depends on `@leyyo/app-infra`: when the application imports it, it plugs
+itself into these contracts, runs the checks and serves the metrics; without it nothing is checked
+or measured. A test plugs the recorder of `testTool.infra()` (`@leyyo/core/testing`) instead.
 
 ## Hooks
 

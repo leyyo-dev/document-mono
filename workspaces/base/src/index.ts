@@ -40,12 +40,7 @@ export type { DocumentHook } from './hooks.ts';
 export { DOCUMENT_CLOSE_TIMEOUT_MS, DocumentHost } from './host.ts';
 export { DOCUMENT_MAX_TIMER_MS, documentLimits, type DocumentLimits } from './limits.ts';
 export { DocumentMatcher, documentMatcher, type DocumentSelectTree } from './matcher.ts';
-export {
-  documentMetrics,
-  type DocumentMetrics,
-  type DocumentResult,
-  type MetricFactory,
-} from './metrics.ts';
+export { documentMetrics, type DocumentMetrics, type DocumentResult } from './metrics.ts';
 export { DocumentPatcher, documentPatcher } from './patcher.ts';
 export { documents, type DocumentPool } from './pool.ts';
 export {
