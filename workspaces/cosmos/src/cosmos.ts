@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError, networkErrors } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
@@ -169,10 +169,7 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   if (status === TIMEOUT || code === SDK_TIMEOUT) {
     return DocumentTimeoutError.from(e, params);
   }
-  if (
-    typeof code === 'string' &&
-    ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(code)
-  ) {
+  if (typeof code === 'string' && networkErrors.codes.has(code)) {
     return DocumentUnavailableError.from(e, params);
   }
   return e;

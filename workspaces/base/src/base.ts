@@ -8,6 +8,7 @@ import {
 import { documentCalls } from './calls.ts';
 import type { DocumentCollection, DocumentRecord, DocumentValue } from './collection.ts';
 import { documentHooks, type DocumentHook } from './hooks.ts';
+import { documentLimits } from './limits.ts';
 
 /** What a driver can do natively; a caller checks it before it relies on one of them. */
 export interface DocumentCapabilities {
@@ -147,6 +148,7 @@ export abstract class DocumentBase<
     this._libraryGiven = library;
     if ('options' in settings) {
       this._checkScanLimit(settings.options);
+      documentLimits.check(settings.options);
     }
   }
 
@@ -185,6 +187,10 @@ export abstract class DocumentBase<
       const read = sourceSettings.read(this._sourceSettings, { area: 'document', name: this.name });
       const options = 'options' in read ? read.options : this.toOptions(read.config);
       this._checkScanLimit(options);
+      if (!('options' in read)) {
+        // Options in code were checked at attach; a driver may turn the config's values.
+        documentLimits.check(options);
+      }
       this._resolved = options;
     }
     return this._resolved;

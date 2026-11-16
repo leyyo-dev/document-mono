@@ -1,0 +1,261 @@
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { config, registry, Sealed } from '@leyyo/core';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import { DocumentTimeoutError, documents } from '@leyyo/document';
+import { DocumentMongodb, DocumentMongodbConfig, mongodb } from '@leyyo/document-mongodb';
+
+/** Options that are never used to reach a server. */
+const OPTIONS = { url: 'mongodb://127.0.0.1:1', database: 'x' };
+
+/** The options each query of the driver sent, by the method of the driver's collection. */
+type Sent = Record<'find' | 'countDocuments' | 'aggregate', (number | undefined)[]>;
+
+/**
+ * A store whose client never connects and whose collection answers every query with nothing; it
+ * records the `maxTimeMS` each query sent.
+ */
+async function fakeStore(
+  name: string,
+  own: { socketTimeoutMs?: number; queryTimeoutMs?: number },
+): Promise<{ store: DocumentMongodb; sent: Sent }> {
+  const sent: Sent = { find: [], countDocuments: [], aggregate: [] };
+  const proto = mongodb.Collection.prototype;
+  const cursor = { toArray: () => Promise.resolve([]) };
+  vi.spyOn(mongodb.MongoClient.prototype, 'connect').mockImplementation(function (
+    this: InstanceType<typeof mongodb.MongoClient>,
+  ) {
+    return Promise.resolve(this);
+  });
+  vi.spyOn(proto, 'find').mockImplementation((_filter, options) => {
+    sent.find.push(options?.maxTimeMS);
+    return cursor as unknown as ReturnType<typeof proto.find>;
+  });
+  vi.spyOn(proto, 'countDocuments').mockImplementation((_filter, options) => {
+    sent.countDocuments.push(options?.maxTimeMS);
+    return Promise.resolve(1);
+  });
+  vi.spyOn(proto, 'aggregate').mockImplementation((_pipeline, options) => {
+    sent.aggregate.push(options?.maxTimeMS);
+    return cursor as unknown as ReturnType<typeof proto.aggregate>;
+  });
+  const store = DocumentMongodb.create(name)
+    .configure({ ...OPTIONS, ...own })
+    .attach();
+  await store.connect();
+  return { store, sent };
+}
+
+/** Runs every query path of a collection: find, count, aggregate (whole and grouped), getMany, exists. */
+async function runQueries(store: DocumentMongodb): Promise<void> {
+  const col = store.collection('items');
+  await col.find({ where: [{ path: 'a', op: 'eq', values: [1] }] });
+  await col.count([{ path: 'a', op: 'gt', values: [0] }]);
+  await col.aggregate({ groupBy: [], values: [{ fn: 'count', as: 'n' }] });
+  await col.aggregate({ groupBy: ['a'], values: [{ fn: 'count', as: 'n' }] });
+  await col.getMany(['k1', 'k2']);
+  await col.exists('k1');
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  documents.$testReset();
+  config.$testReset();
+});
+
+describe('[7.1] the server stops a query the caller gave up on', () => {
+  test('[7.1.1] every query carries maxTimeMS: the socket limit less 500 ms by default', async () => {
+    const { store, sent } = await fakeStore('default', {});
+    await runQueries(store);
+    await store.close();
+    testMatch.same(sent, {
+      find: [299_500, 299_500],
+      countDocuments: [299_500, 299_500],
+      aggregate: [299_500, 299_500],
+    });
+  });
+
+  test('[7.1.2] queryTimeoutMs wins, a socket limit of 5 s or less is sent as it is, and 0 sends none', async () => {
+    const sentOf = async (
+      name: string,
+      own: { socketTimeoutMs?: number; queryTimeoutMs?: number },
+    ): Promise<Sent> => {
+      const { store, sent } = await fakeStore(name, own);
+      await runQueries(store);
+      await store.close();
+      vi.restoreAllMocks();
+      return sent;
+    };
+    const all = (value: number | undefined): Sent => ({
+      find: [value, value],
+      countDocuments: [value, value],
+      aggregate: [value, value],
+    });
+    testMatch.same(await sentOf('own', { queryTimeoutMs: 1234 }), all(1234));
+    testMatch.same(await sentOf('short', { socketTimeoutMs: 2000 }), all(2000));
+    testMatch.same(await sentOf('off', { queryTimeoutMs: 0 }), all(undefined));
+    testMatch.same(await sentOf('no-socket', { socketTimeoutMs: 0 }), all(undefined));
+  });
+
+  test('[7.1.3] DOCUMENT_MONGODB_QUERY_TIMEOUT_MS is read, missing by default, and not sealed', () => {
+    config.load({
+      sources: [
+        testTool.source({
+          DOCUMENT_MONGODB_URL: OPTIONS.url,
+          DOCUMENT_MONGODB_DATABASE: 'x',
+          DOCUMENT_MONGODB_QUERY_TIMEOUT_MS: '60000',
+        }),
+      ],
+    });
+    assert.equal(config.get(DocumentMongodbConfig).queryTimeoutMs, 60_000);
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({ DOCUMENT_MONGODB_URL: OPTIONS.url, DOCUMENT_MONGODB_DATABASE: 'x' }),
+      ],
+    });
+    assert.equal(config.get(DocumentMongodbConfig).queryTimeoutMs, undefined);
+    assert.equal(
+      registry
+        .decoratorsOf(DocumentMongodbConfig, { member: 'queryTimeoutMs' })
+        .some((e) => e.def.isA(registry.get(Sealed))),
+      false,
+    );
+  });
+
+  test('[7.1.4] a query the server stopped at its maxTimeMS is DocumentTimeoutError', () => {
+    const store = DocumentMongodb.create('mapped').configure(OPTIONS).attach();
+    const stopped = new mongodb.MongoServerError({
+      code: 50,
+      codeName: 'MaxTimeMSExpired',
+      errmsg: 'operation exceeded time limit',
+    });
+    assert.ok(store.mapError(stopped, 'query') instanceof DocumentTimeoutError);
+  });
+});
+
+// Against the server of DOCUMENT_MONGODB_URL (the catalog's `my-mongo`), skipped without it.
+const env = testTool.envOf('DOCUMENT_MONGODB');
+const url = env['url'];
+const database = env['database'] ?? 'leyyo_test';
+// Enough documents that a filter over all of them keeps the server busy for a while.
+const DOCUMENTS = 200_000;
+
+describe.skipIf(url === undefined)('[7.2] the server stops a query on a real server', () => {
+  const name = `limits_${String(process.pid)}_${String(Date.now())}`;
+  let filler: DocumentMongodb | undefined;
+
+  beforeAll(async () => {
+    filler = DocumentMongodb.create('limits-filler')
+      .configure({ url: url ?? '', database })
+      .attach();
+    await filler.connect();
+    const docs = Array.from({ length: DOCUMENTS }, (_v, index) => ({
+      _id: `k${String(index)}`,
+      s: `text ${String(index)}`,
+      n: index,
+    }));
+    await filler.collection(name).native.insertMany(docs, { ordered: false });
+  }, 120_000);
+
+  afterAll(async () => {
+    if (filler?.isConnected === true) {
+      await filler
+        .collection(name)
+        .native.drop()
+        .catch(() => undefined);
+    }
+    await filler?.close();
+    documents.$testReset();
+  });
+
+  /** The operations on the collection the server is still running. */
+  const running = async (): Promise<unknown[]> => {
+    const admin = filler?.native.db('admin');
+    const result = await admin?.command({
+      currentOp: 1,
+      ns: `${database}.${name}`,
+      active: true,
+    });
+    return (result?.['inprog'] as unknown[] | undefined) ?? [];
+  };
+
+  /** A filter that reads every document: `ends` runs on every one of them on the server. */
+  const slow = [{ path: 's', op: 'ends' as const, values: ['no such end'] }];
+
+  test('[7.2.1] a query over its queryTimeoutMs is stopped by the server and is DocumentTimeoutError', async () => {
+    const store = DocumentMongodb.create('limits-query')
+      .configure({ url: url ?? '', database, queryTimeoutMs: 5 })
+      .attach();
+    await store.connect();
+    try {
+      const error = await testTool.rejectionOf(store.collection(name).count(slow));
+      assert.ok(error instanceof DocumentTimeoutError);
+      // The server's own MaxTimeMSExpired: the server stopped the query, not only the client.
+      assert.match(error.stack ?? '', /Caused by: MongoServerError.*exceeded time limit/);
+      testMatch.same(await running(), []);
+    } finally {
+      await store.close();
+    }
+  });
+
+  test('[7.2.2] after a socket timeout the query does not go on running on the server', async () => {
+    // No queryTimeoutMs: the server's limit comes from the socket limit.
+    const store = DocumentMongodb.create('limits-socket')
+      .configure({ url: url ?? '', database, socketTimeoutMs: 20 })
+      .attach();
+    await store.connect();
+    try {
+      const error = await testTool.rejectionOf(
+        store.collection(name).find({ where: slow, orderBy: [{ path: 's', direction: 'desc' }] }),
+      );
+      assert.ok(error instanceof DocumentTimeoutError);
+      // The server stops the query at its maxTimeMS, at once after the client gave up.
+      const until = Date.now() + 2000;
+      let left = await running();
+      while (left.length > 0 && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        left = await running();
+      }
+      testMatch.same(left, []);
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe('[7.3] settings out of range', () => {
+  test('[7.3.1] a time outside 0..2147483647 ms or a fraction is refused in the options and at the config load', () => {
+    for (const own of [
+      { queryTimeoutMs: -1 },
+      { socketTimeoutMs: 2_147_483_648 },
+      { acquireTimeoutMs: 1.5 },
+      { queryTimeoutMs: Number.POSITIVE_INFINITY },
+    ]) {
+      assert.throws(
+        () =>
+          DocumentMongodb.create('bad')
+            .configure({ ...OPTIONS, ...own })
+            .attach(),
+        testMatch.error({ code: 'leyyo.document.invalid-options' }),
+        JSON.stringify(own),
+      );
+      documents.$testReset();
+    }
+    assert.ok(
+      DocumentMongodb.create('edge')
+        .configure({ ...OPTIONS, queryTimeoutMs: 0, socketTimeoutMs: 2_147_483_647 })
+        .attach(),
+    );
+    config.load({
+      sources: [
+        testTool.source({
+          DOCUMENT_MONGODB_URL: OPTIONS.url,
+          DOCUMENT_MONGODB_DATABASE: 'x',
+          DOCUMENT_MONGODB_QUERY_TIMEOUT_MS: '2147483648',
+        }),
+      ],
+    });
+    assert.throws(() => config.get(DocumentMongodbConfig));
+  });
+});

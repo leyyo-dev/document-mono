@@ -1,5 +1,5 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
-import type { DocumentOptions } from '@leyyo/document';
+import { documentLimits, type DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentMongodbConfig`, its token in `.configure(...)`. */
 export const DOCUMENT_MONGODB_CONFIG = 'leyyo.document.mongodb.DocumentMongodbConfig';
@@ -29,6 +29,15 @@ export interface DocumentMongodbOptions extends DocumentOptions {
    * `DocumentTimeoutError` (504).
    */
   readonly acquireTimeoutMs?: number | undefined;
+  /**
+   * The longest time the server works on a query (a find, a count, a group), in milliseconds,
+   * sent with it as `maxTimeMS`: the server stops the query itself once it passed, so a caller
+   * that gave up never leaves it running there. `0` sends none. Without it, the socket limit
+   * (`socketTimeoutMs`, else `socketTimeoutMS` of `.native(...)`, else 300000), less 500 ms when it
+   * is above 5 s, so the server ends the query before the socket gives up on it. A query that runs
+   * out of it is `DocumentTimeoutError` (504).
+   */
+  readonly queryTimeoutMs?: number | undefined;
 }
 
 /**
@@ -46,7 +55,11 @@ export const DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS = 10_000;
  * (`.configure(DOCUMENT_MONGODB_CONFIG)`). The MongoDB driver reads no environment variable of its
  * own, so there are no aliases.
  */
-@Config(DOCUMENT_MONGODB_CONFIG, { prefix: 'DOCUMENT_MONGODB', onDemand: true })
+@Config(DOCUMENT_MONGODB_CONFIG, {
+  prefix: 'DOCUMENT_MONGODB',
+  onDemand: true,
+  validate: (values) => documentLimits.check(values),
+})
 export class DocumentMongodbConfig implements DocumentMongodbOptions {
   /** `DOCUMENT_MONGODB_URL` (a secret: it may hold credentials). */
   @Field('text') @Secret() @Sealed() url!: string;
@@ -62,4 +75,9 @@ export class DocumentMongodbConfig implements DocumentMongodbOptions {
   @Field('integer') socketTimeoutMs = DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS;
   /** `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS`: 10000 by default, `0` for none. A tuning field. */
   @Field('integer') acquireTimeoutMs = DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS;
+  /**
+   * `DOCUMENT_MONGODB_QUERY_TIMEOUT_MS`: from the socket limit when missing, `0` for none. A
+   * tuning field.
+   */
+  @Field('integer | undefined') queryTimeoutMs: number | undefined;
 }

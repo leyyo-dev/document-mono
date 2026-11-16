@@ -64,6 +64,12 @@ DocumentMongodb.create('archive')
   rule). `0` turns one off; a value of the options wins over the same option of `.native(...)`,
   which wins over the default. Running out of either is `DocumentTimeoutError` (504); the store
   stays up. MongoDB 7's driver has no limit of a whole operation (its `timeoutMS` has no effect).
+- Every query (a find, a count, a group, `getMany`, `exists`) carries `maxTimeMS`, so the server
+  stops it itself when the caller has given up: `DOCUMENT_MONGODB_QUERY_TIMEOUT_MS`
+  (`queryTimeoutMs`), else the socket limit less 500 ms when it is above 5 s; `0` sends none. A
+  query the server stopped is `DocumentTimeoutError` (504). The later batches of a cursor count
+  against the same limit. Writes by key are single-document and need none; a transaction the
+  client left is aborted by the server (`transactionLifetimeLimitSeconds`, 60 s by default).
 - A document is kept as `{ _id: key, _cas, ...body }`. A body or a patch never writes `_id` or
   `_cas` (`leyyo.document.mongodb.reserved-field`). A document written by another program without
   `_cas` reads without a CAS and gets one on its next write. Keys are strings; documents with an
@@ -106,6 +112,7 @@ DocumentMongodb.create('archive')
 | `DOCUMENT_MONGODB_SCAN_LIMIT`         | integer \| undefined | (optional) |        |         |
 | `DOCUMENT_MONGODB_SOCKET_TIMEOUT_MS`  | integer              | `300000`   |        |         |
 | `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS` | integer              | `10000`    |        |         |
+| `DOCUMENT_MONGODB_QUERY_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

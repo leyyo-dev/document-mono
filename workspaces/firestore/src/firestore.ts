@@ -245,7 +245,14 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
     } catch (e) {
       // Not awaited: terminate waits for the read that ran out of time, which may never answer.
       void db.terminate().catch(() => undefined);
-      throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
+      const params = { store: this.name, op: 'connect' };
+      // Refused credentials or a refused grant are no store that cannot be reached: the store
+      // answered, and trying again never helps.
+      const status = statusOf(e);
+      if (status === GrpcStatus.UNAUTHENTICATED || status === GrpcStatus.PERMISSION_DENIED) {
+        throw DocumentAuthenticationError.from(e, params);
+      }
+      throw DocumentUnavailableError.from(e, params);
     }
     this._isEmulator = emulatorHost !== undefined;
     this._settings = resolved;

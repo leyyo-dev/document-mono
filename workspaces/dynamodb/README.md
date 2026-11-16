@@ -66,6 +66,9 @@ DocumentDynamodb.create('archive')
   connect with `DocumentUnavailableError`. The bound is per try: the SDK's retries (`maxAttempts`,
   3 by default) come on top. A `requestHandler` given to `.native(...)` as options takes the
   timeouts over it; one given as an instance is kept as it is, without them.
+- Nothing runs on in DynamoDB after a call gave up: every request is bounded by the service (a
+  scan or a query reads at most 1 MB per request), and a scan goes on page by page only while its
+  caller reads, so a request that timed out or failed asks for no further page.
 - A collection is a table `{tablePrefix}{name}`: the key is its partition key `pk`, the body is in
   `v` and the CAS in `cas`. `collection.ensureCollection()` creates it (on demand capacity) and waits
   until it is active; run it from a command, never on connect.

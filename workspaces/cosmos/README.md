@@ -62,6 +62,10 @@ DocumentCosmos.create('sales')
   leyyo `dsr.10.3` rule). The SDK has no "no limit", so `0` keeps its own default; a value of the
   options wins over `client.connectionPolicy.requestTimeout` of `.native(...)`, which wins over
   the default. A request that runs out of it is `DocumentTimeoutError` (504).
+- Cosmos DB has no way to stop a query on the server, and needs none: a query runs page by page,
+  each page a request the service ends within its own 5 s execution limit (the rest comes with a
+  continuation). A request that timed out or failed ends the query, so no further page is asked
+  for; the scan of the base stops asking as soon as its caller stops reading.
 - `getMany` reads its keys one by one, at most `DOCUMENT_READ_CONCURRENCY` (32) at once.
 - Every collection of a store lives in one container (`container` of the options,
   `DOCUMENT_COSMOS_CONTAINER`, `documents` by default) partitioned by `/pk`. The `partitioner` of

@@ -58,6 +58,9 @@ DocumentCouchbase.create('archive')
   forever (the leyyo `dsr.10.3` rule). The SDK's own defaults are 2.5 s for key-value calls and
   75 s for queries; leyyo's 10 s and 5 min sit above them, so a busy moment never cuts work short. The SDK has no "no limit", so `0` keeps its own default; a value of the options
   wins over `timeouts` of `.native(...)`, which wins over the default.
+- A query never runs on after its caller gave up: the SDK sends its timeout with the query as
+  the request's `timeout` (500 ms less when it is above 5 s), and the query service stops the
+  statement itself when it passed. A key-value call is one short request; nothing is left to stop.
 - `getMany` reads its keys one by one, at most `DOCUMENT_READ_CONCURRENCY` (32) at once.
 - Transactions use durability `none` by default, which suits a single node; set `majority` on a
   cluster with replicas.

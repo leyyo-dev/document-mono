@@ -293,12 +293,30 @@ allows it (MongoDB, DynamoDB) and keeps the SDK's own default where it has no "n
 Couchbase). Firestore bounds its open and `ping()` with `pingTimeoutMs` (10 s); its other calls keep
 the per-call deadlines and retries of the Google client (`gax`), which end on their own.
 
+A call the client gave up on never goes on working on the server (2026-11-16): MongoDB queries (a
+find, a count, a group) carry `maxTimeMS` from `queryTimeoutMs`, by default the socket limit less
+500 ms above 5 s, since the MongoDB 7 driver sends no limit of its own and only `mongod` stops a
+query on a closed connection; the Couchbase SDK sends its query timeout to the query service
+(`timeout`, 500 ms less above 5 s); Firestore's gRPC deadlines reach the server; Cosmos DB and
+DynamoDB end every request on the service side (5 s per page, 1 MB per request) and ask for no
+further page after a failed one. A server-side `maxTimeMS` stop is `DocumentTimeoutError`.
+
 `getMany` of the stores that read key by key (Couchbase, Cosmos DB) runs at most
 `DOCUMENT_READ_CONCURRENCY` (32) reads at once (`readEach` of `DocumentCollection`).
 
 `DocumentHost` logs a store that fails to close as a warning with its name; the others still close.
+A store that has not closed within `DOCUMENT_CLOSE_TIMEOUT_MS` (8 s, below the 10 s core gives a
+shutdown hook) is named once in a warning and goes on closing in the background (2026-11-16).
 
 A `matches` regular expression the code allows (`isRegexAllowed`) is checked before it runs: one
 that does not compile is `DocumentRegexInvalidError`, one that repeats a group which repeats or has
 alternatives (`(a+)+`, `(a|aa)*`) `DocumentRegexUnsafeError`, both 422, since the value comes from a
 user (2026-11-16; before, an expression that did not compile was a developer error, 500).
+
+## Range checks of the settings (2026-11-16)
+
+Every time setting of a store (`*Ms`) is a whole number of milliseconds from 0 (no limit) to
+2147483647, the longest timer of Node.js (a longer one, `Infinity` or `NaN` fires at once); a size
+(`*Bytes`) a whole number from 0; `scanLimit` keeps its own check. `documentLimits` of
+`@leyyo/document` checks them: options in code at `.attach()`, a config section at its load
+(`validate`), with `leyyo.document.invalid-options`.

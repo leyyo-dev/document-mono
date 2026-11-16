@@ -1,5 +1,5 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
-import type { DocumentOptions } from '@leyyo/document';
+import { documentLimits, type DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentCouchbaseConfig`, its token in `.configure(...)`. */
 export const DOCUMENT_COUCHBASE_CONFIG = 'leyyo.document.couchbase.DocumentCouchbaseConfig';
@@ -45,7 +45,11 @@ export const DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS = 300_000;
  * (`.configure(DOCUMENT_COUCHBASE_CONFIG)`). The Couchbase SDK reads no environment variable of its
  * own, so there are no aliases.
  */
-@Config(DOCUMENT_COUCHBASE_CONFIG, { prefix: 'DOCUMENT_COUCHBASE', onDemand: true })
+@Config(DOCUMENT_COUCHBASE_CONFIG, {
+  prefix: 'DOCUMENT_COUCHBASE',
+  onDemand: true,
+  validate: (values) => documentLimits.check(values),
+})
 export class DocumentCouchbaseConfig implements DocumentCouchbaseOptions {
   /** `DOCUMENT_COUCHBASE_URL`. */
   @Field('text') @Sealed() url!: string;

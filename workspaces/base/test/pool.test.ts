@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { DeveloperError, logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
+  DOCUMENT_CLOSE_TIMEOUT_MS,
   DOCUMENT_READ_CONCURRENCY,
   DocumentHost,
   DocumentStoreError,
@@ -82,6 +83,31 @@ describe('[3.4] host', () => {
       ['A document store failed to close', broken, { store: 'one' }],
     ]);
   });
+
+  test('[3.4.2] a store that never closes is given up after the close budget, 8 s by default, and named once', async () => {
+    assert.equal(DOCUMENT_CLOSE_TIMEOUT_MS, 8000);
+    const stuck = DocumentMemory.create('stuck').configure({}).attach();
+    const other = DocumentMemory.create('other').configure({}).attach();
+    const host = new DocumentHost();
+    await host.connect();
+    vi.spyOn(stuck, 'close').mockReturnValue(new Promise(() => undefined));
+    const lines = logger.$testCapture();
+    try {
+      const startedAt = Date.now();
+      await host.close(50);
+      assert.ok(Date.now() - startedAt < 1000);
+      assert.equal(other.isConnected, false);
+      testMatch.same(
+        lines
+          .filter((l) => l.message.startsWith('A document store did not close in time'))
+          .map((l) => l.fields),
+        [{ store: 'stuck', timeoutMs: 50 }],
+      );
+    } finally {
+      logger.$testReset();
+      vi.restoreAllMocks();
+    }
+  });
 });
 
 /** A memory collection that reads many keys one by one, as Couchbase and Cosmos DB do. */
@@ -119,5 +145,25 @@ describe('[3.5] reads of many keys', () => {
     assert.equal(items.most, DOCUMENT_READ_CONCURRENCY);
     await assert.rejects(items.getMany(['k1', 'fail', 'k2']), DocumentStoreError);
     await store.close();
+  });
+});
+
+describe('[3.6] settings out of range', () => {
+  test('[3.6.1] a time outside 0..2147483647 ms or a negative size in the options is refused at attach', () => {
+    for (const own of [
+      { pingTimeoutMs: -1 },
+      { pingTimeoutMs: 2_147_483_648 },
+      { pingTimeoutMs: Number.NaN },
+      { maxBytes: -1 },
+    ]) {
+      const options: object = { ...own };
+      assert.throws(
+        () => DocumentMemory.create('bad').configure(options).attach(),
+        testMatch.error({ code: 'leyyo.document.invalid-options' }),
+        JSON.stringify(own),
+      );
+      documents.$testReset();
+    }
+    assert.ok(DocumentMemory.create('edge').configure({ scanLimit: 0 }).attach());
   });
 });

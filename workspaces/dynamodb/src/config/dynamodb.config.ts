@@ -1,5 +1,5 @@
 import { Alias, Config, Field, Sealed } from '@leyyo/core';
-import type { DocumentOptions } from '@leyyo/document';
+import { documentLimits, type DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentDynamodbConfig`, its token in `.configure(...)`. */
 export const DOCUMENT_DYNAMODB_CONFIG = 'leyyo.document.dynamodb.DocumentDynamodbConfig';
@@ -43,7 +43,11 @@ export const DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
  * (`.configure(DOCUMENT_DYNAMODB_CONFIG)`). The AWS SDK's own variables are aliases: `AWS_REGION`,
  * and `AWS_ENDPOINT_URL_DYNAMODB` or `AWS_ENDPOINT_URL`.
  */
-@Config(DOCUMENT_DYNAMODB_CONFIG, { prefix: 'DOCUMENT_DYNAMODB', onDemand: true })
+@Config(DOCUMENT_DYNAMODB_CONFIG, {
+  prefix: 'DOCUMENT_DYNAMODB',
+  onDemand: true,
+  validate: (values) => documentLimits.check(values),
+})
 export class DocumentDynamodbConfig implements DocumentDynamodbOptions {
   /** `DOCUMENT_DYNAMODB_REGION`, or `AWS_REGION`. */
   @Field('text | undefined') @Alias('AWS_REGION') @Sealed() region: string | undefined;

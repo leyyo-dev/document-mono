@@ -1,5 +1,5 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
-import type { DocumentOptions } from '@leyyo/document';
+import { documentLimits, type DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentCosmosConfig`, its token in `.configure(...)`. */
 export const DOCUMENT_COSMOS_CONFIG = 'leyyo.document.cosmos.DocumentCosmosConfig';
@@ -36,7 +36,11 @@ export const DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
  * (`.configure(DOCUMENT_COSMOS_CONFIG)`). The Cosmos SDK reads no environment variable of its own,
  * so there are no aliases.
  */
-@Config(DOCUMENT_COSMOS_CONFIG, { prefix: 'DOCUMENT_COSMOS', onDemand: true })
+@Config(DOCUMENT_COSMOS_CONFIG, {
+  prefix: 'DOCUMENT_COSMOS',
+  onDemand: true,
+  validate: (values) => documentLimits.check(values),
+})
 export class DocumentCosmosConfig implements DocumentCosmosOptions {
   /** `DOCUMENT_COSMOS_ENDPOINT`. */
   @Field('text') @Sealed() endpoint!: string;

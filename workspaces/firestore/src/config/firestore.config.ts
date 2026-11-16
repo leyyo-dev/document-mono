@@ -1,5 +1,5 @@
 import { Alias, Config, Field, Sealed } from '@leyyo/core';
-import type { DocumentOptions } from '@leyyo/document';
+import { documentLimits, type DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentFirestoreConfig`, its token in `.configure(...)`. */
 export const DOCUMENT_FIRESTORE_CONFIG = 'leyyo.document.firestore.DocumentFirestoreConfig';
@@ -34,7 +34,11 @@ export const DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS = 10_000;
  * (`.configure(DOCUMENT_FIRESTORE_CONFIG)`). The client's own variables are aliases:
  * `GOOGLE_CLOUD_PROJECT` and `FIRESTORE_EMULATOR_HOST`.
  */
-@Config(DOCUMENT_FIRESTORE_CONFIG, { prefix: 'DOCUMENT_FIRESTORE', onDemand: true })
+@Config(DOCUMENT_FIRESTORE_CONFIG, {
+  prefix: 'DOCUMENT_FIRESTORE',
+  onDemand: true,
+  validate: (values) => documentLimits.check(values),
+})
 export class DocumentFirestoreConfig implements DocumentFirestoreOptions {
   /** `DOCUMENT_FIRESTORE_PROJECT_ID`, or `GOOGLE_CLOUD_PROJECT`. */
   @Field('text | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() projectId: string | undefined;

@@ -54,6 +54,10 @@ DocumentFirestore.create('archive')
   `_DATABASE_ID`, `_EMULATOR_HOST` (or `FIRESTORE_EMULATOR_HOST`) and `_SCAN_LIMIT`; every field is
   optional. Credentials come from Application Default Credentials or `.native(...)`
   (`keyFilename`, `credentials`).
+- Nothing runs on in Firestore after a call gave up: every call of the Google client carries a
+  gRPC deadline that the server keeps (60 s for a key, 5 min for a query, a count or a group), and
+  a streamed scan ends at its deadline at the latest after its caller stops reading. `pingTimeoutMs` ends
+  only the wait of the open and `ping()`; their one-document read goes on until its deadline.
 - A collection is a root collection, a key a document id, the CAS the document's update time.
   Firestore takes no `/`, `.`, `..` or `__x__` as an id: such keys (and `%`) are escaped, and come
   back as they were.

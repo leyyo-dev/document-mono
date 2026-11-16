@@ -71,6 +71,8 @@ export interface MongoDocument extends Document {
 interface Connected {
   readonly client: MongoClient;
   readonly db: Db;
+  /** The `maxTimeMS` of every query, from `queryTimeoutMs`; none when it is off. */
+  readonly maxTimeMs?: number | undefined;
 }
 
 // The key of a document and the CAS that changes on every write; a body never holds them.
@@ -78,6 +80,12 @@ const RESERVED = ['_id', '_cas'];
 const DUPLICATE_KEY = 11000;
 // The collection exists already.
 const NAMESPACE_EXISTS = 48;
+// The server stopped an operation that ran out of its `maxTimeMS` (MaxTimeMSExpired).
+const MAX_TIME_EXPIRED = 50;
+// A socket limit above this leaves the server 500 ms less for a query, so the server ends it before
+// the socket gives up (the Couchbase SDK does the same with the timeout of a query).
+const QUERY_MARGIN_ABOVE_MS = 5000;
+const QUERY_MARGIN_MS = 500;
 // The name of the driver's error for a caller that waited too long for a pooled connection; the
 // driver does not export its class.
 const WAIT_QUEUE_TIMEOUT = 'MongoWaitQueueTimeoutError';
@@ -125,9 +133,11 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   // (`socketTimeoutMS`) or of the wait for a pooled connection (`waitQueueTimeoutMS`): a busy or
   // slow moment, never a reason to mark the store down (dsr.10.2) (504). At connect the driver's
   // own path maps a timeout to unavailable.
+  // A query the server stopped at its `maxTimeMS` (`queryTimeoutMs`) is a timeout too.
   if (
     e instanceof MongoOperationTimeoutError ||
     e instanceof MongoNetworkTimeoutError ||
+    (e instanceof MongoServerError && e.code === MAX_TIME_EXPIRED) ||
     (e instanceof Error && e.name === WAIT_QUEUE_TIMEOUT)
   ) {
     return DocumentTimeoutError.from(e, params);
@@ -136,6 +146,20 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
     return DocumentUnavailableError.from(e, params);
   }
   return e;
+}
+
+/**
+ * The `maxTimeMS` of the queries: `queryTimeoutMs` when given, else the socket limit less a margin,
+ * so the server stops a query no later than the client gives up on it; none when it is `0`.
+ */
+function maxTimeOf(
+  queryTimeoutMs: number | undefined,
+  socketTimeoutMs: number,
+): number | undefined {
+  const limit =
+    queryTimeoutMs ??
+    (socketTimeoutMs > QUERY_MARGIN_ABOVE_MS ? socketTimeoutMs - QUERY_MARGIN_MS : socketTimeoutMs);
+  return limit > 0 ? limit : undefined;
 }
 
 /** A new CAS. */
@@ -253,7 +277,7 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
     if (this._connected !== undefined) {
       return;
     }
-    const { url, database, username, password, socketTimeoutMs, acquireTimeoutMs } =
+    const { url, database, username, password, socketTimeoutMs, acquireTimeoutMs, queryTimeoutMs } =
       this.resolved();
     const client = this._library;
     // The options win over `.native(...)`; without either, the ceilings of dsr.10.3. `0` is the
@@ -297,7 +321,11 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
         },
       );
     }
-    this._connected = { client: opened, db: opened.db(database) };
+    this._connected = {
+      client: opened,
+      db: opened.db(database),
+      maxTimeMs: maxTimeOf(queryTimeoutMs, limits.socketTimeoutMS),
+    };
   }
 
   /** Closes the connection. */
@@ -478,7 +506,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
 
   protected async readMany(keys: readonly string[]): Promise<(DocumentRecord | undefined)[]> {
     const found = await this._call(undefined, () =>
-      this.native.find({ _id: { $in: [...keys] } }).toArray(),
+      this.native.find({ _id: { $in: [...keys] } }, this._limit).toArray(),
     );
     const byId = new Map(found.map((d) => [d._id, toRecord(d)]));
     return keys.map((k) => byId.get(k));
@@ -487,7 +515,8 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
   protected async checkExists(key: string): Promise<boolean> {
     return this._call(
       key,
-      async () => (await this.native.countDocuments({ _id: key }, { limit: 1 })) > 0,
+      async () =>
+        (await this.native.countDocuments({ _id: key }, { ...this._limit, limit: 1 })) > 0,
     );
   }
 
@@ -618,6 +647,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     const found = await this._call(undefined, () =>
       this.native
         .find(filter, {
+          ...this._limit,
           sort,
           ...(query.select === undefined
             ? {}
@@ -638,7 +668,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
 
   protected async readCount(where: readonly DocumentWhere[]): Promise<number> {
     const filter = new MongoFilter().filter(where);
-    return this._call(undefined, () => this.native.countDocuments(filter));
+    return this._call(undefined, () => this.native.countDocuments(filter, this._limit));
   }
 
   protected async readGroups(query: DocumentGroupQuery): Promise<DocumentGroupResult> {
@@ -701,16 +731,19 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     ];
     const [result] = await this._call(undefined, () =>
       this.native
-        .aggregate<{ rows: Document[]; total: { n: number }[] }>([
-          ...grouped,
-          ...(having.length === 0 ? [] : [{ $match: { $expr: { $and: having } } }]),
-          {
-            $facet: {
-              rows: query.limit === 0 ? [{ $limit: 1 }, { $skip: 1 }] : window,
-              total: [{ $count: 'n' }],
+        .aggregate<{ rows: Document[]; total: { n: number }[] }>(
+          [
+            ...grouped,
+            ...(having.length === 0 ? [] : [{ $match: { $expr: { $and: having } } }]),
+            {
+              $facet: {
+                rows: query.limit === 0 ? [{ $limit: 1 }, { $skip: 1 }] : window,
+                total: [{ $count: 'n' }],
+              },
             },
-          },
-        ])
+          ],
+          this._limit,
+        )
         .toArray(),
     );
     return {
@@ -745,7 +778,9 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     grouped: Document[],
     toGroup: (r: Document) => DocumentGroup,
   ): Promise<DocumentGroupResult> {
-    const rows = await this._call(undefined, () => this.native.aggregate(grouped).toArray());
+    const rows = await this._call(undefined, () =>
+      this.native.aggregate(grouped, this._limit).toArray(),
+    );
     const group =
       rows[0] === undefined
         ? {
@@ -832,6 +867,16 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       throw new DocumentChangedError({ key, collection: this.name });
     }
     throw new DocumentMissingError({ key, collection: this.name });
+  }
+
+  /**
+   * The server's limit of a query, `{ maxTimeMS }` from `queryTimeoutMs`: the server stops a
+   * query that ran out of it, also after the caller gave up (a socket timeout), and the cursor's
+   * later batches (`getMore`) count against the same limit.
+   */
+  private get _limit(): { maxTimeMS?: number } {
+    const { maxTimeMs } = this._store.connected;
+    return maxTimeMs === undefined ? {} : { maxTimeMS: maxTimeMs };
   }
 
   private async _call<T>(key: string | undefined, call: () => Promise<T>): Promise<T> {

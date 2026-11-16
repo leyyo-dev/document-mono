@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError, networkErrors } from '@leyyo/core';
 import {
   BufferedTransaction,
   DocumentAuthenticationError,
@@ -104,8 +104,6 @@ const QUOTA = new Set([
 const QUOTA_REASONS = new Set(['ProvisionedThroughputExceeded', 'ThrottlingError']);
 // The reasons of a cancelled transaction that are another write getting in the way.
 const CONFLICT_REASONS = new Set(['None', 'TransactionConflict', 'ConditionalCheckFailed']);
-// Socket errors of Node.js that mean the endpoint cannot be reached.
-const SOCKET_CODES = ['ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN'];
 
 /** The name of an SDK error, or `undefined`. */
 function nameOf(e: unknown): string | undefined {
@@ -167,7 +165,7 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   }
   const code: unknown =
     typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
-  if (name === 'TimeoutError' || (typeof code === 'string' && SOCKET_CODES.includes(code))) {
+  if (name === 'TimeoutError' || (typeof code === 'string' && networkErrors.codes.has(code))) {
     return DocumentUnavailableError.from(e, params);
   }
   if (status !== undefined && status >= 500) {

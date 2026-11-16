@@ -10,6 +10,14 @@ import {
 import { DocumentUnavailableError } from './errors/document-unavailable.error.ts';
 import { documentMetrics } from './metrics.ts';
 import { healthChecks, documents, type DocumentPoolImpl } from './pool.ts';
+import type { DocumentBase } from './base.ts';
+
+/**
+ * How long `DocumentHost` waits at shutdown for one store to close before it says so and goes on,
+ * in milliseconds: below the 10 s core gives a shutdown hook, so a store that hangs is named in the
+ * log.
+ */
+export const DOCUMENT_CLOSE_TIMEOUT_MS = 8_000;
 
 // The pool with the methods the package uses itself.
 const storePool = documents as DocumentPoolImpl;
@@ -45,13 +53,15 @@ export class DocumentHost {
 
   /**
    * Closes every connection; one that fails to close does not keep the others open, and its error
-   * is logged as a warning with the store's name.
+   * is logged as a warning. A store that has not closed within `timeoutMs`
+   * (`DOCUMENT_CLOSE_TIMEOUT_MS`, 8 s; `0` waits as long as it takes) is logged once as a warning
+   * and goes on closing in the background; a later failure of it is logged too.
    */
   @OnShutdown()
-  async close(): Promise<void> {
+  async close(timeoutMs: number = DOCUMENT_CLOSE_TIMEOUT_MS): Promise<void> {
     connections.stop('document');
     const list = storePool.list();
-    const results = await Promise.allSettled(list.map((c) => c.close()));
+    const results = await Promise.allSettled(list.map((c) => this._closeWithin(c, timeoutMs)));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
         logger
@@ -59,6 +69,47 @@ export class DocumentHost {
           .warn('A document store failed to close', r.reason, { store: list[index]?.name });
       }
     });
+  }
+
+  /**
+   * Closes a store, waiting at most `timeoutMs`; past it the close goes on in the background and
+   * its failure is logged there.
+   */
+  private async _closeWithin(store: DocumentBase, timeoutMs: number): Promise<void> {
+    const closing = store.close();
+    if (timeoutMs <= 0) {
+      await closing;
+      return;
+    }
+    const fields = { store: store.name };
+    // Written by the timer.
+    const wait = { isLate: false };
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        wait.isLate = true;
+        resolve();
+      }, timeoutMs);
+    });
+    const closed = closing.catch((e: unknown) => {
+      if (!wait.isLate) {
+        throw e;
+      }
+      logger.named(this).warn('A document store failed to close', e, fields);
+    });
+    try {
+      await Promise.race([closed, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (wait.isLate) {
+      logger
+        .named(this)
+        .warn('A document store did not close in time; it goes on closing in the background', {
+          ...fields,
+          timeoutMs,
+        });
+    }
   }
 
   /**
