@@ -41,14 +41,17 @@ export const DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS = 10_000;
 })
 export class DocumentFirestoreConfig implements DocumentFirestoreOptions {
   /** `DOCUMENT_FIRESTORE_PROJECT_ID`, or `GOOGLE_CLOUD_PROJECT`. */
-  @Field('text | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() projectId: string | undefined;
-  /** `DOCUMENT_FIRESTORE_DATABASE_ID`. */
-  @Field('text | undefined') @Sealed() databaseId: string | undefined;
-  /** `DOCUMENT_FIRESTORE_EMULATOR_HOST`, or `FIRESTORE_EMULATOR_HOST`. */
-  @Field('text | undefined') @Alias('FIRESTORE_EMULATOR_HOST') @Sealed() emulatorHost:
+  @Field('leyyo.core.PlainText | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() projectId:
     string | undefined;
+  /** `DOCUMENT_FIRESTORE_DATABASE_ID`. */
+  @Field('leyyo.core.PlainText | undefined') @Sealed() databaseId: string | undefined;
+  /** `DOCUMENT_FIRESTORE_EMULATOR_HOST`, or `FIRESTORE_EMULATOR_HOST`. */
+  @Field('leyyo.core.PlainText | undefined')
+  @Alias('FIRESTORE_EMULATOR_HOST')
+  @Sealed()
+  emulatorHost: string | undefined;
   /** `DOCUMENT_FIRESTORE_PING_TIMEOUT_MS`. */
-  @Field('integer | undefined') pingTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') pingTimeoutMs: number | undefined;
   /** `DOCUMENT_FIRESTORE_SCAN_LIMIT`. */
-  @Field('integer | undefined') scanLimit: number | undefined;
+  @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
 }

@@ -50,18 +50,19 @@ export const DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 })
 export class DocumentDynamodbConfig implements DocumentDynamodbOptions {
   /** `DOCUMENT_DYNAMODB_REGION`, or `AWS_REGION`. */
-  @Field('text | undefined') @Alias('AWS_REGION') @Sealed() region: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Alias('AWS_REGION') @Sealed() region:
+    string | undefined;
   /** `DOCUMENT_DYNAMODB_ENDPOINT`, or `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL`. */
-  @Field('text | undefined')
+  @Field('leyyo.core.PlainText | undefined')
   @Alias('AWS_ENDPOINT_URL_DYNAMODB', 'AWS_ENDPOINT_URL')
   @Sealed()
   endpoint: string | undefined;
   /** `DOCUMENT_DYNAMODB_TABLE_PREFIX`. */
-  @Field('text | undefined') @Sealed() tablePrefix: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() tablePrefix: string | undefined;
   /** `DOCUMENT_DYNAMODB_SCAN_LIMIT`. */
-  @Field('integer | undefined') scanLimit: number | undefined;
+  @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
   /** `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS`: 5000 by default, `0` for none. A tuning field. */
-  @Field('integer') connectTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS;
+  @Field('leyyo.core.Integer') connectTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS;
   /** `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`: 30000 by default, `0` for none. A tuning field. */
-  @Field('integer') requestTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS;
+  @Field('leyyo.core.Integer') requestTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS;
 }

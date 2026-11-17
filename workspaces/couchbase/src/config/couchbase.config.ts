@@ -52,19 +52,19 @@ export const DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS = 300_000;
 })
 export class DocumentCouchbaseConfig implements DocumentCouchbaseOptions {
   /** `DOCUMENT_COUCHBASE_URL`. */
-  @Field('text') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText') @Sealed() url!: string;
   /** `DOCUMENT_COUCHBASE_USERNAME`. */
-  @Field('text') @Sealed() username!: string;
+  @Field('leyyo.core.PlainText') @Sealed() username!: string;
   /** `DOCUMENT_COUCHBASE_PASSWORD`. */
-  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `DOCUMENT_COUCHBASE_BUCKET`. */
-  @Field('text') @Sealed() bucket!: string;
+  @Field('leyyo.core.PlainText') @Sealed() bucket!: string;
   /** `DOCUMENT_COUCHBASE_SCOPE`. */
-  @Field('text') @Sealed() scope = '_default';
+  @Field('leyyo.core.PlainText') @Sealed() scope = '_default';
   /** `DOCUMENT_COUCHBASE_SCAN_LIMIT`. */
-  @Field('integer | undefined') scanLimit: number | undefined;
+  @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
   /** `DOCUMENT_COUCHBASE_KV_TIMEOUT_MS`: 10000 by default, `0` for the SDK's own. A tuning field. */
-  @Field('integer') kvTimeoutMs = DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS;
+  @Field('leyyo.core.Integer') kvTimeoutMs = DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS;
   /** `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS`: 300000 by default, `0` for the SDK's own. A tuning field. */
-  @Field('integer') queryTimeoutMs = DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS;
+  @Field('leyyo.core.Integer') queryTimeoutMs = DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS;
 }

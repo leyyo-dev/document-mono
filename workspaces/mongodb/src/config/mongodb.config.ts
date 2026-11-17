@@ -62,22 +62,22 @@ export const DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS = 10_000;
 })
 export class DocumentMongodbConfig implements DocumentMongodbOptions {
   /** `DOCUMENT_MONGODB_URL` (a secret: it may hold credentials). */
-  @Field('text') @Secret() @Sealed() url!: string;
+  @Field('leyyo.core.PlainText') @Secret() @Sealed() url!: string;
   /** `DOCUMENT_MONGODB_DATABASE`. */
-  @Field('text') @Sealed() database!: string;
+  @Field('leyyo.core.PlainText') @Sealed() database!: string;
   /** `DOCUMENT_MONGODB_USERNAME`. */
-  @Field('text | undefined') @Sealed() username: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() username: string | undefined;
   /** `DOCUMENT_MONGODB_PASSWORD`. */
-  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `DOCUMENT_MONGODB_SCAN_LIMIT`. */
-  @Field('integer | undefined') scanLimit: number | undefined;
+  @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
   /** `DOCUMENT_MONGODB_SOCKET_TIMEOUT_MS`: 300000 by default, `0` for none. A tuning field. */
-  @Field('integer') socketTimeoutMs = DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS;
+  @Field('leyyo.core.Integer') socketTimeoutMs = DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS;
   /** `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS`: 10000 by default, `0` for none. A tuning field. */
-  @Field('integer') acquireTimeoutMs = DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS;
+  @Field('leyyo.core.Integer') acquireTimeoutMs = DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS;
   /**
    * `DOCUMENT_MONGODB_QUERY_TIMEOUT_MS`: from the socket limit when missing, `0` for none. A
    * tuning field.
    */
-  @Field('integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
 }

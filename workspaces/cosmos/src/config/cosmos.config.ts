@@ -43,15 +43,15 @@ export const DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
 })
 export class DocumentCosmosConfig implements DocumentCosmosOptions {
   /** `DOCUMENT_COSMOS_ENDPOINT`. */
-  @Field('text') @Sealed() endpoint!: string;
+  @Field('leyyo.core.PlainText') @Sealed() endpoint!: string;
   /** `DOCUMENT_COSMOS_KEY`. */
-  @Field('text | undefined') @Secret() @Sealed() key: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() key: string | undefined;
   /** `DOCUMENT_COSMOS_DATABASE`. */
-  @Field('text') @Sealed() database!: string;
+  @Field('leyyo.core.PlainText') @Sealed() database!: string;
   /** `DOCUMENT_COSMOS_CONTAINER`. */
-  @Field('text | undefined') @Sealed() container: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() container: string | undefined;
   /** `DOCUMENT_COSMOS_SCAN_LIMIT`. */
-  @Field('integer | undefined') scanLimit: number | undefined;
+  @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
   /** `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`: 60000 by default, `0` for the SDK's own. A tuning field. */
-  @Field('integer') requestTimeoutMs = DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS;
+  @Field('leyyo.core.Integer') requestTimeoutMs = DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS;
 }
