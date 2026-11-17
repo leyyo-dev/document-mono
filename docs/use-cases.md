@@ -1,0 +1,226 @@
+# Use cases
+
+The reasons behind the features of leyyo/document-mono, written down so the examples, the tutorials
+and the getting-started guide (Phase 6 of `todo.md` in leyyo/common-mono) can tell the story behind
+each API. One section per feature: the situation a team meets, what a NestJS team does about it
+today, what Leyyo offers, and what it brings. The design is in `design.md`.
+
+## Five document stores behind one API (2026-11-07)
+
+**Situation.** One product runs on Couchbase, a customer insists on MongoDB, the cloud team prefers
+Firestore, DynamoDB or Cosmos DB. Each SDK has its own read, write, CAS, query and transaction
+model, so code written for one is rewritten for the next.
+
+**In NestJS.** `@nestjs/mongoose` is the only official module, and it wraps Mongoose, which runs on
+MongoDB only. Couchbase, Firestore, DynamoDB and Cosmos DB are used through their SDKs in custom
+providers, each with its own model.
+
+**What Leyyo offers.** `@leyyo/document` gives every store the same collections: `get`,
+`getMany`, `insert`, `replace`, `patch` and `remove` with a CAS, `increment`, `find`, `count` and
+`aggregate` over one query AST, `ensureIndex` and `transaction`. Drivers exist for Couchbase,
+MongoDB, Firestore, DynamoDB and Cosmos DB.
+
+```ts
+DocumentCouchbase.create().configure(DOCUMENT_COUCHBASE_CONFIG).attach(); // DOCUMENT_COUCHBASE_*
+
+const orders = documents.get().collection('orders');
+const found = await orders.get('o-1');
+await orders.replace('o-1', { ...found?.value, status: 'paid' }, { cas: found?.cas });
+const late = await orders.find({
+  where: [{ path: 'status', op: 'eq', values: ['open'] }],
+  orderBy: [{ path: 'createdAt', direction: 'asc' }],
+  limit: 20,
+});
+```
+
+**What it brings.**
+
+- Code written once runs on five stores; switching is a setup line.
+- The operators are those of the list endpoints (`pag`), so a filter from a front end maps to a
+  query without translation.
+- Optimistic writes everywhere: a changed document is `DocumentChangedError`, whatever the store
+  calls its CAS (`_etag`, a version attribute, an update time).
+
+## One query AST, run natively, the rest over a bounded scan (2026-11-07)
+
+**Situation.** Firestore cannot do `ends`, `contains` or most sorts; DynamoDB cannot sort or group
+outside one partition. A caller passing the filters of a list endpoint cannot know which ones the
+store supports.
+
+**In NestJS.** The team learns the limits of each store and writes the missing parts in code,
+often by reading whole collections into memory without a limit.
+
+**What Leyyo offers.** Each driver says which conditions, orders and groups its store runs; the
+base runs the rest over a scan with one evaluator (`documentMatcher`) that has the same semantics
+as the stores. A scan reads at most `scanLimit` documents (10 000 by default; `0` refuses every
+scan) and then fails with `DocumentScanLimitError` (422).
+
+**What it brings.**
+
+- Every query gives the same answer on every store; the shared suite checks the scan path too.
+- A query too wide for its store fails clearly instead of reading a million billed documents.
+- The first scan of each query shape is logged once, so developers see which filters to index.
+
+## Transactions on stores without interactive transactions (2026-11-07)
+
+**Situation.** A record and its unique keys must be written together. Firestore wants every read
+before any write; DynamoDB has only `TransactWriteItems`; Cosmos DB keeps a transaction inside one
+partition.
+
+**In NestJS.** Each SDK's transaction API is used directly, with its rules spread through the
+service code.
+
+**What Leyyo offers.** One `transaction(work)` for every store. Firestore, DynamoDB and Cosmos DB
+run it on `BufferedTransaction`: reads go out at once and remember their CAS, writes are queued
+and committed atomically with preconditions; documents only read are checked too.
+
+```ts
+const users = store.collection('users');
+const emails = store.collection('unique_emails');
+await store.transaction(async (tx) => {
+  const user = await tx.get(users, 'u1');
+  if (user !== undefined) {
+    await tx.replace(users, user, { ...user.value, email }); // under the CAS it read
+    await tx.insert(emails, email, { id: 'u1' });
+  }
+});
+```
+
+**What it brings.**
+
+- The same transactional code on every store; a taken key is `DocumentExistsError`, a changed one
+  `DocumentChangedError`, at the commit.
+- Store limits that are mistakes in the code (over 100 items on DynamoDB, two partitions on Cosmos
+  DB) are developer errors with a fix, not runtime surprises.
+
+## Cosmos DB: one container, transactions inside a partition (2026-11-07, todo [4])
+
+**Situation.** A Cosmos DB container per collection, partitioned by id, cannot hold two documents in
+one transaction, which leyyo/entity-mono needs for every write.
+
+**In NestJS.** The Azure SDK; the partition design is the team's.
+
+**What Leyyo offers.** A store has one container partitioned by `/pk`; a `partitioner` given to
+`.native(...)` gives each document its value, so a transaction may span collections within one
+value. A sort that needs a composite index fails with a developer error whose `fix` gives the
+index. The shared suite passes on the Linux emulator; it has not been run on a real account yet
+(todo [4]).
+
+**What it brings.**
+
+- Transactions on Cosmos DB, with the partition chosen by the application (a tenant, for example).
+- No silent scans behind a missing index.
+
+## Busy is not down: one set of error classes (2026-11-15)
+
+**Situation.** A throttled DynamoDB table, a Couchbase timeout and a lost MongoDB connection look
+alike to a caller, but only the last should mark the store down and fail every call until it comes
+back.
+
+**In NestJS.** Each SDK throws its own errors (`ThrottlingException`, `RESOURCE_EXHAUSTED`, 429 of
+Cosmos DB, `MongoNetworkError`); mapping them is left to every team.
+
+**What Leyyo offers.** Every driver maps its errors to the same classes: `DocumentUnavailableError`
+(503) only when the store cannot be reached, `DocumentQuotaError` (429) for throttling,
+`DocumentTimeoutError` (504), `DocumentConflictError` (409), `DocumentAuthenticationError`.
+Couchbase's ambiguous timeout carries `isAmbiguous: true`. `mapError(e, op)` is public.
+
+**What it brings.**
+
+- A load spike slows callers down without taking the store out.
+- A caller knows when a write may have happened and must not be repeated blindly.
+- Throttled `getMany` keys on DynamoDB are asked again with backoff before failing.
+
+## Timeouts that stop the server side too (2026-11-16)
+
+**Situation.** The client gives up on a slow query, but `mongod` keeps running it; a forgotten
+timeout lets a caller wait forever.
+
+**In NestJS.** The SDK defaults, which differ per store and are often "no limit".
+
+**What Leyyo offers.** Every driver has a default ceiling on its calls, a tuning field of its
+config. MongoDB queries carry `maxTimeMS`, Couchbase sends its query timeout to the query service,
+Firestore's deadlines reach the server.
+
+**What it brings.**
+
+- No call waits forever, and no query runs on behind a caller that left.
+- The settings are range-checked at `.attach()` (`leyyo.document.invalid-options`).
+
+## Regular expressions from users, checked (2026-11-16)
+
+**Situation.** A list filter takes a pattern from the browser. An expression like `(a+)+` can stall
+a store that backtracks.
+
+**In NestJS.** Usually passed to `$regex` as it is.
+
+**What Leyyo offers.** A regular expression runs only on a condition the calling code marked
+`isRegexAllowed`; one that does not compile is `DocumentRegexInvalidError`, one with a repeated
+group that repeats or alternates `DocumentRegexUnsafeError`, both 422.
+
+**What it brings.**
+
+- A cheap structural guard against catastrophic backtracking, on every store.
+
+## Unique and list indexes where the store has them (2026-11-07, 2026-11-13)
+
+**Situation.** Some stores enforce unique indexes and index list elements, others do not; a caller
+needs to know which.
+
+**In NestJS.** Mongoose schema indexes for MongoDB; elsewhere by hand.
+
+**What Leyyo offers.** `ensureIndex` with `unique` (MongoDB and the memory store enforce it and say
+so in `hasUniqueIndexes`; a duplicate is `DocumentExistsError` with `index`) and `isList` (a
+Couchbase array index, a MongoDB multikey index). Collections and indexes are made by their callers,
+for example leyyo/entity-mono's `leyyo run entity.schema`, never on connect.
+
+**What it brings.**
+
+- `intersects` and `includes` filters use an index on Couchbase (checked with `EXPLAIN`).
+- Capabilities a caller can read instead of guessing.
+
+## A memory store and a shared suite for every driver
+
+**Situation.** Tests of code that uses a document store need a store that behaves like the real
+one, and five drivers must not drift apart.
+
+**In NestJS.** `mongodb-memory-server` runs a real MongoDB for tests; the other stores have
+emulators or nothing.
+
+**What Leyyo offers.** `DocumentMemory` of `@leyyo/document/testing` is a full store on the same
+evaluator; `documentSuite` and `documentUniqueSuite` are the tests every driver passes, run on the
+memory store always and on the real servers when their keys are set.
+
+**What it brings.**
+
+- Fast unit tests with the semantics of production.
+- A new driver is done when it passes the suite.
+
+## Health, metrics and optional stores
+
+**Situation.** A store should appear in readiness checks and metrics, and a store the application
+can live without should not stop its start.
+
+**In NestJS.** `@nestjs/terminus` has a Mongoose indicator; the other stores and the metrics are
+written by hand.
+
+**What Leyyo offers.** `DocumentHost` registers a health check per store and `documentMetrics`
+counts operations (`document_operations_total`, `document_operation_duration_seconds`);
+`.optional()` lets the application start without a store and retries it in the background.
+
+**What it brings.**
+
+- Readiness, metrics and graceful degradation without wiring, the same on every store.
+
+## DynamoDB queries through indexes (planned, todo [5])
+
+Today DynamoDB answers with filtered scans, bounded by `scanLimit`. Queries on a global secondary
+index (`Query` instead of `Scan`) when a condition names its key are planned; until then
+`ensureIndex` creates nothing on DynamoDB.
+
+## At parity with NestJS
+
+- MongoDB itself: `@nestjs/mongoose` gives a mature model layer on MongoDB (schemas, populate,
+  middleware); leyyo/orm-mono's `@leyyo/orm-mongoose` keeps it for teams that want it.
+- Named connections opened by the lifecycle and a `native` client for anything the base does not
+  cover.
