@@ -82,7 +82,7 @@ export interface DocumentSplit {
 
 const NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 const MAX_KEY_BYTES = 250;
-const log = logger.named('leyyo.document');
+const log = logger.named('leyyo.document.DocumentCollection');
 // The shapes of scans logged so far: one line per shape and process.
 const announced = new Set<string>();
 
@@ -601,7 +601,7 @@ export abstract class DocumentCollection<N = unknown> {
     announced.add(shape);
     log.info('the store cannot run this query; the base scans', {
       store: this.store.name,
-      tech: this.store.tech,
+      driver: this.store.tech,
       collection: this.name,
       op,
       rest: ops,

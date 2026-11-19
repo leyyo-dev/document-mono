@@ -11,6 +11,8 @@ import { DocumentUnavailableError } from './errors/document-unavailable.error.ts
 import { documents, type DocumentPoolImpl } from './pool.ts';
 import type { DocumentBase } from './base.ts';
 
+const log = logger.named('leyyo.document.DocumentHost');
+
 /**
  * How long `DocumentHost` waits at shutdown for one store to close before it says so and goes on,
  * in milliseconds: below the 10 s core gives a shutdown hook, so a store that hangs is named in the
@@ -63,9 +65,7 @@ export class DocumentHost {
     const results = await Promise.allSettled(list.map((c) => this._closeWithin(c, timeoutMs)));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
-        logger
-          .named(this)
-          .warn('A document store failed to close', r.reason, { store: list[index]?.name });
+        log.warn('A document store failed to close', r.reason, { store: list[index]?.name });
       }
     });
   }
@@ -94,7 +94,7 @@ export class DocumentHost {
       if (!wait.isLate) {
         throw e;
       }
-      logger.named(this).warn('A document store failed to close', e, fields);
+      log.warn('A document store failed to close', e, fields);
     });
     try {
       await Promise.race([closed, late]);
@@ -102,12 +102,10 @@ export class DocumentHost {
       clearTimeout(timer);
     }
     if (wait.isLate) {
-      logger
-        .named(this)
-        .warn('A document store did not close in time; it goes on closing in the background', {
-          ...fields,
-          timeoutMs,
-        });
+      log.warn('A document store did not close in time; it goes on closing in the background', {
+        ...fields,
+        timeoutMs,
+      });
     }
   }
 
