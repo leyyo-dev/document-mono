@@ -40,6 +40,7 @@ transactions. Each workspace versions on its own.
 | firestore | `workspaces/firestore` | `@leyyo/document-firestore` | the Firestore driver: native filters, the rest scanned        |
 | dynamodb  | `workspaces/dynamodb`  | `@leyyo/document-dynamodb`  | the DynamoDB driver: filtered scans, conditional transactions |
 | cosmos    | `workspaces/cosmos`    | `@leyyo/document-cosmos`    | the Azure Cosmos DB (NoSQL API) driver                        |
+| migrate   | `workspaces/migrate`   | `@leyyo/document-migrate`   | migrations and seeds of the stores, on `@leyyo/migrate`       |
 
 ## Commands
 

@@ -1,0 +1,76 @@
+import { documents, type DocumentBase } from '@leyyo/document';
+import {
+  createStepBooks,
+  migrateRunner,
+  type MigrateArea,
+  type MigrateReport,
+} from '@leyyo/migrate';
+import { DocumentMigrateTarget } from './document-target.ts';
+
+const books = createStepBooks<DocumentBase>('document');
+
+/**
+ * The migrations of the document stores, written in code:
+ * `documentMigrations.define({ connection, version, name, up })`. A step gets the store and
+ * makes collections, indexes and the data that must be complete (a backfill).
+ */
+export const documentMigrations = books.migrations;
+
+/**
+ * The seeds of the document stores, written in code:
+ * `documentSeeds.define({ connection, environments, version, name, run })`.
+ */
+export const documentSeeds = books.seeds;
+
+/**
+ * The document area of `@leyyo/migrate`: the attached stores of `@leyyo/document` and their steps
+ * in code (no files: a step of a document store is TypeScript), under a lease per store.
+ */
+export const documentArea: MigrateArea<DocumentBase, DocumentBase> = {
+  area: 'document',
+  migrations: documentMigrations,
+  seeds: documentSeeds,
+  /**
+   *
+   */
+  connections: () => documents.list(),
+  /**
+   *
+   */
+  target: (store) => new DocumentMigrateTarget(store),
+};
+
+/** Runs the migrations and the seeds of the attached document stores. */
+export interface DocumentMigrate {
+  /**
+   * Applies the pending migrations: of the stores `args` names (`--<tech> [name]`, repeated; the
+   * name `main` when it is left out), or of every attached store that has migrations. The stores
+   * run one after another; each holds its lease while it runs.
+   * @throws {DeveloperError} the developer errors of `migrateRunner.run` of `@leyyo/migrate`.
+   * @throws {MigrateLockTimeoutError} when another process held a store's lease too long.
+   * @throws {BaseError} the error of a failing step; the steps before it stay applied.
+   */
+  migrate(args?: readonly string[]): Promise<readonly MigrateReport[]>;
+  /**
+   * Applies the pending seeds of `DEPLOY_ENV`, selected as `migrate` selects.
+   * @throws {DeveloperError} the developer errors of `migrate`.
+   * @throws {BaseError} the error of a failing step; the steps before it stay applied.
+   */
+  seed(args?: readonly string[]): Promise<readonly MigrateReport[]>;
+}
+
+class DocumentMigrateImpl implements DocumentMigrate {
+  migrate(args: readonly string[] = []): Promise<readonly MigrateReport[]> {
+    return migrateRunner.run(documentArea, 'migration', args);
+  }
+
+  seed(args: readonly string[] = []): Promise<readonly MigrateReport[]> {
+    return migrateRunner.run(documentArea, 'seed', args);
+  }
+}
+
+/** The migrations and the seeds of the attached document stores. */
+export const documentMigrate: DocumentMigrate = new DocumentMigrateImpl();
+
+// `leyyo run document.migrate` and `leyyo run document.seed` (`leyyo migrate document`).
+migrateRunner.defineTasks(documentArea);

@@ -212,6 +212,33 @@ counts operations (`document_operations_total`, `document_operation_duration_sec
 
 - Readiness, metrics and graceful degradation without wiring, the same on every store.
 
+## Migrations and seeds of a document store: `@leyyo/document-migrate` (2026-11-20)
+
+**Situation.** Velo's product content lives in MongoDB. A new filter by category needs an index,
+and the test environment needs demo bikes. Both must ship with the code, run once, and run in one
+of the pods that start together.
+
+**In NestJS.** A separate tool (migrate-mongo, umzug) with its own history and CLI; many teams
+call `createIndex` at startup in every pod.
+
+**What Leyyo offers.** `documentMigrations.define({ connection, version, name, up })` and
+`documentSeeds.define(...)` on the engine of `@leyyo/migrate`: the history in a
+`leyyo_migrations` collection of each store, one pod at a time through a lease document, `leyyo
+migrate document --mongodb`, `DOCUMENT_MIGRATE_ON_START` (`leyyo start --migrate`).
+
+**What it brings.**
+
+- The same rules as the SQL migrations: by version, once, a step gone is a warning.
+- The same API on MongoDB, Couchbase, Firestore, DynamoDB and Cosmos DB: the lease uses only an
+  insert that fails when the key is taken and a replace guarded by the CAS.
+- A pod that died while it held the lease does not block the next start: its lease runs out.
+
+**Why it is shaped this way.** Steps are TypeScript only (the user, 2026-11-20): an index or a
+collection is one call of the store's API, and a common file format for five stores would be a
+language of its own. A store has no transaction across collections and indexes, so steps are
+written to run again; changes of the shape of records stay lazy where they can (the `upgrades`
+of `@leyyo/entity`, on read).
+
 ## DynamoDB queries through indexes (planned, todo [5])
 
 Today DynamoDB answers with filtered scans, bounded by `scanLimit`. Queries on a global secondary
