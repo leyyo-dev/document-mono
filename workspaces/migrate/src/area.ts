@@ -5,7 +5,7 @@ import {
   type MigrateArea,
   type MigrateReport,
 } from '@leyyo/migrate';
-import { DocumentMigrateTarget } from './document-target.ts';
+import { DocumentMigrateTarget } from './migrate-target.ts';
 
 const books = createStepBooks<DocumentBase>('document');
 
@@ -30,13 +30,9 @@ export const documentArea: MigrateArea<DocumentBase, DocumentBase> = {
   area: 'document',
   migrations: documentMigrations,
   seeds: documentSeeds,
-  /**
-   *
-   */
+  /** The attached connections of the area. */
   connections: () => documents.list(),
-  /**
-   *
-   */
+  /** The target of a connection: its lock, its history and how a step runs. */
   target: (store) => new DocumentMigrateTarget(store),
 };
 

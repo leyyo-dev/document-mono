@@ -13,5 +13,5 @@ export {
   DocumentMigrateConfig,
   DocumentSeedConfig,
 } from './config.ts';
-export { DOCUMENT_MIGRATE_COLLECTION, DocumentMigrateTarget } from './document-target.ts';
+export { DOCUMENT_MIGRATE_COLLECTION, DocumentMigrateTarget } from './migrate-target.ts';
 export { DocumentMigrateHost, DocumentSeedHost } from './host.ts';

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-migrate",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Migrations and seeds of the document stores of @leyyo/document: steps in code, a history collection and a lease",
   "keywords": [
     "leyyo",

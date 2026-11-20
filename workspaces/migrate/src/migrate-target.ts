@@ -103,9 +103,7 @@ export class DocumentMigrateTarget implements MigrateTarget<DocumentBase> {
     this.name = _store.name;
   }
 
-  /**
-   *
-   */
+  /** Holds the lock of the connection while `work` runs, with the history created when it is missing. */
   async locked<T>(work: (session: MigrateSession<DocumentBase>) => Promise<T>): Promise<T> {
     const collection = this._store.collection(DOCUMENT_MIGRATE_COLLECTION);
     await collection.ensureCollection();
