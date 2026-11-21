@@ -16,13 +16,31 @@ interface DocumentCallOptions<T> {
   /** Whether a read found something; `false` is measured as `not-found`. */
   readonly isFound?: (value: T) => boolean;
 }
-
 /** Runs the calls of the stores and their collections the same way. */
-class DocumentCalls {
+export interface DocumentCalls {
   /**
    * Runs a call and measures it on `documentMetrics`. While an optional store is down, it fails
    * at once.
    */
+  run<T>(
+    target: DocumentCallTarget,
+    op: string,
+    call: () => Promise<T>,
+    options?: DocumentCallOptions<T>,
+  ): Promise<T>;
+  /**
+   * Runs a call, maps its error and tells the state of an optional store the result. An error that
+   * `own` gives is rethrown as it is.
+   */
+  guarded<T>(
+    target: DocumentCallTarget,
+    op: string,
+    call: () => Promise<T>,
+    own?: () => { error: unknown } | undefined,
+  ): Promise<T>;
+}
+
+class DocumentCallsImpl implements DocumentCalls {
   async run<T>(
     target: DocumentCallTarget,
     op: string,
@@ -51,10 +69,6 @@ class DocumentCalls {
     }
   }
 
-  /**
-   * Runs a call, maps its error and tells the state of an optional store the result. An error that
-   * `own` gives is rethrown as it is.
-   */
   async guarded<T>(
     target: DocumentCallTarget,
     op: string,
@@ -88,4 +102,4 @@ class DocumentCalls {
 }
 
 /** The runner of every store and collection call. */
-export const documentCalls = new DocumentCalls();
+export const documentCalls: DocumentCalls = new DocumentCallsImpl();

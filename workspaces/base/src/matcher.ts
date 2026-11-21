@@ -20,25 +20,45 @@ export interface DocumentSelectTree {
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /**
  * The query AST evaluated in JavaScript, with the semantics of `DocumentCondition`: the memory
  * store answers every query with it, and the base runs with it what a driver's store cannot (the
  * scan path of `DocumentCollection`). Queries are checked before they get here.
  */
-export class DocumentMatcher {
-  // The pattern of each `matches` condition, compiled once for all the documents of a query.
-  private readonly _patterns = new WeakMap<DocumentCondition, DocumentPattern>();
-
+export interface DocumentMatcher {
   /** Whether a document matches every part of the conditions. */
-  matches(value: DocumentValue, where: readonly DocumentWhere[]): boolean {
-    return where.every((part) => this._part(value, part));
-  }
-
+  matches(value: DocumentValue, where: readonly DocumentWhere[]): boolean;
   /**
    * The order of two documents by the sort keys, in the collation of SQL++: missing, null,
    * false, true, numbers, strings (by UTF-16 code unit), arrays, objects.
    */
+  compare(a: DocumentValue, b: DocumentValue, orderBy: readonly DocumentOrder[]): number;
+  /**
+   * The selected paths as a tree: a leaf (`true`) takes the whole value, a branch its own
+   * selected paths. A path inside another one adds nothing: `['a', 'a.b']` is `{ a: true }`.
+   */
+  selectTree(select: readonly string[]): DocumentSelectTree;
+  /** The selected paths without those inside another one: `['a', 'a.b', 'c.d']` is `['a', 'c.d']`. */
+  selectPaths(select: readonly string[]): string[];
+  /** The body with only the selected paths (see `DocumentQuery.select`). */
+  project(value: DocumentValue, select: readonly string[]): DocumentValue;
+  /** The items of the window: `offset` skipped, at most `limit` kept. */
+  window<T>(items: readonly T[], offset?: unknown, limit?: number): T[];
+  /**
+   * The groups of the documents (which already match the query's conditions): grouped, valued,
+   * kept by HAVING, sorted and cut to the window, with how many groups match in all.
+   */
+  group(values: readonly DocumentValue[], query: DocumentGroupQuery): DocumentGroupResult;
+}
+
+class DocumentMatcherImpl implements DocumentMatcher {
+  // The pattern of each `matches` condition, compiled once for all the documents of a query.
+  private readonly _patterns = new WeakMap<DocumentCondition, DocumentPattern>();
+
+  matches(value: DocumentValue, where: readonly DocumentWhere[]): boolean {
+    return where.every((part) => this._part(value, part));
+  }
+
   compare(a: DocumentValue, b: DocumentValue, orderBy: readonly DocumentOrder[]): number {
     for (const order of orderBy) {
       const x = this._valueAt(a, order.path);
@@ -54,10 +74,6 @@ export class DocumentMatcher {
     return 0;
   }
 
-  /**
-   * The selected paths as a tree: a leaf (`true`) takes the whole value, a branch its own
-   * selected paths. A path inside another one adds nothing: `['a', 'a.b']` is `{ a: true }`.
-   */
   selectTree(select: readonly string[]): DocumentSelectTree {
     const tree: DocumentSelectTree = {};
     for (const path of [...select].sort((a, b) => a.split('.').length - b.split('.').length)) {
@@ -79,7 +95,6 @@ export class DocumentMatcher {
     return tree;
   }
 
-  /** The selected paths without those inside another one: `['a', 'a.b', 'c.d']` is `['a', 'c.d']`. */
   selectPaths(select: readonly string[]): string[] {
     const paths = (tree: DocumentSelectTree, prefix: string): string[] =>
       Object.entries(tree).flatMap(([key, node]) =>
@@ -88,7 +103,6 @@ export class DocumentMatcher {
     return paths(this.selectTree(select), '');
   }
 
-  /** The body with only the selected paths (see `DocumentQuery.select`). */
   project(value: DocumentValue, select: readonly string[]): DocumentValue {
     const pick = (from: Record<string, unknown>, tree: DocumentSelectTree): DocumentValue => {
       const picked: DocumentValue = {};
@@ -111,15 +125,10 @@ export class DocumentMatcher {
     return pick(value, this.selectTree(select));
   }
 
-  /** The items of the window: `offset` skipped, at most `limit` kept. */
   window<T>(items: readonly T[], offset = 0, limit?: number): T[] {
     return items.slice(offset, limit === undefined ? undefined : offset + limit);
   }
 
-  /**
-   * The groups of the documents (which already match the query's conditions): grouped, valued,
-   * kept by HAVING, sorted and cut to the window, with how many groups match in all.
-   */
   group(values: readonly DocumentValue[], query: DocumentGroupQuery): DocumentGroupResult {
     const byKey = new Map<string, { keys: unknown[]; docs: DocumentValue[] }>();
     for (const doc of values) {
@@ -327,4 +336,4 @@ export class DocumentMatcher {
 }
 
 /** The query AST evaluated in JavaScript. */
-export const documentMatcher = new DocumentMatcher();
+export const documentMatcher: DocumentMatcher = new DocumentMatcherImpl();

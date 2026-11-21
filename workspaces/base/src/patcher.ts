@@ -1,14 +1,17 @@
 import type { DocumentPatch, DocumentValue } from './collection.ts';
-
 /**
  * Applies a patch to a body in memory, for the stores that cannot patch on the server (DynamoDB,
  * Cosmos DB, Firestore, the memory store).
  */
-export class DocumentPatcher {
+export interface DocumentPatcher {
   /**
    * A copy of `value` after `patch`: set paths are created, a parent that is not an object is
    * replaced; unset paths that do not exist are skipped. `value` stays as it is.
    */
+  apply(value: DocumentValue, patch: DocumentPatch): DocumentValue;
+}
+
+class DocumentPatcherImpl implements DocumentPatcher {
   apply(value: DocumentValue, patch: DocumentPatch): DocumentValue {
     const next = structuredClone(value);
     for (const [path, v] of Object.entries(patch.set ?? {})) {
@@ -41,4 +44,4 @@ export class DocumentPatcher {
 }
 
 /** The patcher of the stores that patch in memory. */
-export const documentPatcher = new DocumentPatcher();
+export const documentPatcher: DocumentPatcher = new DocumentPatcherImpl();

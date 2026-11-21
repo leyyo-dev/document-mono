@@ -39,13 +39,13 @@ export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export type { DocumentHook } from './hooks.ts';
 export { DOCUMENT_CLOSE_TIMEOUT_MS, DocumentHost } from './host.ts';
 export { DOCUMENT_MAX_TIMER_MS, documentLimits, type DocumentLimits } from './limits.ts';
-export { DocumentMatcher, documentMatcher, type DocumentSelectTree } from './matcher.ts';
+export { type DocumentMatcher, documentMatcher, type DocumentSelectTree } from './matcher.ts';
 export { documentMetrics, type DocumentMetrics, type DocumentResult } from './metrics.ts';
-export { DocumentPatcher, documentPatcher } from './patcher.ts';
+export { type DocumentPatcher, documentPatcher } from './patcher.ts';
 export { documents, type DocumentPool } from './pool.ts';
 export {
   DOCUMENT_PATTERN_MAX_LENGTH,
-  QueryCheck,
+  type QueryCheck,
   queryCheck,
   type DocumentAny,
   type DocumentOr,

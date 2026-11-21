@@ -294,13 +294,54 @@ const ORDER_OPS: ReadonlySet<DocumentOp> = new Set([
 ]);
 
 const SEGMENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
 /** Checks queries before a driver sees them, so drivers can trust paths and values. */
-export class QueryCheck {
+export interface QueryCheck {
   /**
    * Checks a path: dotted segments of letters, digits and `_`, not starting with a digit.
    * @throws {DeveloperError} `leyyo.document.invalid-path`.
    */
+  path(path: string): string[];
+  /**
+   * Checks the conditions, the order and the window of a query.
+   * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`,
+   * `leyyo.document.invalid-window`.
+   */
+  query(query: DocumentQuery): void;
+  /**
+   * Checks a query of groups: its conditions, paths, value names (letters, digits and `_`, each
+   * once), functions, HAVING on known values with numbers only, sort keys and window.
+   * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`,
+   * `leyyo.document.invalid-group`, `leyyo.document.invalid-window`.
+   */
+  group(query: DocumentGroupQuery): void;
+  /**
+   * Checks a part of the conditions; the conditions of an `any` need at least one, an `or` at
+   * least two branches, none empty.
+   * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`.
+   */
+  where(part: DocumentWhere): void;
+  /**
+   * Checks one condition: a known operator, the number and the types of its values.
+   * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`.
+   */
+  condition(condition: DocumentCondition): void;
+  /**
+   * The pattern of a `matches` condition: `*` and `?` as wildcards of the whole string, or the
+   * expression between slashes when the condition allows one (`isRegexAllowed`). Callers that
+   * test many texts compile it once per condition.
+   * @throws {DocumentPatternLengthError} for a value over `DOCUMENT_PATTERN_MAX_LENGTH` characters.
+   * @throws {DocumentRegexRefusedError} for a regular expression the condition does not allow.
+   * @throws {DocumentRegexInvalidError} for an allowed expression that does not compile.
+   * @throws {DocumentRegexUnsafeError} for an allowed expression whose backtracking can grow
+   * exponentially (a repeated group that repeats or has alternatives).
+   */
+  pattern(
+    condition: Pick<DocumentCondition, 'values' | 'isRegexAllowed'> &
+      Partial<Pick<DocumentCondition, 'path' | 'op'>>,
+  ): DocumentPattern;
+}
+
+class QueryCheckImpl implements QueryCheck {
   path(path: string): string[] {
     const segments = path.split('.');
     if (!segments.every((s) => SEGMENT.test(s))) {
@@ -317,11 +358,6 @@ export class QueryCheck {
     return segments;
   }
 
-  /**
-   * Checks the conditions, the order and the window of a query.
-   * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`,
-   * `leyyo.document.invalid-window`.
-   */
   query(query: DocumentQuery): void {
     for (const part of query.where ?? []) {
       this.where(part);
@@ -350,12 +386,6 @@ export class QueryCheck {
     }
   }
 
-  /**
-   * Checks a query of groups: its conditions, paths, value names (letters, digits and `_`, each
-   * once), functions, HAVING on known values with numbers only, sort keys and window.
-   * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`,
-   * `leyyo.document.invalid-group`, `leyyo.document.invalid-window`.
-   */
   group(query: DocumentGroupQuery): void {
     this.query({
       ...(query.where === undefined ? {} : { where: query.where }),
@@ -443,11 +473,6 @@ export class QueryCheck {
     }
   }
 
-  /**
-   * Checks a part of the conditions; the conditions of an `any` need at least one, an `or` at
-   * least two branches, none empty.
-   * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`.
-   */
   where(part: DocumentWhere): void {
     if ('or' in part) {
       if (part.or.length < 2 || part.or.some((b) => b.length === 0)) {
@@ -485,10 +510,6 @@ export class QueryCheck {
     }
   }
 
-  /**
-   * Checks one condition: a known operator, the number and the types of its values.
-   * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`.
-   */
   condition(condition: DocumentCondition): void {
     this.path(condition.path);
     const { op } = condition;
@@ -532,16 +553,6 @@ export class QueryCheck {
     }
   }
 
-  /**
-   * The pattern of a `matches` condition: `*` and `?` as wildcards of the whole string, or the
-   * expression between slashes when the condition allows one (`isRegexAllowed`). Callers that
-   * test many texts compile it once per condition.
-   * @throws {DocumentPatternLengthError} for a value over `DOCUMENT_PATTERN_MAX_LENGTH` characters.
-   * @throws {DocumentRegexRefusedError} for a regular expression the condition does not allow.
-   * @throws {DocumentRegexInvalidError} for an allowed expression that does not compile.
-   * @throws {DocumentRegexUnsafeError} for an allowed expression whose backtracking can grow
-   * exponentially (a repeated group that repeats or has alternatives).
-   */
   pattern(
     condition: Pick<DocumentCondition, 'values' | 'isRegexAllowed'> &
       Partial<Pick<DocumentCondition, 'path' | 'op'>>,
@@ -666,4 +677,4 @@ export class QueryCheck {
 }
 
 /** Checks queries before a driver sees them. */
-export const queryCheck = new QueryCheck();
+export const queryCheck: QueryCheck = new QueryCheckImpl();
