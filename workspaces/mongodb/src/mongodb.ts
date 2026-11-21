@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { BaseError, closing, DeveloperError } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
@@ -300,7 +300,11 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
       opened = new MongoClient(url, { ...client, ...auth, ...limits });
       await opened.connect();
     } catch (e) {
-      await opened?.close().catch(() => undefined);
+      await closing.quietly(() => opened?.close(), {
+        area: 'document',
+        tech: 'mongodb',
+        what: 'client of a failed connect',
+      });
       // At connect a timeout means the server cannot be reached; so does a failed DNS lookup.
       if (
         UNAVAILABLE.some((cls) => e instanceof cls) ||

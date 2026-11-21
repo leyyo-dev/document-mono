@@ -44,7 +44,7 @@ export class DocumentHost {
           area: 'document',
           name: c.name,
           open: () => c.connect(),
-          probe: () => (c.isConnected ? c.ping() : c.connect()),
+          probe: () => connections.probe(c),
           unavailable: () => new DocumentUnavailableError({ store: c.name, op: 'down' }),
         }),
       ),
