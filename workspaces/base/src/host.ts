@@ -8,7 +8,7 @@ import {
   healthChecks,
 } from '@leyyo/core';
 import { DocumentUnavailableError } from './errors/document-unavailable.error.ts';
-import { documents, type DocumentPoolImpl } from './pool.ts';
+import { documents } from './pool.ts';
 import type { DocumentBase } from './base.ts';
 
 const log = logger.named('leyyo.document.DocumentHost');
@@ -21,7 +21,6 @@ const log = logger.named('leyyo.document.DocumentHost');
 export const DOCUMENT_CLOSE_TIMEOUT_MS = 8_000;
 
 // The pool with the methods the package uses itself.
-const storePool = documents as DocumentPoolImpl;
 
 /**
  * Puts the document stores into the lifecycle: they open at bootstrap and close at shutdown.
@@ -37,9 +36,9 @@ export class DocumentHost {
    */
   @OnBootstrap()
   async connect(): Promise<void> {
-    storePool.verify();
+    documents.$leyyo.verify();
     await Promise.all(
-      storePool.list().map((c) =>
+      documents.list().map((c) =>
         connections.open({
           area: 'document',
           name: c.name,
@@ -61,7 +60,7 @@ export class DocumentHost {
   @OnShutdown()
   async close(timeoutMs: number = DOCUMENT_CLOSE_TIMEOUT_MS): Promise<void> {
     connections.stop('document');
-    const list = storePool.list();
+    const list = documents.list();
     const results = await Promise.allSettled(list.map((c) => this._closeWithin(c, timeoutMs)));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
@@ -111,7 +110,7 @@ export class DocumentHost {
 
   /** A non-critical check per store, `document-<name>`, registered once per process. */
   private _registerChecks(): void {
-    for (const connection of storePool.list()) {
+    for (const connection of documents.list()) {
       const name = `document-${connection.name}`;
       if (!healthChecks.has(name)) {
         healthChecks.register({

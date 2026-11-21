@@ -11,10 +11,9 @@ import {
 } from '@leyyo/core';
 import type { DocumentHook } from './hooks.ts';
 import { DOCUMENT_DEFAULT_NAME, type DocumentBase, type DocumentSettings } from './base.ts';
-import { documents, type DocumentPoolImpl } from './pool.ts';
+import { documents } from './pool.ts';
 
 // The pool with the methods the package uses itself.
-const storePool = documents as DocumentPoolImpl;
 
 /** Creates a store from where its settings come from, its name and `.native(...)`. */
 export type DocumentFactory<D extends DocumentBase, O extends object, C extends object, L> = (
@@ -77,7 +76,7 @@ export class DocumentSetup<
       owner: '@leyyo/document',
       skipCreator: true,
     });
-    storePool.track(this);
+    documents.$leyyo.track(this);
   }
 
   /**
@@ -149,7 +148,7 @@ export class DocumentSetup<
     this._assertOpen();
     attachGuard.check({ kind: 'document store', name: this._name, owner: '@leyyo/document' });
     const store = this._build();
-    storePool.add(this, store);
+    documents.$leyyo.add(this, store);
     return store;
   }
 
@@ -162,7 +161,7 @@ export class DocumentSetup<
       build: () => {
         this._assertOpen();
         const store = this._build();
-        storePool.untrack(this);
+        documents.$leyyo.untrack(this);
         return store;
       },
     };
