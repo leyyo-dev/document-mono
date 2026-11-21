@@ -1,12 +1,13 @@
 import {
   attachGuard,
-  connections,
-  DeveloperError,
-  sourceSettings,
   type ConfigClass,
   type ConfigRef,
+  connections,
+  DeveloperError,
   HookSet,
   type HookTransport,
+  setupChecks,
+  sourceSettings,
   type TransportHookOptions,
 } from '@leyyo/core';
 import type { DocumentHook } from './hooks.ts';
@@ -31,7 +32,7 @@ export interface DocumentSetupLeyyo<D extends DocumentBase> {
    * Creates the store without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `documents`; the package opens and closes it.
    * @throws {DeveloperError} `leyyo.document.missing-options`, `leyyo.document.no-config`,
-   * `leyyo.document.attached`.
+   * `leyyo.core.setup.attached`.
    */
   build(): D;
 }
@@ -84,7 +85,7 @@ export class DocumentSetup<
    * bootstrap from the environment and the config files: the FQN token (`DOCUMENT_MONGODB_CONFIG`), the
    * config class, or an arrow returning it. A store named other than `main` reads
    * `<PREFIX>_<NAME>_*` (`DOCUMENT_MONGODB_ORDERS_URL`).
-   * @throws {DeveloperError} `leyyo.document.repeated-option`, `leyyo.document.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   configure(value: O | ConfigRef<C>): this {
     this._assertOpen();
@@ -96,7 +97,7 @@ export class DocumentSetup<
   /**
    * The library's own options, which no environment variable carries (TLS objects, timeouts of
    * the client). Leyyo's own settings win over them; the driver says which.
-   * @throws {DeveloperError} `leyyo.document.repeated-option`, `leyyo.document.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   native(options: L): this {
     this._assertOpen();
@@ -109,7 +110,7 @@ export class DocumentSetup<
    * Makes the store optional: the application starts without it. When it cannot open, it is
    * logged once as down and tried again in the background; its operations fail at once with
    * `DocumentUnavailableError` until it is back. Every store is required otherwise.
-   * @throws {DeveloperError} `leyyo.document.repeated-option`, `leyyo.document.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   optional(): this {
     this._assertOpen();
@@ -127,7 +128,7 @@ export class DocumentSetup<
    * unless one of those was attached with `override` (`docs/hooks.md` of leyyo/common-mono,
    * section 1.1). With a `digestKey`, secrets of the config go out as digests. Only the
    * application attaches.
-   * @throws {DeveloperError} `leyyo.document.attached`, `leyyo.core.pool.attach-in-construction`,
+   * @throws {DeveloperError} `leyyo.core.setup.attached`, `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package`.
    */
   hook(value: DocumentHook | HookTransport, options?: TransportHookOptions): this {
@@ -141,7 +142,7 @@ export class DocumentSetup<
    * Creates the store and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.document.missing-options` without
-   * `.configure(...)`, `leyyo.document.no-config`, `leyyo.document.attached`,
+   * `.configure(...)`, `leyyo.document.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.document.duplicate-name` and the checks of the store.
    */
   attach(): D {
@@ -197,31 +198,10 @@ export class DocumentSetup<
   }
 
   private _assertOnce(value: unknown, method: string): void {
-    if (value !== undefined) {
-      throw new DeveloperError(
-        'leyyo.document.repeated-option',
-        `.${method}() was called twice on the document setup "${this._name}"`,
-        {
-          name: this._name,
-          method,
-          hint: 'Each setup method but .hook(...) is called once; a second call would silently replace the first.',
-          fix: `Call .${method}(...) once with everything it needs, or create a second setup with another name for a second store.`,
-        },
-      );
-    }
+    setupChecks.once(value, method, { area: 'document', name: this._name });
   }
 
   private _assertOpen(): void {
-    if (this._isUsed) {
-      throw new DeveloperError(
-        'leyyo.document.attached',
-        `The document setup "${this._name}" is already attached; create a new one`,
-        {
-          name: this._name,
-          hint: 'A setup is attached once; its store is built then, so later changes would never reach it.',
-          fix: 'Call every setup method before .attach(), or create a new setup (under another name) for a second store.',
-        },
-      );
-    }
+    setupChecks.open(this._isUsed, { area: 'document', name: this._name });
   }
 }

@@ -249,7 +249,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 
 | Code                                | Message                                                                                                     |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `leyyo.document.attached`           | The document setup "<name>" is already attached; create a new one                                           |
+| `leyyo.core.setup.attached`         | The document setup "<name>" is already attached; create a new one                                           |
 | `leyyo.document.duplicate-name`     | A document store named "<name>" is already attached                                                         |
 | `leyyo.document.invalid-collection` | The collection name "<name>" of the document store "<store>" is not valid                                   |
 | `leyyo.document.invalid-condition`  | <reason> (e.g. unknown operator, any needs a condition)                                                     |
@@ -269,7 +269,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.document.no-unique-indexes`  | The document store "<store>" (<tech>) enforces no unique indexes                                            |
 | `leyyo.document.not-found`          | No document store named "<name>" is attached                                                                |
 | `leyyo.document.not-read`           | A transaction replaces or removes a record of the collection "<collection>" it did not read                 |
-| `leyyo.document.repeated-option`    | .<method>() was called twice on the document setup "<name>"                                                 |
+| `leyyo.core.setup.repeated-option`  | .<method>() was called twice on the document setup "<name>"                                                 |
 
 ## Literals
 
