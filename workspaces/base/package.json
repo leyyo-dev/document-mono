@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "The document store base of the Leyyo platform for Node.js: named stores, collections, a query AST and the shared driver tests",
   "keywords": [
     "leyyo",
