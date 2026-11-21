@@ -1,8 +1,9 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
+import { azureCredentials } from '@leyyo/cloud-azure';
 import {
   cosmos,
   DOCUMENT_COSMOS_CONFIG,
@@ -58,7 +59,20 @@ describe('[3.1] setup without a server', () => {
       registry
         .decoratorsOf(DocumentCosmosConfig, { member: field })
         .some((e) => e.def.isA(registry.get(Sealed)));
-    for (const field of ['endpoint', 'key', 'database', 'container']) {
+    for (const field of [
+      'endpoint',
+      'key',
+      'database',
+      'container',
+      'tenantId',
+      'clientId',
+      'clientSecret',
+      'clientCertificatePath',
+      'clientCertificatePassword',
+      'federatedTokenFile',
+      'managedIdentityClientId',
+      'authorityHost',
+    ]) {
       assert.equal(isSealed(field), true, field);
     }
     assert.equal(isSealed('scanLimit'), false);
@@ -83,5 +97,57 @@ describe('[3.1] setup without a server', () => {
         .some((e) => e.def.isA(registry.get(Sealed))),
       false,
     );
+  });
+
+  test('[3.1.7] the Entra ID fields of @leyyo/cloud-azure are read under DOCUMENT_COSMOS_*', () => {
+    config.load({
+      sources: [
+        testTool.source({
+          DOCUMENT_COSMOS_ENDPOINT: 'https://x.documents.azure.com/',
+          DOCUMENT_COSMOS_DATABASE: 'x',
+          DOCUMENT_COSMOS_TENANT_ID: 'tenant',
+          DOCUMENT_COSMOS_MANAGED_IDENTITY_CLIENT_ID: 'store-identity',
+        }),
+      ],
+    });
+    testMatch.like(config.get(DocumentCosmosConfig), {
+      tenantId: 'tenant',
+      managedIdentityClientId: 'store-identity',
+    });
+  });
+
+  test('[3.1.8] the account key signs when set, else the Entra ID credential', async () => {
+    const asked: unknown[] = [];
+    const credentialOf = vi.spyOn(azureCredentials, 'credentialOf').mockImplementation((o) => {
+      asked.push(o.managedIdentityClientId);
+      return {
+        getToken: () =>
+          Promise.resolve({ token: 'entra-token', expiresOnTimestamp: Date.now() + 3_600_000 }),
+      };
+    });
+    try {
+      const keyed = DocumentCosmos.create('keyed')
+        .configure({ ...OPTIONS, key: 'a2V5' })
+        .native({ client: { connectionPolicy: { requestTimeout: 500 } } })
+        .attach();
+      await assert.rejects(keyed.connect(), DocumentUnavailableError);
+      assert.deepEqual(asked, []);
+      const entra = DocumentCosmos.create('entra')
+        .configure({ ...OPTIONS, managedIdentityClientId: 'store-identity' })
+        .native({ client: { connectionPolicy: { requestTimeout: 500 } } })
+        .attach();
+      await assert.rejects(entra.connect(), DocumentUnavailableError);
+      assert.deepEqual(asked, ['store-identity']);
+    } finally {
+      credentialOf.mockRestore();
+    }
+  });
+
+  test('[3.1.9] an account key and Entra ID options together are a developer error', async () => {
+    const store = DocumentCosmos.create('both')
+      .configure({ ...OPTIONS, key: 'a2V5', clientSecret: 's', tenantId: 't', clientId: 'c' })
+      .attach();
+    const error = await testTool.rejectionOf(store.connect());
+    assert.equal((error as DeveloperError).code, 'leyyo.document.cosmos.repeated-credential');
   });
 });

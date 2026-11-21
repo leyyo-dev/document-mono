@@ -1,16 +1,16 @@
 import { Alias, Config, Field, Sealed } from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
+import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
 
 /** The FQN of `DocumentDynamodbConfig`, its token in `.configure(...)`. */
 export const DOCUMENT_DYNAMODB_CONFIG = 'leyyo.document.dynamodb.DocumentDynamodbConfig';
 
 /**
- * The options of a DynamoDB store. Credentials come from the default chain of the AWS SDK or from
- * `.native({ credentials })`.
+ * The options of a DynamoDB store: the region and the credentials of `@leyyo/cloud-aws` (keys,
+ * profile, role, web identity; the default chain of the AWS SDK without them), and those of
+ * DynamoDB. A credential provider of `.native({ credentials })` is used when the options name none.
  */
-export interface DocumentDynamodbOptions extends DocumentOptions {
-  /** The AWS region; the SDK's default when missing. */
-  readonly region?: string | undefined;
+export interface DocumentDynamodbOptions extends DocumentOptions, AwsCredentialsOptions {
   /** Another endpoint, e.g. DynamoDB Local. */
   readonly endpoint?: string | undefined;
   /** Put before every collection's table name; none when missing. */
@@ -40,18 +40,21 @@ export const DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
 /**
  * The config of a DynamoDB store, `DOCUMENT_DYNAMODB_*`, read only when a store uses it
- * (`.configure(DOCUMENT_DYNAMODB_CONFIG)`). The AWS SDK's own variables are aliases: `AWS_REGION`,
- * and `AWS_ENDPOINT_URL_DYNAMODB` or `AWS_ENDPOINT_URL`.
+ * (`.configure(DOCUMENT_DYNAMODB_CONFIG)`). The credential fields come from `@leyyo/cloud-aws`
+ * (`DOCUMENT_DYNAMODB_REGION` or `AWS_REGION`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`,
+ * `_SESSION_TOKEN`, `_PROFILE`, `_ROLE_ARN`, `_ROLE_SESSION_NAME`, `_EXTERNAL_ID`,
+ * `_WEB_IDENTITY_TOKEN_FILE`). The endpoint falls back to `AWS_ENDPOINT_URL_DYNAMODB` or
+ * `AWS_ENDPOINT_URL`.
  */
 @Config(DOCUMENT_DYNAMODB_CONFIG, {
   prefix: 'DOCUMENT_DYNAMODB',
   onDemand: true,
   validate: (values) => documentLimits.check(values),
 })
-export class DocumentDynamodbConfig implements DocumentDynamodbOptions {
-  /** `DOCUMENT_DYNAMODB_REGION`, or `AWS_REGION`. */
-  @Field('leyyo.core.PlainText | undefined') @Alias('AWS_REGION') @Sealed() region:
-    string | undefined;
+export class DocumentDynamodbConfig
+  extends awsCredentials.fieldsOf(Object)
+  implements DocumentDynamodbOptions
+{
   /** `DOCUMENT_DYNAMODB_ENDPOINT`, or `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL`. */
   @Field('leyyo.core.PlainText | undefined')
   @Alias('AWS_ENDPOINT_URL_DYNAMODB', 'AWS_ENDPOINT_URL')

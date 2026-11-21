@@ -48,6 +48,7 @@ import {
   type ScanCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'node:crypto';
+import { awsCredentials } from '@leyyo/cloud-aws';
 import { retryTool, type RetryOptions } from '@leyyo/util-retry';
 import {
   DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS,
@@ -255,19 +256,24 @@ export class DocumentDynamodb extends DocumentBase<
   }
 
   /**
-   * Creates the client and lists one table, so a store that cannot be reached fails here.
+   * Creates the client and lists one table, so a store that cannot be reached fails here. The
+   * credentials of the options win over those of `.native(...)`.
    * @throws {ConfigLoadError} when the config of the store is wrong.
+   * @throws {DeveloperError} `leyyo.cloud.aws.*` when the credential options don't fit together.
    */
   protected async open(): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
-    const { region, endpoint, tablePrefix } = this.resolved();
+    const options = this.resolved();
+    const { region, endpoint, tablePrefix } = options;
+    const credentials = awsCredentials.sdkProviderOf(options);
     const raw = new DynamoDBClient({
       ...this._library,
       ...this._requestHandler(),
       ...(region === undefined ? {} : { region }),
       ...(endpoint === undefined ? {} : { endpoint }),
+      ...(credentials === undefined ? {} : { credentials }),
     });
     const client = DynamoDBDocumentClient.from(raw, {
       marshallOptions: { removeUndefinedValues: true },

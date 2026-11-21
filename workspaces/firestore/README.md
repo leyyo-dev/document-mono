@@ -45,15 +45,18 @@ import { DOCUMENT_FIRESTORE_CONFIG, DocumentFirestore } from '@leyyo/document-fi
 
 DocumentFirestore.configure(DOCUMENT_FIRESTORE_CONFIG); // DOCUMENT_FIRESTORE_*
 DocumentFirestore.create('archive')
-  .configure({ projectId, databaseId: 'archive' })
-  .native({ keyFilename }) // the SDK's settings
+  .configure({ projectId, databaseId: 'archive', impersonateServiceAccount }) // @leyyo/cloud-gcp
+  .native({ preferRest: true }) // the SDK's settings
   .attach();
 ```
 
 - `DocumentFirestoreConfig` reads `DOCUMENT_FIRESTORE_PROJECT_ID` (or `GOOGLE_CLOUD_PROJECT`),
   `_DATABASE_ID`, `_EMULATOR_HOST` (or `FIRESTORE_EMULATOR_HOST`) and `_SCAN_LIMIT`; every field is
-  optional. Credentials come from Application Default Credentials or `.native(...)`
-  (`keyFilename`, `credentials`).
+  optional. The credentials are those of `@leyyo/cloud-gcp`: `_CREDENTIALS_JSON` (a service
+  account key or a Workload Identity Federation configuration) and
+  `_IMPERSONATE_SERVICE_ACCOUNT`, given to the client as its `authClient`; without them
+  Application Default Credentials. Credentials of `.native(...)` (`authClient`, `credentials`,
+  `keyFilename`) win, and the emulator takes none.
 - Nothing runs on in Firestore after a call gave up: every call of the Google client carries a
   gRPC deadline that the server keeps (60 s for a key, 5 min for a query, a count or a group), and
   a streamed scan ends at its deadline at the latest after its caller stops reading. `pingTimeoutMs` ends
@@ -92,12 +95,14 @@ DocumentFirestore.create('archive')
 
 ## Environment variables
 
-| Key                                | Type                 | Default    | Secret | Aliases                   |
-| ---------------------------------- | -------------------- | ---------- | ------ | ------------------------- |
-| `DOCUMENT_FIRESTORE_PROJECT_ID`    | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT`    |
-| `DOCUMENT_FIRESTORE_DATABASE_ID`   | text \| undefined    | (optional) |        |                           |
-| `DOCUMENT_FIRESTORE_EMULATOR_HOST` | text \| undefined    | (optional) |        | `FIRESTORE_EMULATOR_HOST` |
-| `DOCUMENT_FIRESTORE_SCAN_LIMIT`    | integer \| undefined | (optional) |        |                           |
+| Key                                              | Type                 | Default    | Secret | Aliases                   |
+| ------------------------------------------------ | -------------------- | ---------- | ------ | ------------------------- |
+| `DOCUMENT_FIRESTORE_PROJECT_ID`                  | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT`    |
+| `DOCUMENT_FIRESTORE_CREDENTIALS_JSON`            | text \| undefined    | (optional) | secret |                           |
+| `DOCUMENT_FIRESTORE_IMPERSONATE_SERVICE_ACCOUNT` | text \| undefined    | (optional) |        |                           |
+| `DOCUMENT_FIRESTORE_DATABASE_ID`                 | text \| undefined    | (optional) |        |                           |
+| `DOCUMENT_FIRESTORE_EMULATOR_HOST`               | text \| undefined    | (optional) |        | `FIRESTORE_EMULATOR_HOST` |
+| `DOCUMENT_FIRESTORE_SCAN_LIMIT`                  | integer \| undefined | (optional) |        |                           |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

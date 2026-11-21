@@ -43,6 +43,7 @@ import type {
   WhereFilterOp,
 } from '@google-cloud/firestore';
 import firestoreApi from '@google-cloud/firestore-api';
+import { gcpCredentials } from '@leyyo/cloud-gcp';
 import {
   DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS,
   DocumentFirestoreConfig,
@@ -224,17 +225,30 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
   }
 
   /**
-   * Creates the client and reads one document, so a store that cannot be reached fails here.
+   * Creates the client and reads one document, so a store that cannot be reached fails here. The
+   * credentials of `.native(...)` win; else, when the options name a source, the `authClient` of
+   * `@leyyo/cloud-gcp`; else Application Default Credentials. The emulator takes none.
    * @throws {ConfigLoadError} when the config of the store is wrong.
+   * @throws {DeveloperError} `leyyo.cloud.gcp.invalid-credentials` for a credentials JSON that is
+   * not an object.
    */
   protected async open(): Promise<void> {
     if (this._db !== undefined) {
       return;
     }
-    const { projectId, databaseId, emulatorHost } = this.resolved();
+    const options = this.resolved();
+    const { projectId, databaseId, emulatorHost } = options;
+    const hasNativeAuth = ['authClient', 'credentials', 'keyFilename'].some(
+      (key) => this._library[key] !== undefined,
+    );
+    const authClient =
+      emulatorHost === undefined && !hasNativeAuth && gcpCredentials.hasSource(options)
+        ? await gcpCredentials.authOf(options)
+        : undefined;
     const resolved: Settings = {
       ignoreUndefinedProperties: true,
       ...this._library,
+      ...(authClient === undefined ? {} : { authClient }),
       ...(projectId === undefined ? {} : { projectId }),
       ...(databaseId === undefined ? {} : { databaseId }),
       ...(emulatorHost === undefined ? {} : { host: emulatorHost, ssl: false }),

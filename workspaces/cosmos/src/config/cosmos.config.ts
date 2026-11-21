@@ -1,14 +1,19 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
+import { azureCredentials, type AzureCredentialsOptions } from '@leyyo/cloud-azure';
 
 /** The FQN of `DocumentCosmosConfig`, its token in `.configure(...)`. */
 export const DOCUMENT_COSMOS_CONFIG = 'leyyo.document.cosmos.DocumentCosmosConfig';
 
-/** The options of a Cosmos DB store. */
-export interface DocumentCosmosOptions extends DocumentOptions {
+/**
+ * The options of a Cosmos DB store: the account, its key or the Entra ID credentials of
+ * `@leyyo/cloud-azure` (`DefaultAzureCredential` without either; the data-plane roles of Cosmos DB
+ * cannot create databases or containers), and those of the store.
+ */
+export interface DocumentCosmosOptions extends DocumentOptions, AzureCredentialsOptions {
   /** The account endpoint: `https://<account>.documents.azure.com:443/`. */
   readonly endpoint: string;
-  /** The account key; leave it out for Entra ID credentials in `.native({ client })`. */
+  /** The account key; the Entra ID options without it, never both. */
   readonly key?: string | undefined;
   /** The database of the containers. */
   readonly database: string;
@@ -34,14 +39,19 @@ export const DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
 /**
  * The config of a Cosmos DB store, `DOCUMENT_COSMOS_*`, read only when a store uses it
  * (`.configure(DOCUMENT_COSMOS_CONFIG)`). The Cosmos SDK reads no environment variable of its own,
- * so there are no aliases.
+ * so there are no aliases. The Entra ID fields come from `@leyyo/cloud-azure` (`_TENANT_ID`,
+ * `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_CERTIFICATE_PATH`, `_CLIENT_CERTIFICATE_PASSWORD`,
+ * `_FEDERATED_TOKEN_FILE`, `_MANAGED_IDENTITY_CLIENT_ID`, `_AUTHORITY_HOST`).
  */
 @Config(DOCUMENT_COSMOS_CONFIG, {
   prefix: 'DOCUMENT_COSMOS',
   onDemand: true,
   validate: (values) => documentLimits.check(values),
 })
-export class DocumentCosmosConfig implements DocumentCosmosOptions {
+export class DocumentCosmosConfig
+  extends azureCredentials.fieldsOf(Object)
+  implements DocumentCosmosOptions
+{
   /** `DOCUMENT_COSMOS_ENDPOINT`. */
   @Field('leyyo.core.PlainText') @Sealed() endpoint!: string;
   /** `DOCUMENT_COSMOS_KEY`. */

@@ -39,6 +39,7 @@ import {
   type OperationInput,
   type OperationResponse,
 } from '@azure/cosmos';
+import { azureCredentials } from '@leyyo/cloud-azure';
 import { createHash } from 'node:crypto';
 import {
   DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS,
@@ -188,7 +189,8 @@ function toRecord(item: Item): DocumentRecord {
 /**
  * A document store on Azure Cosmos DB, NoSQL API:
  * `DocumentCosmos.create().configure(DOCUMENT_COSMOS_CONFIG).attach()` reads `DOCUMENT_COSMOS_*`,
- * `.configure({ endpoint, key, database })` takes the options. Every collection of the store lives in one container
+ * `.configure({ endpoint, key, database })` takes the options; without a key the Entra ID options of
+ * `@leyyo/cloud-azure` (or `DefaultAzureCredential`) authenticate. Every collection of the store lives in one container
  * partitioned by `/pk`; the partitioner of the setup gives each document its value. A transaction
  * is one transactional batch: it may span collections, but only documents of one partition key
  * value. The CAS is the item's ETag.
@@ -281,14 +283,31 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
   }
 
   /**
-   * Creates the client and reads the account, so a store that cannot be reached fails here.
+   * Creates the client and reads the account, so a store that cannot be reached fails here. It
+   * signs with the account `key` when set, else with the Entra ID credentials of
+   * `@leyyo/cloud-azure` (`DefaultAzureCredential` without a source), unless `.native({ client })`
+   * gives `aadCredentials` or a `tokenProvider` of its own.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong.
+   * @throws {DeveloperError} `leyyo.document.cosmos.repeated-credential` with a key and an Entra ID
+   * source; `leyyo.cloud.azure.*` when the Entra ID options don't fit together.
    */
   protected async open(): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
-    const { endpoint, key, database, container, requestTimeoutMs } = this.resolved();
+    const options = this.resolved();
+    const { endpoint, key, database, container, requestTimeoutMs } = options;
+    if (key !== undefined && azureCredentials.hasSource(options)) {
+      throw new DeveloperError(
+        'leyyo.document.cosmos.repeated-credential',
+        'A Cosmos DB store takes the account key or Entra ID options, not both',
+        {
+          store: this.name,
+          hint: 'The client authenticates one way; with both it would be unclear which one the calls use.',
+          fix: `Keep one on the "${this.name}" store: DOCUMENT_COSMOS_KEY, or the Entra ID options (DOCUMENT_COSMOS_CLIENT_SECRET, _CLIENT_CERTIFICATE_PATH, _FEDERATED_TOKEN_FILE, _MANAGED_IDENTITY_CLIENT_ID).`,
+        },
+      );
+    }
     const given = this._library.client;
     // The options win over `.native(...)`; without either, the ceiling of dsr.10.3. `0` keeps the
     // SDK's own default.
@@ -302,7 +321,11 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
         ? { connectionPolicy: { ...given?.connectionPolicy, requestTimeout } }
         : {}),
       endpoint,
-      ...(key === undefined ? {} : { key }),
+      ...(key !== undefined
+        ? { key }
+        : given?.aadCredentials !== undefined || given?.tokenProvider !== undefined
+          ? {}
+          : { aadCredentials: azureCredentials.credentialOf(options) }),
     });
     try {
       await client.getDatabaseAccount();
@@ -580,7 +603,12 @@ export class CosmosCollection extends DocumentCollection<Container> {
     };
   }
 
-  /** Creates the database and the store's container (partitioned by `/pk`) unless they exist. */
+  /**
+   * Creates the database and the store's container (partitioned by `/pk`) unless they exist. With
+   * Entra ID (no account key) the data-plane roles of Cosmos DB cannot create databases or
+   * containers: create them beforehand (portal, Bicep, Terraform, the management SDK), or give the
+   * account key to the migration.
+   */
   protected override async writeCollection(): Promise<void> {
     const { client, database, container } = this._store.connected;
     await this._call(undefined, async () => {

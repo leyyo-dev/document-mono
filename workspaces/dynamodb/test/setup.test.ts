@@ -1,9 +1,14 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { testMatch } from '@leyyo/core/testing';
-import { config, DeveloperError, registry, Sealed } from '@leyyo/core';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
-import { DocumentDynamodb, DocumentDynamodbConfig, dynamodb } from '@leyyo/document-dynamodb';
+import {
+  DOCUMENT_DYNAMODB_CONFIG,
+  DocumentDynamodb,
+  DocumentDynamodbConfig,
+  dynamodb,
+} from '@leyyo/document-dynamodb';
 
 afterEach(() => {
   documents.$testReset();
@@ -44,5 +49,31 @@ describe('[3.1] setup without a server', () => {
       assert.equal(isSealed(field), true, field);
     }
     assert.equal(isSealed('scanLimit'), false);
+    assert.equal(isSealed('profile'), true);
+  });
+
+  test('[3.1.5] the credential fields of @leyyo/cloud-aws are read under DOCUMENT_DYNAMODB_*', () => {
+    vi.stubEnv('DOCUMENT_DYNAMODB_PROFILE', 'dev');
+    vi.stubEnv('DOCUMENT_DYNAMODB_ROLE_ARN', 'arn:aws:iam::1:role/store');
+    vi.stubEnv('DOCUMENT_DYNAMODB_ROLE_SESSION_NAME', 'orders');
+    try {
+      const store = DocumentDynamodb.create().configure(DOCUMENT_DYNAMODB_CONFIG).attach();
+      config.load({ sources: [envSource()] });
+      testMatch.like(store.$leyyo.options(), {
+        profile: 'dev',
+        roleArn: 'arn:aws:iam::1:role/store',
+        roleSessionName: 'orders',
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test('[3.1.6] credential options that do not fit together fail at connect, before DynamoDB', async () => {
+    const store = DocumentDynamodb.create('misfit')
+      .configure({ region: 'local', externalId: 'ext' })
+      .attach();
+    const error = await testTool.rejectionOf(store.connect());
+    assert.equal((error as DeveloperError).code, 'leyyo.cloud.aws.missing-role');
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-dynamodb",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "The DynamoDB driver of the Leyyo document store: a table per collection, filters on scans, conditional transactions",
   "keywords": [
     "leyyo",
@@ -55,11 +55,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
+    "@leyyo/cloud-aws": "^0.1.0",
     "@leyyo/core": "^2.0.3",
     "@leyyo/document": "^2.0.0",
     "@leyyo/util-retry": "^2.0.0"
   },
   "devDependencies": {
+    "@leyyo/cloud-aws": "^0.1.0",
     "@leyyo/core": "^2.0.3",
     "@leyyo/document": "*",
     "@leyyo/util-retry": "^2.0.0"

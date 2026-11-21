@@ -2,13 +2,21 @@ import { createServer, type Socket } from 'node:net';
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { config, DeveloperError, registry, Sealed } from '@leyyo/core';
+import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import { DocumentAuthenticationError, documents, DocumentUnavailableError } from '@leyyo/document';
-import { DocumentFirestore, DocumentFirestoreConfig, firestore } from '@leyyo/document-firestore';
+import { gcpCredentials } from '@leyyo/cloud-gcp';
+import {
+  DOCUMENT_FIRESTORE_CONFIG,
+  DocumentFirestore,
+  DocumentFirestoreConfig,
+  firestore,
+} from '@leyyo/document-firestore';
 
 afterEach(() => {
   documents.$testReset();
   config.$testReset();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe('[3.1] setup without a server', () => {
@@ -36,6 +44,8 @@ describe('[3.1] setup without a server', () => {
     for (const field of ['projectId', 'databaseId', 'emulatorHost']) {
       assert.equal(isSealed(field), true, field);
     }
+    assert.equal(isSealed('credentialsJson'), true);
+    assert.equal(isSealed('impersonateServiceAccount'), true);
     assert.equal(isSealed('scanLimit'), false);
     assert.equal(isSealed('pingTimeoutMs'), false);
   });
@@ -100,5 +110,63 @@ describe('[3.1] setup without a server', () => {
         doc.mockRestore();
       }
     }
+  });
+
+  test('[3.1.6] the credential fields of @leyyo/cloud-gcp are read under DOCUMENT_FIRESTORE_*', () => {
+    vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'velo');
+    vi.stubEnv(
+      'DOCUMENT_FIRESTORE_IMPERSONATE_SERVICE_ACCOUNT',
+      'store@velo.iam.gserviceaccount.com',
+    );
+    const store = DocumentFirestore.create().configure(DOCUMENT_FIRESTORE_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    testMatch.like(store.$leyyo.options(), {
+      projectId: 'velo',
+      impersonateServiceAccount: 'store@velo.iam.gserviceaccount.com',
+    });
+  });
+
+  test('[3.1.7] the authClient of @leyyo/cloud-gcp only with a source, never over .native(...) or on the emulator', async () => {
+    const auth = { fake: 'auth' };
+    const authOf = vi.spyOn(gcpCredentials, 'authOf').mockResolvedValue(auth as never);
+    vi.spyOn(firestore.Firestore.prototype, 'doc').mockReturnValue({
+      get: () => Promise.resolve({}),
+    } as never);
+    const json = JSON.stringify({ type: 'service_account' });
+    const withSource = DocumentFirestore.create('with-source')
+      .configure({ projectId: 'p', credentialsJson: json })
+      .attach();
+    await withSource.connect();
+    assert.equal(withSource.settings['authClient'], auth);
+    const without = DocumentFirestore.create('without').configure({ projectId: 'p' }).attach();
+    await without.connect();
+    assert.equal(without.settings['authClient'], undefined);
+    const native = DocumentFirestore.create('native')
+      .configure({ projectId: 'p', credentialsJson: json })
+      .native({ keyFilename: '/keys/own.json' })
+      .attach();
+    await native.connect();
+    assert.equal(native.settings['authClient'], undefined);
+    const emulator = DocumentFirestore.create('emulator')
+      .configure({ projectId: 'p', credentialsJson: json, emulatorHost: '127.0.0.1:1' })
+      .attach();
+    await emulator.connect();
+    assert.equal(emulator.settings['authClient'], undefined);
+    assert.equal(authOf.mock.calls.length, 1);
+    for (const store of [withSource, without, native, emulator]) {
+      await store.close();
+    }
+  });
+
+  test('[3.1.8] a credentials JSON that is not an object fails at connect', async () => {
+    const store = DocumentFirestore.create('bad-json')
+      .configure({ projectId: 'p', credentialsJson: '{"private_key": ' })
+      .attach();
+    const error = await store.connect().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    assert.ok(error instanceof DeveloperError);
+    assert.equal(error.code, 'leyyo.cloud.gcp.invalid-credentials');
   });
 });

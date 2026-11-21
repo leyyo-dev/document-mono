@@ -1,16 +1,16 @@
 import { Alias, Config, Field, Sealed } from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
+import { gcpCredentials, type GcpCredentialsOptions } from '@leyyo/cloud-gcp';
 
 /** The FQN of `DocumentFirestoreConfig`, its token in `.configure(...)`. */
 export const DOCUMENT_FIRESTORE_CONFIG = 'leyyo.document.firestore.DocumentFirestoreConfig';
 
 /**
- * The options of a Firestore store. Credentials come from Application Default Credentials or from
- * `.native({ credentials })`.
+ * The options of a Firestore store: the project and the credentials of `@leyyo/cloud-gcp` (a
+ * credentials JSON, a service account to act as; Application Default Credentials without them),
+ * and those of Firestore. Credentials of `.native({ credentials, authClient, ... })` win.
  */
-export interface DocumentFirestoreOptions extends DocumentOptions {
-  /** The Google Cloud project; from the credentials when missing. */
-  readonly projectId?: string | undefined;
+export interface DocumentFirestoreOptions extends DocumentOptions, GcpCredentialsOptions {
   /** The database; `(default)` when missing. */
   readonly databaseId?: string | undefined;
   /** `host:port` of the Firestore emulator, for local runs. */
@@ -32,17 +32,19 @@ export const DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS = 10_000;
 /**
  * The config of a Firestore store, `DOCUMENT_FIRESTORE_*`, read only when a store uses it
  * (`.configure(DOCUMENT_FIRESTORE_CONFIG)`). The client's own variables are aliases:
- * `GOOGLE_CLOUD_PROJECT` and `FIRESTORE_EMULATOR_HOST`.
+ * `GOOGLE_CLOUD_PROJECT` and `FIRESTORE_EMULATOR_HOST`. The credential fields come from
+ * `@leyyo/cloud-gcp` (`_PROJECT_ID` or `GOOGLE_CLOUD_PROJECT`, `_CREDENTIALS_JSON`,
+ * `_IMPERSONATE_SERVICE_ACCOUNT`).
  */
 @Config(DOCUMENT_FIRESTORE_CONFIG, {
   prefix: 'DOCUMENT_FIRESTORE',
   onDemand: true,
   validate: (values) => documentLimits.check(values),
 })
-export class DocumentFirestoreConfig implements DocumentFirestoreOptions {
-  /** `DOCUMENT_FIRESTORE_PROJECT_ID`, or `GOOGLE_CLOUD_PROJECT`. */
-  @Field('leyyo.core.PlainText | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() projectId:
-    string | undefined;
+export class DocumentFirestoreConfig
+  extends gcpCredentials.fieldsOf(Object)
+  implements DocumentFirestoreOptions
+{
   /** `DOCUMENT_FIRESTORE_DATABASE_ID`. */
   @Field('leyyo.core.PlainText | undefined') @Sealed() databaseId: string | undefined;
   /** `DOCUMENT_FIRESTORE_EMULATOR_HOST`, or `FIRESTORE_EMULATOR_HOST`. */

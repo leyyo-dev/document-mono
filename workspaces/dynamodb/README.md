@@ -54,8 +54,10 @@ DocumentDynamodb.create('archive')
 
 - `DocumentDynamodbConfig` reads `DOCUMENT_DYNAMODB_REGION` (or `AWS_REGION`),
   `_ENDPOINT` (or `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL`), `_TABLE_PREFIX` and
-  `_SCAN_LIMIT`; every field is optional. Credentials come from the SDK's default chain or
-  `.native({ credentials })`.
+  `_SCAN_LIMIT`; every field is optional. The credentials are those of `@leyyo/cloud-aws`:
+  `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` and `_SESSION_TOKEN`, a `_PROFILE`, a `_ROLE_ARN` (with
+  `_ROLE_SESSION_NAME`, `_EXTERNAL_ID`) or a `_WEB_IDENTITY_TOKEN_FILE`; without them the SDK's
+  default chain, or a provider of `.native({ credentials })`.
 - `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS` (`connectTimeoutMs`, 5000 by default) and
   `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS` (`requestTimeoutMs`, 30000 by default) go to the SDK's
   HTTP handler as `connectionTimeout` and `requestTimeout` (with `throwOnRequestTimeout`); `0`
@@ -101,14 +103,22 @@ DocumentDynamodb.create('archive')
 
 ## Environment variables
 
-| Key                                    | Type                 | Default    | Secret | Aliases                                         |
-| -------------------------------------- | -------------------- | ---------- | ------ | ----------------------------------------------- |
-| `DOCUMENT_DYNAMODB_REGION`             | text \| undefined    | (optional) |        | `AWS_REGION`                                    |
-| `DOCUMENT_DYNAMODB_ENDPOINT`           | text \| undefined    | (optional) |        | `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL` |
-| `DOCUMENT_DYNAMODB_TABLE_PREFIX`       | text \| undefined    | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_SCAN_LIMIT`         | integer \| undefined | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS` | integer              | `5000`     |        |                                                 |
-| `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS` | integer              | `30000`    |        |                                                 |
+| Key                                         | Type                 | Default    | Secret | Aliases                                         |
+| ------------------------------------------- | -------------------- | ---------- | ------ | ----------------------------------------------- |
+| `DOCUMENT_DYNAMODB_REGION`                  | text \| undefined    | (optional) |        | `AWS_REGION`                                    |
+| `DOCUMENT_DYNAMODB_ACCESS_KEY_ID`           | text \| undefined    | (optional) | yes    |                                                 |
+| `DOCUMENT_DYNAMODB_SECRET_ACCESS_KEY`       | text \| undefined    | (optional) | yes    |                                                 |
+| `DOCUMENT_DYNAMODB_SESSION_TOKEN`           | text \| undefined    | (optional) | yes    |                                                 |
+| `DOCUMENT_DYNAMODB_PROFILE`                 | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_ROLE_ARN`                | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_ROLE_SESSION_NAME`       | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_EXTERNAL_ID`             | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_WEB_IDENTITY_TOKEN_FILE` | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_ENDPOINT`                | text \| undefined    | (optional) |        | `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL` |
+| `DOCUMENT_DYNAMODB_TABLE_PREFIX`            | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_SCAN_LIMIT`              | integer \| undefined | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS`      | integer              | `5000`     |        |                                                 |
+| `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`      | integer              | `30000`    |        |                                                 |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

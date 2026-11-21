@@ -43,9 +43,10 @@ npm install @leyyo/core @leyyo/document @leyyo/document-cosmos
 import { DOCUMENT_COSMOS_CONFIG, DocumentCosmos } from '@leyyo/document-cosmos';
 
 DocumentCosmos.configure(DOCUMENT_COSMOS_CONFIG); // DOCUMENT_COSMOS_*
+// Without a key: the Entra ID options of @leyyo/cloud-azure (DefaultAzureCredential without any)
 DocumentCosmos.create('archive')
-  .configure({ endpoint, database: 'archive' })
-  .native({ client: { aadCredentials } }) // the SDK's client options
+  .configure({ endpoint, database: 'archive', managedIdentityClientId })
+  .native({ client: { connectionPolicy: { requestTimeout: 10_000 } } }) // the SDK's client options
   .attach();
 // Keys `{tenant}::{id}`: one partition per tenant, so a tenant's writes share a transaction.
 DocumentCosmos.create('sales')
@@ -56,7 +57,15 @@ DocumentCosmos.create('sales')
 
 - `DocumentCosmosConfig` reads `DOCUMENT_COSMOS_ENDPOINT`, `_KEY` (a secret), `_DATABASE`,
   `_CONTAINER` and `_SCAN_LIMIT`; the SDK reads no variable of its own. `.native(...)` takes the
-  SDK's client options (`client`, e.g. `aadCredentials` for Entra ID) and the partitioner.
+  SDK's client options (`client`) and the partitioner.
+- The store signs with the account key `_KEY` when set; without it, with the Entra ID options of
+  `@leyyo/cloud-azure` (`_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_CERTIFICATE_PATH`,
+  `_CLIENT_CERTIFICATE_PASSWORD`, `_FEDERATED_TOKEN_FILE`, `_MANAGED_IDENTITY_CLIENT_ID`,
+  `_AUTHORITY_HOST`), and `DefaultAzureCredential` without any; `aadCredentials` or a
+  `tokenProvider` of `.native({ client })` win over the options. A key with Entra ID options is
+  `leyyo.document.cosmos.repeated-credential`. The data-plane roles of Cosmos DB cannot create
+  databases or containers: with Entra ID, create them beforehand (portal, Bicep, Terraform) or run
+  the migration with the key.
 - `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS` (`requestTimeoutMs`, 60000 by default, the SDK's own value)
   goes to the SDK's `connectionPolicy.requestTimeout`: the longest wait for one request (the
   leyyo `dsr.10.3` rule). The SDK has no "no limit", so `0` keeps its own default; a value of the
@@ -108,14 +117,22 @@ DocumentCosmos.create('sales')
 
 ## Environment variables
 
-| Key                                  | Type                 | Default    | Secret | Aliases |
-| ------------------------------------ | -------------------- | ---------- | ------ | ------- |
-| `DOCUMENT_COSMOS_ENDPOINT`           | text                 | (required) |        |         |
-| `DOCUMENT_COSMOS_KEY`                | text \| undefined    | (optional) | secret |         |
-| `DOCUMENT_COSMOS_DATABASE`           | text                 | (required) |        |         |
-| `DOCUMENT_COSMOS_CONTAINER`          | text \| undefined    | (optional) |        |         |
-| `DOCUMENT_COSMOS_SCAN_LIMIT`         | integer \| undefined | (optional) |        |         |
-| `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS` | integer              | `60000`    |        |         |
+| Key                                           | Type                 | Default    | Secret | Aliases |
+| --------------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `DOCUMENT_COSMOS_ENDPOINT`                    | text                 | (required) |        |         |
+| `DOCUMENT_COSMOS_KEY`                         | text \| undefined    | (optional) | secret |         |
+| `DOCUMENT_COSMOS_TENANT_ID`                   | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_COSMOS_CLIENT_ID`                   | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_COSMOS_CLIENT_SECRET`               | text \| undefined    | (optional) | secret |         |
+| `DOCUMENT_COSMOS_CLIENT_CERTIFICATE_PATH`     | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_COSMOS_CLIENT_CERTIFICATE_PASSWORD` | text \| undefined    | (optional) | secret |         |
+| `DOCUMENT_COSMOS_FEDERATED_TOKEN_FILE`        | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_COSMOS_MANAGED_IDENTITY_CLIENT_ID`  | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_COSMOS_AUTHORITY_HOST`              | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_COSMOS_DATABASE`                    | text                 | (required) |        |         |
+| `DOCUMENT_COSMOS_CONTAINER`                   | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_COSMOS_SCAN_LIMIT`                  | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`          | integer              | `60000`    |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -133,6 +150,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.document.cosmos.foreign-collection`    | A transaction of the Cosmos DB store "<store>" writes the collection "<collection>" of another store     |
 | `leyyo.document.cosmos.invalid-partition`     | The partitioner of the Cosmos DB store "<store>" gave no partition key for the collection "<collection>" |
 | `leyyo.document.cosmos.no-groups`             | Cosmos DB groups are run by the base                                                                     |
+| `leyyo.document.cosmos.repeated-credential`   | A Cosmos DB store takes the account key or Entra ID options, not both                                    |
 | `leyyo.document.cosmos.transaction-too-large` | A transaction of the Cosmos DB store "<store>" holds more than 100 documents (or more than 2 MB)         |
 | `leyyo.document.not-open`                     | The Cosmos DB client of the store "<store>" exists once the store is connected                           |
 
