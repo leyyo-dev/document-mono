@@ -20,21 +20,21 @@ afterEach(() => {
   config.$testReset();
 });
 
-describe('[3.1] setup without a server', () => {
-  test('[3.1.1] the client does not exist before connecting', async () => {
+describe('setup without a server', () => {
+  test('[document-t192] the client does not exist before connecting', async () => {
     const store = DocumentMongodb.create('early').configure(OPTIONS).attach();
     assert.equal(store.isConnected, false);
     assert.throws(() => store.native, DeveloperError);
     await assert.rejects(store.collection('items').get('k'), DocumentUnavailableError);
   });
 
-  test('[3.1.2] connecting with its config but without a URL or database is a config error', async () => {
+  test('[document-t193] connecting with its config but without a URL or database is a config error', async () => {
     config.load({ sources: [testTool.source()] });
     const store = DocumentMongodb.create().configure(DOCUMENT_MONGODB_CONFIG).attach();
     await assert.rejects(store.connect(), ConfigLoadError);
   });
 
-  test('[3.1.3] re-exports the driver and reports its capabilities', () => {
+  test('[document-t194] re-exports the driver and reports its capabilities', () => {
     assert.equal(typeof mongodb.MongoClient, 'function');
     testMatch.same(DocumentMongodb.create('caps').configure(OPTIONS).attach().capabilities, {
       hasUniqueIndexes: true,
@@ -43,7 +43,7 @@ describe('[3.1] setup without a server', () => {
     });
   });
 
-  test('[3.1.4] an unreachable server is DocumentUnavailableError', async () => {
+  test('[document-t195] an unreachable server is DocumentUnavailableError', async () => {
     const store = DocumentMongodb.create('down')
       .configure({ url: 'mongodb://127.0.0.1:1/?directConnection=true', database: 'x' })
       .native({ serverSelectionTimeoutMS: 200 })
@@ -52,7 +52,7 @@ describe('[3.1] setup without a server', () => {
     assert.equal(store.isConnected, false);
   });
 
-  test('[3.1.5] a URL the driver cannot read is a DeveloperError, never retried as unavailable', async () => {
+  test('[document-t196] a URL the driver cannot read is a DeveloperError, never retried as unavailable', async () => {
     const store = DocumentMongodb.create('wrong')
       .configure({ url: 'nonsense://127.0.0.1', database: 'x' })
       .attach();
@@ -63,7 +63,7 @@ describe('[3.1] setup without a server', () => {
     assert.equal(store.isConnected, false);
   });
 
-  test('[3.1.6] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
+  test('[document-t197] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
     const isSealed = (field: string): boolean =>
       registry
         .decoratorsOf(DocumentMongodbConfig, { member: field })
@@ -74,7 +74,7 @@ describe('[3.1] setup without a server', () => {
     assert.equal(isSealed('scanLimit'), false);
   });
 
-  test('[3.1.7] a socket waits at most 5 min and the pool 10 s by default (dsr.10.3); the options win over .native(...), 0 is none', async () => {
+  test('[document-t198] a socket waits at most 5 min and the pool 10 s by default (dsr.10.3); the options win over .native(...), 0 is none', async () => {
     assert.equal(DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS, 300_000);
     assert.equal(DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS, 10_000);
     config.load({

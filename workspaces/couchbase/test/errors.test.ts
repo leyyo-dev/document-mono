@@ -13,13 +13,13 @@ afterEach(() => {
   documents.$testReset();
 });
 
-describe('[5.1] error mapping', () => {
+describe('error mapping', () => {
   const store = (): DocumentCouchbase =>
     DocumentCouchbase.create('mapping')
       .configure({ url: 'couchbase://127.0.0.1:1', username: 'x', bucket: 'x' })
       .attach();
 
-  test('[5.1.1] timeouts are DocumentTimeoutError and leave the store up', () => {
+  test('[document-t128] timeouts are DocumentTimeoutError and leave the store up', () => {
     const db = store();
     for (const e of [
       new couchbase.TimeoutError(),
@@ -32,7 +32,7 @@ describe('[5.1] error mapping', () => {
     }
   });
 
-  test('[5.1.2] only an ambiguous timeout says that the write may have happened', () => {
+  test('[document-t129] only an ambiguous timeout says that the write may have happened', () => {
     const db = store();
     const ambiguous = db.mapError(new couchbase.AmbiguousTimeoutError(), 'insert');
     const unambiguous = db.mapError(new couchbase.UnambiguousTimeoutError(), 'insert');
@@ -40,7 +40,7 @@ describe('[5.1] error mapping', () => {
     assert.equal((unambiguous as DocumentTimeoutError).params['isAmbiguous'], undefined);
   });
 
-  test('[5.1.3] rate limits, quotas and a busy server are DocumentQuotaError', () => {
+  test('[document-t130] rate limits, quotas and a busy server are DocumentQuotaError', () => {
     const db = store();
     for (const e of [
       new couchbase.RateLimitedError(),
@@ -53,7 +53,7 @@ describe('[5.1] error mapping', () => {
     }
   });
 
-  test('[5.1.4] a service that is not there and a cancelled request stay DocumentUnavailableError', () => {
+  test('[document-t131] a service that is not there and a cancelled request stay DocumentUnavailableError', () => {
     const db = store();
     for (const e of [
       new couchbase.ServiceNotAvailableError(),

@@ -17,8 +17,8 @@ afterEach(() => {
   documents.$testReset();
 });
 
-describe('[3.2] setup and names', () => {
-  test('[3.2.2] checks the collection names', () => {
+describe('setup and names', () => {
+  test('[document-t88] checks the collection names', () => {
     const store = DocumentMemory.create('b').configure({}).attach();
     assert.equal(
       testTool.codeOf(() => store.collection('bad-name')),
@@ -26,7 +26,7 @@ describe('[3.2] setup and names', () => {
     );
   });
 
-  test('[3.2.3] an index needs a name and fields', async () => {
+  test('[document-t89] an index needs a name and fields', async () => {
     const store = DocumentMemory.create('c').configure({}).attach();
     await store.connect();
     await assert.rejects(
@@ -36,8 +36,8 @@ describe('[3.2] setup and names', () => {
   });
 });
 
-describe('[3.3] connect in flight', () => {
-  test('[3.3.1] a second connect while one runs waits for it; the driver opens one client', async () => {
+describe('connect in flight', () => {
+  test('[document-t90] a second connect while one runs waits for it; the driver opens one client', async () => {
     const store = GatedMemory.create().configure({}).attach() as GatedMemory;
     const first = store.connect();
     const second = store.connect();
@@ -48,7 +48,7 @@ describe('[3.3] connect in flight', () => {
     await store.close();
   });
 
-  test('[3.3.2] a close during a connect closes the client that connect opened', async () => {
+  test('[document-t91] a close during a connect closes the client that connect opened', async () => {
     const store = GatedMemory.create().configure({}).attach() as GatedMemory;
     const connecting = store.connect();
     const closing = store.close();
@@ -61,8 +61,8 @@ describe('[3.3] connect in flight', () => {
   });
 });
 
-describe('[3.4] host', () => {
-  test('[3.4.1] a store that fails to close is logged as a warning; the others still close', async () => {
+describe('host', () => {
+  test('[document-t92] a store that fails to close is logged as a warning; the others still close', async () => {
     const one = DocumentMemory.create('one').configure({}).attach();
     const two = DocumentMemory.create('two').configure({}).attach();
     const host = new DocumentHost();
@@ -84,7 +84,7 @@ describe('[3.4] host', () => {
     ]);
   });
 
-  test('[3.4.2] a store that never closes is given up after the close budget, 8 s by default, and named once', async () => {
+  test('[document-t93] a store that never closes is given up after the close budget, 8 s by default, and named once', async () => {
     assert.equal(DOCUMENT_CLOSE_TIMEOUT_MS, 8000);
     const stuck = DocumentMemory.create('stuck').configure({}).attach();
     const other = DocumentMemory.create('other').configure({}).attach();
@@ -131,8 +131,8 @@ class EachCollection extends MemoryCollection {
   }
 }
 
-describe('[3.5] reads of many keys', () => {
-  test('[3.5.1] reads at most DOCUMENT_READ_CONCURRENCY keys at once, in the order of the keys', async () => {
+describe('reads of many keys', () => {
+  test('[document-t94] reads at most DOCUMENT_READ_CONCURRENCY keys at once, in the order of the keys', async () => {
     const store = DocumentMemory.create('each').configure({}).attach();
     await store.connect();
     const items = new EachCollection(store, 'items');
@@ -148,8 +148,8 @@ describe('[3.5] reads of many keys', () => {
   });
 });
 
-describe('[3.6] settings out of range', () => {
-  test('[3.6.1] a time outside 0..2147483647 ms or a negative size in the options is refused at attach', () => {
+describe('settings out of range', () => {
+  test('[document-t95] a time outside 0..2147483647 ms or a negative size in the options is refused at attach', () => {
     for (const own of [
       { pingTimeoutMs: -1 },
       { pingTimeoutMs: 2_147_483_648 },

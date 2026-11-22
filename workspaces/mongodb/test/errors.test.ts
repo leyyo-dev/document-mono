@@ -11,20 +11,20 @@ afterEach(() => {
   documents.$testReset();
 });
 
-describe('[6.1] error mapping', () => {
+describe('error mapping', () => {
   const store = (url = 'mongodb://127.0.0.1:1'): DocumentMongodb =>
     DocumentMongodb.create('mapping')
       .configure({ url, database: 'x' })
       .native({ serverSelectionTimeoutMS: 200 })
       .attach();
 
-  test('[6.1.1] an operation that ran out of time is DocumentTimeoutError and leaves the store up', () => {
+  test('[document-t175] an operation that ran out of time is DocumentTimeoutError and leaves the store up', () => {
     const error = store().mapError(new mongodb.MongoOperationTimeoutError('timed out'), 'get');
     assert.ok(error instanceof DocumentTimeoutError);
     assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  test('[6.1.2] a broken connection and a closed server stay DocumentUnavailableError', () => {
+  test('[document-t176] a broken connection and a closed server stay DocumentUnavailableError', () => {
     const db = store();
     for (const e of [
       new mongodb.MongoNetworkError('connection reset'),
@@ -34,7 +34,7 @@ describe('[6.1] error mapping', () => {
     }
   });
 
-  test('[6.1.3] a DNS failure of a mongodb+srv URL is DocumentUnavailableError, not a settings error', async () => {
+  test('[document-t177] a DNS failure of a mongodb+srv URL is DocumentUnavailableError, not a settings error', async () => {
     for (const code of ['ENOTFOUND', 'ETIMEOUT', 'ECONNREFUSED', 'ESERVFAIL', 'EAI_AGAIN']) {
       vi.spyOn(dnsPromises, 'resolve').mockRejectedValue(
         Object.assign(new Error(`querySrv ${code} _mongodb._tcp.cluster.example.com`), {
@@ -51,7 +51,7 @@ describe('[6.1] error mapping', () => {
     }
   });
 
-  test('[6.1.4] a socket that stopped answering and a long wait for a pooled connection are DocumentTimeoutError, the store stays up', () => {
+  test('[document-t178] a socket that stopped answering and a long wait for a pooled connection are DocumentTimeoutError, the store stays up', () => {
     const db = store();
     const waited = Object.defineProperty(new Error('waited too long'), 'name', {
       value: 'MongoWaitQueueTimeoutError',

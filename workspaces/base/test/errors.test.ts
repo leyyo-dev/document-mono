@@ -20,10 +20,10 @@ afterEach(() => {
   connections.$testReset();
 });
 
-describe('[14.1] errors and the state of an optional store', () => {
+describe('errors and the state of an optional store', () => {
   const PARAMS = { store: 'main', op: 'get' };
 
-  test('[14.1.1] a busy, slow, conflicting or refused call leaves the store up; only unavailable takes it down', async () => {
+  test('[document-t70] a busy, slow, conflicting or refused call leaves the store up; only unavailable takes it down', async () => {
     connections.markOptional('document', 'main');
     const connection = await connections.open({
       area: 'document',
@@ -45,14 +45,14 @@ describe('[14.1] errors and the state of an optional store', () => {
     connections.stop('document');
   });
 
-  test('[14.1.2] the statuses: 429, 504, 409, and 500 for refused credentials', () => {
+  test('[document-t71] the statuses: 429, 504, 409, and 500 for refused credentials', () => {
     assert.ok(new DocumentQuotaError(PARAMS) instanceof TooManyRequestsError);
     assert.ok(new DocumentTimeoutError(PARAMS) instanceof GatewayTimeoutError);
     assert.ok(new DocumentConflictError(PARAMS) instanceof ConflictError);
     assert.ok(!(new DocumentAuthenticationError(PARAMS) instanceof HttpError));
   });
 
-  test('[14.1.3] a conflict is counted as conflict in the metrics', () => {
+  test('[document-t72] a conflict is counted as conflict in the metrics', () => {
     assert.equal(documentMetrics.resultOf(new DocumentConflictError(PARAMS)), 'conflict');
     assert.equal(documentMetrics.resultOf(new DocumentQuotaError(PARAMS)), 'error');
   });

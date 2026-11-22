@@ -20,21 +20,21 @@ afterEach(() => {
   config.$testReset();
 });
 
-describe('[3.1] setup without a server', () => {
-  test('[3.1.1] the client does not exist before connecting', async () => {
+describe('setup without a server', () => {
+  test('[document-t108] the client does not exist before connecting', async () => {
     const store = DocumentCosmos.create('early').configure(OPTIONS).attach();
     assert.equal(store.isConnected, false);
     assert.throws(() => store.native, DeveloperError);
     await assert.rejects(store.collection('items').get('k'), DocumentUnavailableError);
   });
 
-  test('[3.1.2] connecting with its config but without an endpoint or database is a config error', async () => {
+  test('[document-t109] connecting with its config but without an endpoint or database is a config error', async () => {
     config.load({ sources: [testTool.source()] });
     const store = DocumentCosmos.create().configure(DOCUMENT_COSMOS_CONFIG).attach();
     await assert.rejects(store.connect(), ConfigLoadError);
   });
 
-  test('[3.1.3] re-exports the SDK; transactions and no unique indexes', () => {
+  test('[document-t110] re-exports the SDK; transactions and no unique indexes', () => {
     assert.equal(typeof cosmos.CosmosClient, 'function');
     const store = DocumentCosmos.create('caps').configure(OPTIONS).attach();
     testMatch.same(store.capabilities, {
@@ -44,7 +44,7 @@ describe('[3.1] setup without a server', () => {
     });
   });
 
-  test('[3.1.4] a partitioner that gives no value is a developer error', () => {
+  test('[document-t111] a partitioner that gives no value is a developer error', () => {
     const store = DocumentCosmos.create('bad-partition')
       .configure(OPTIONS)
       .native({ partitioner: () => '' })
@@ -54,7 +54,7 @@ describe('[3.1] setup without a server', () => {
     assert.equal(fixed.partitionOf('items', 'k'), '_');
   });
 
-  test('[3.1.5] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
+  test('[document-t112] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
     const isSealed = (field: string): boolean =>
       registry
         .decoratorsOf(DocumentCosmosConfig, { member: field })
@@ -78,7 +78,7 @@ describe('[3.1] setup without a server', () => {
     assert.equal(isSealed('scanLimit'), false);
   });
 
-  test('[3.1.6] a request waits at most 60 s by default (dsr.10.3), a tuning field of the config', () => {
+  test('[document-t113] a request waits at most 60 s by default (dsr.10.3), a tuning field of the config', () => {
     assert.equal(DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS, 60_000);
     const keys = {
       DOCUMENT_COSMOS_ENDPOINT: 'https://x.documents.azure.com/',
@@ -99,7 +99,7 @@ describe('[3.1] setup without a server', () => {
     );
   });
 
-  test('[3.1.7] the Entra ID fields of @leyyo/cloud-azure are read under DOCUMENT_COSMOS_*', () => {
+  test('[document-t114] the Entra ID fields of @leyyo/cloud-azure are read under DOCUMENT_COSMOS_*', () => {
     config.load({
       sources: [
         testTool.source({
@@ -116,7 +116,7 @@ describe('[3.1] setup without a server', () => {
     });
   });
 
-  test('[3.1.8] the account key signs when set, else the Entra ID credential', async () => {
+  test('[document-t115] the account key signs when set, else the Entra ID credential', async () => {
     const asked: unknown[] = [];
     const credentialOf = vi.spyOn(azureCredentials, 'credentialOf').mockImplementation((o) => {
       asked.push(o.managedIdentityClientId);
@@ -143,7 +143,7 @@ describe('[3.1] setup without a server', () => {
     }
   });
 
-  test('[3.1.9] an account key and Entra ID options together are a developer error', async () => {
+  test('[document-t116] an account key and Entra ID options together are a developer error', async () => {
     const store = DocumentCosmos.create('both')
       .configure({ ...OPTIONS, key: 'a2V5', clientSecret: 's', tenantId: 't', clientId: 'c' })
       .attach();

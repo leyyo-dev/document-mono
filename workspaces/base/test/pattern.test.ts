@@ -18,8 +18,8 @@ const matches = (value: string): DocumentCondition => ({
   values: [value],
 });
 
-describe('[12.1] matches patterns', () => {
-  test('[12.1.1] a wildcard pattern runs in linear time, also on texts that nearly match', () => {
+describe('matches patterns', () => {
+  test('[document-t79] a wildcard pattern runs in linear time, also on texts that nearly match', () => {
     const pattern = '*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b';
     const text = 'a'.repeat(5000);
     const started = performance.now();
@@ -28,7 +28,7 @@ describe('[12.1] matches patterns', () => {
     assert.equal(documentMatcher.matches({ s: `${text}b` }, [matches(pattern)]), true);
   });
 
-  test('[12.1.2] wildcards match like the regular expression the stores get, never a line break', () => {
+  test('[document-t80] wildcards match like the regular expression the stores get, never a line break', () => {
     const cases: [string, string, boolean][] = [
       ['a*c', 'abbc', true],
       ['a*c', 'ab\nc', false],
@@ -48,14 +48,14 @@ describe('[12.1] matches patterns', () => {
     }
   });
 
-  test('[12.1.3] a regular expression only where the condition allows one', () => {
+  test('[document-t81] a regular expression only where the condition allows one', () => {
     assert.throws(() => queryCheck.pattern(matches('/a|b/')), DocumentRegexRefusedError);
     const allowed = queryCheck.pattern({ ...matches('/a|b/'), isRegexAllowed: true });
     assert.equal(allowed.source, 'a|b');
     assert.equal(allowed.test('xb'), true);
   });
 
-  test('[12.1.4] a pattern over the limit is refused, the value kept only in sensitive', () => {
+  test('[document-t82] a pattern over the limit is refused, the value kept only in sensitive', () => {
     const value = 'a'.repeat(DOCUMENT_PATTERN_MAX_LENGTH + 1);
     let error: unknown;
     try {
@@ -72,7 +72,7 @@ describe('[12.1] matches patterns', () => {
     );
   });
 
-  test('[12.1.5] the matcher compiles the pattern of a condition once for every document', () => {
+  test('[document-t83] the matcher compiles the pattern of a condition once for every document', () => {
     const condition = matches('/a/');
     const allowed = { ...condition, isRegexAllowed: true };
     const docs = Array.from({ length: 50 }, (_v, i) => ({ s: `a${String(i)}` }));
@@ -93,7 +93,7 @@ describe('[12.1] matches patterns', () => {
     assert.equal(calls, 1);
   });
 
-  test('[12.1.6] the source of the backtracking stores matches like the matcher, without backtracking', () => {
+  test('[document-t84] the source of the backtracking stores matches like the matcher, without backtracking', () => {
     const cases: [string, string][] = [
       ['a*c', 'abbc'],
       ['a*c', 'ab\nc'],
@@ -138,7 +138,7 @@ describe('[12.1] matches patterns', () => {
     }
   });
 
-  test('[12.1.7] a pattern that keeps a backtracking engine busy ends at once in the source of the stores', () => {
+  test('[document-t85] a pattern that keeps a backtracking engine busy ends at once in the source of the stores', () => {
     const checked = queryCheck.pattern(matches('*a*a*a*a*a*a*a*a*b'));
     assert.doesNotMatch(checked.atomicSource, /\.\*/);
     const regex = new RegExp(jsOf(checked.atomicSource));
@@ -154,7 +154,7 @@ describe('[12.1] matches patterns', () => {
     );
   });
 
-  test('[12.1.8] an allowed regular expression that does not compile is a client error (422)', () => {
+  test('[document-t86] an allowed regular expression that does not compile is a client error (422)', () => {
     let error: unknown;
     try {
       queryCheck.pattern({ ...matches('/a(b/'), isRegexAllowed: true });
@@ -166,7 +166,7 @@ describe('[12.1] matches patterns', () => {
     assert.equal(JSON.stringify(error.params).includes('a(b'), false);
   });
 
-  test('[12.1.9] an allowed regular expression that repeats a repeating group is refused', () => {
+  test('[document-t87] an allowed regular expression that repeats a repeating group is refused', () => {
     for (const unsafe of ['/(a+)+$/', '/(a*)*b/', '/(a|aa)+/', '/((ab)*c)+/', '/(x+){2,}/']) {
       assert.throws(
         () => queryCheck.pattern({ ...matches(unsafe), isRegexAllowed: true }),

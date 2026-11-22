@@ -26,10 +26,10 @@ const UNAUTHENTICATED = 16;
 const grpcError = (code: number): Error =>
   Object.assign(new Error(`${String(code)} failed`), { code });
 
-describe('[5.1] error mapping', () => {
+describe('error mapping', () => {
   const store = (): DocumentFirestore => DocumentFirestore.create('mapping').configure({}).attach();
 
-  test('[5.1.1] the busy, slow, aborted and unauthenticated codes leave the store up', () => {
+  test('[document-t158] the busy, slow, aborted and unauthenticated codes leave the store up', () => {
     const db = store();
     const cases: [number, abstract new (...args: never[]) => object][] = [
       [RESOURCE_EXHAUSTED, DocumentQuotaError],
@@ -44,7 +44,7 @@ describe('[5.1] error mapping', () => {
     }
   });
 
-  test('[5.1.2] UNAVAILABLE stays DocumentUnavailableError', () => {
+  test('[document-t159] UNAVAILABLE stays DocumentUnavailableError', () => {
     assert.ok(store().mapError(grpcError(UNAVAILABLE), 'get') instanceof DocumentUnavailableError);
   });
 });

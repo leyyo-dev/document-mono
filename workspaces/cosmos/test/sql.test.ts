@@ -8,15 +8,15 @@ import { CosmosSql } from '../src/sql.ts';
 // The SQL is checked as text: these tests need no server (the Cosmos DB emulator is too heavy for
 // every run). The shared suite checks what it does, against a real account.
 
-describe('[4.1] conditions as Cosmos DB SQL', () => {
-  test('[4.1.1] paths use brackets and never step into arrays; values are parameters', () => {
+describe('conditions as Cosmos DB SQL', () => {
+  test('[document-t117] paths use brackets and never step into arrays; values are parameters', () => {
     const sql = new CosmosSql();
     assert.equal(sql.where([{ path: 'o.k', op: 'eq', values: [1] }]), '(c["v"]["o"]["k"] = @p0)');
     testMatch.same(sql.parameters, [{ name: '@p0', value: 1 }]);
     assert.equal(new CosmosSql().where([]), 'true');
   });
 
-  test('[4.1.2] not-eq and not-in are true across types and false for missing and null', () => {
+  test('[document-t118] not-eq and not-in are true across types and false for missing and null', () => {
     const sql = new CosmosSql();
     assert.equal(
       sql.condition({ path: 'n', op: 'not-eq', values: [2] }),
@@ -28,7 +28,7 @@ describe('[4.1] conditions as Cosmos DB SQL', () => {
     );
   });
 
-  test('[4.1.3] comparisons and string operators check the type first', () => {
+  test('[document-t119] comparisons and string operators check the type first', () => {
     const sql = new CosmosSql();
     assert.equal(
       sql.condition({ path: 'n', op: 'gt', values: [1] }),
@@ -52,7 +52,7 @@ describe('[4.1] conditions as Cosmos DB SQL', () => {
     });
   });
 
-  test('[4.1.4] lists, objects, null and missing', () => {
+  test('[document-t120] lists, objects, null and missing', () => {
     const sql = new CosmosSql();
     assert.equal(
       sql.condition({ path: 'tags', op: 'intersects', values: ['x', 'y'] }),
@@ -66,7 +66,7 @@ describe('[4.1] conditions as Cosmos DB SQL', () => {
     assert.equal(sql.condition({ path: 'z', op: 'undefined' }), 'NOT IS_DEFINED(c["v"]["z"])');
   });
 
-  test('[4.1.5] any is an EXISTS over the elements, nested with variables of their own', () => {
+  test('[document-t121] any is an EXISTS over the elements, nested with variables of their own', () => {
     const sql = new CosmosSql();
     assert.equal(
       sql.where([
@@ -83,7 +83,7 @@ describe('[4.1] conditions as Cosmos DB SQL', () => {
     );
   });
 
-  test('[4.1.6] or joins its branches, each an AND list', () => {
+  test('[document-t122] or joins its branches, each an AND list', () => {
     assert.equal(
       new CosmosSql().where([
         {
@@ -101,8 +101,8 @@ describe('[4.1] conditions as Cosmos DB SQL', () => {
   });
 });
 
-describe('[4.2] keys as item ids', () => {
-  test('[4.2.1] a key Cosmos DB takes is the id itself; any other is hashed', () => {
+describe('keys as item ids', () => {
+  test('[document-t123] a key Cosmos DB takes is the id itself; any other is hashed', () => {
     assert.equal(idOf('order:1'), 'order:1');
     for (const key of ['a/b', 'a\\b', 'a?b', 'a#b', '~x', ' x', 'x ', 'k'.repeat(256)]) {
       assert.match(idOf(key), /^~[0-9a-f]{64}$/);
@@ -111,15 +111,15 @@ describe('[4.2] keys as item ids', () => {
     assert.equal(idOf('k'.repeat(255)), 'k'.repeat(255));
   });
 
-  test('[4.2.2] the id in the shared container carries the collection', () => {
+  test('[document-t124] the id in the shared container carries the collection', () => {
     assert.equal(itemIdOf('orders', 'o1'), 'orders:o1');
     assert.notEqual(itemIdOf('orders', 'o1'), itemIdOf('lines', 'o1'));
     assert.match(itemIdOf('orders', 'a/b'), /^~[0-9a-f]{64}$/);
   });
 });
 
-describe('[4.3] sorts', () => {
-  test('[4.3.1] the key is the last sort key; a sort by paths needs the composite index of them and the key', () => {
+describe('sorts', () => {
+  test('[document-t125] the key is the last sort key; a sort by paths needs the composite index of them and the key', () => {
     const sql = new CosmosSql();
     assert.equal(sql.orderBy(undefined), 'ORDER BY c.k ASC');
     assert.equal(
@@ -132,7 +132,7 @@ describe('[4.3] sorts', () => {
     ]);
   });
 
-  test('[4.3.2] a sort no composite index serves is a developer error that names the index', () => {
+  test('[document-t126] a sort no composite index serves is a developer error that names the index', () => {
     const sql = new CosmosSql();
     const orderBy = [{ path: 'n', direction: 'asc' }] as const;
     const target = { collection: 'orders', container: 'documents' };

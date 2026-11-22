@@ -53,13 +53,13 @@ const create: DocumentSuiteFactory = async (name) => {
 };
 
 describe.skipIf(url === undefined)(
-  '[2] couchbase',
+  'couchbase',
   () => {
     documentSuite(2, create);
     // The store has no unique indexes: the suite checks that it refuses them.
     documentUniqueSuite(2, 5, create);
 
-    describe('[2.6] list indexes', () => {
+    describe('list indexes', () => {
       let col: CouchbaseCollection;
       let dispose: (() => Promise<void>) | undefined;
       /** The names of the indexes the plan of the query reads. */
@@ -84,7 +84,7 @@ describe.skipIf(url === undefined)(
         await dispose?.();
       }, 120_000);
 
-      test('[2.6.1] intersects and includes are served by the array index', async () => {
+      test('[document-t127] intersects and includes are served by the array index', async () => {
         const path = 'acl.tokens';
         testMatch.same(await indexesOf([{ path, op: 'intersects', values: ['a', 'b'] }]), [
           'ix_list_tokens',

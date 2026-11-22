@@ -5,16 +5,16 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents, type SourceOpened } from '@leyyo/document';
 import { DocumentMemory } from '@leyyo/document/testing';
 
-// The hooks of the area and of one connection are in the contract suite (contract.test.ts, [13.7]
-// and [13.8]); this is what the memory store reports.
+// The hooks of the area and of one connection are in the contract suite (contract.test.ts);
+// this is what the memory store reports.
 
 afterEach(() => {
   documents.$testReset();
   sourceHooks.$testReset();
 });
 
-describe('[10.1] hooks', () => {
-  test('[10.1.1] a hook object and a transport get opened and closed', async () => {
+describe('hooks', () => {
+  test('[document-t73] a hook object and a transport get opened and closed', async () => {
     const opened: SourceOpened[] = [];
     const transport = testTool.transport();
     documents.hook({ opened: (e) => void opened.push(e) });

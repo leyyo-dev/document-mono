@@ -43,8 +43,8 @@ afterEach(() => {
   documents.$testReset();
 });
 
-describe('[5.1] hooks', () => {
-  test('[5.1.1] the URL and the password of the config arrive as digests, never in clear', async () => {
+describe('hooks', () => {
+  test('[document-t179] the URL and the password of the config arrive as digests, never in clear', async () => {
     const got: SourceOpened[] = [];
     documents.hook({ opened: (e) => void got.push(e) }, { digestKey: KEY });
     const store = OfflineMongodb.create()

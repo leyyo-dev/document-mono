@@ -63,8 +63,8 @@ afterEach(() => {
   config.$testReset();
 });
 
-describe('[7.1] the server stops a query the caller gave up on', () => {
-  test('[7.1.1] every query carries maxTimeMS: the socket limit less 500 ms by default', async () => {
+describe('the server stops a query the caller gave up on', () => {
+  test('[document-t180] every query carries maxTimeMS: the socket limit less 500 ms by default', async () => {
     const { store, sent } = await fakeStore('default', {});
     await runQueries(store);
     await store.close();
@@ -75,7 +75,7 @@ describe('[7.1] the server stops a query the caller gave up on', () => {
     });
   });
 
-  test('[7.1.2] queryTimeoutMs wins, a socket limit of 5 s or less is sent as it is, and 0 sends none', async () => {
+  test('[document-t181] queryTimeoutMs wins, a socket limit of 5 s or less is sent as it is, and 0 sends none', async () => {
     const sentOf = async (
       name: string,
       own: { socketTimeoutMs?: number; queryTimeoutMs?: number },
@@ -97,7 +97,7 @@ describe('[7.1] the server stops a query the caller gave up on', () => {
     testMatch.same(await sentOf('no-socket', { socketTimeoutMs: 0 }), all(undefined));
   });
 
-  test('[7.1.3] DOCUMENT_MONGODB_QUERY_TIMEOUT_MS is read, missing by default, and not sealed', () => {
+  test('[document-t182] DOCUMENT_MONGODB_QUERY_TIMEOUT_MS is read, missing by default, and not sealed', () => {
     config.load({
       sources: [
         testTool.source({
@@ -123,7 +123,7 @@ describe('[7.1] the server stops a query the caller gave up on', () => {
     );
   });
 
-  test('[7.1.4] a query the server stopped at its maxTimeMS is DocumentTimeoutError', () => {
+  test('[document-t183] a query the server stopped at its maxTimeMS is DocumentTimeoutError', () => {
     const store = DocumentMongodb.create('mapped').configure(OPTIONS).attach();
     const stopped = new mongodb.MongoServerError({
       code: 50,
@@ -141,7 +141,7 @@ const database = env['database'] ?? 'leyyo_test';
 // Enough documents that a filter over all of them keeps the server busy for a while.
 const DOCUMENTS = 200_000;
 
-describe.skipIf(url === undefined)('[7.2] the server stops a query on a real server', () => {
+describe.skipIf(url === undefined)('the server stops a query on a real server', () => {
   const name = `limits_${String(process.pid)}_${String(Date.now())}`;
   let filler: DocumentMongodb | undefined;
 
@@ -183,7 +183,7 @@ describe.skipIf(url === undefined)('[7.2] the server stops a query on a real ser
   /** A filter that reads every document: `ends` runs on every one of them on the server. */
   const slow = [{ path: 's', op: 'ends' as const, values: ['no such end'] }];
 
-  test('[7.2.1] a query over its queryTimeoutMs is stopped by the server and is DocumentTimeoutError', async () => {
+  test('[document-t184] a query over its queryTimeoutMs is stopped by the server and is DocumentTimeoutError', async () => {
     const store = DocumentMongodb.create('limits-query')
       .configure({ url: url ?? '', database, queryTimeoutMs: 5 })
       .attach();
@@ -199,7 +199,7 @@ describe.skipIf(url === undefined)('[7.2] the server stops a query on a real ser
     }
   });
 
-  test('[7.2.2] after a socket timeout the query does not go on running on the server', async () => {
+  test('[document-t185] after a socket timeout the query does not go on running on the server', async () => {
     // No queryTimeoutMs: the server's limit comes from the socket limit.
     const store = DocumentMongodb.create('limits-socket')
       .configure({ url: url ?? '', database, socketTimeoutMs: 20 })
@@ -224,8 +224,8 @@ describe.skipIf(url === undefined)('[7.2] the server stops a query on a real ser
   });
 });
 
-describe('[7.3] settings out of range', () => {
-  test('[7.3.1] a time outside 0..2147483647 ms or a fraction is refused in the options and at the config load', () => {
+describe('settings out of range', () => {
+  test('[document-t186] a time outside 0..2147483647 ms or a fraction is refused in the options and at the config load', () => {
     for (const own of [
       { queryTimeoutMs: -1 },
       { socketTimeoutMs: 2_147_483_648 },

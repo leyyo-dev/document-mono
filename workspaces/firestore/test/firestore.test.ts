@@ -26,7 +26,7 @@ const create: DocumentSuiteFactory = async (name) => {
 };
 
 describe.skipIf(emulatorHost === undefined)(
-  '[2] firestore',
+  'firestore',
   () => {
     documentSuite(2, create);
     // The store has no unique indexes: the suite checks that it refuses them.

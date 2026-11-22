@@ -16,8 +16,8 @@ async function rejected(work: Promise<unknown>): Promise<DeveloperError> {
   return error;
 }
 
-describe('[11.1] values that may be personal data stay out of the params', () => {
-  test('[11.1.1] a key that is too long is kept only in sensitive', async () => {
+describe('values that may be personal data stay out of the params', () => {
+  test('[document-t96] a key that is too long is kept only in sensitive', async () => {
     const store = DocumentMemory.create('people').configure({}).attach();
     await store.connect();
     const key = `${'a'.repeat(300)}@example.com`;
@@ -28,7 +28,7 @@ describe('[11.1] values that may be personal data stay out of the params', () =>
     await store.close();
   });
 
-  test('[11.1.2] a regular expression that does not compile is kept only in sensitive', () => {
+  test('[document-t97] a regular expression that does not compile is kept only in sensitive', () => {
     let error: unknown;
     try {
       queryCheck.pattern({

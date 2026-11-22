@@ -10,7 +10,7 @@ const env = testTool.envOf('DOCUMENT_MONGODB');
 const url = env['url'];
 const database = env['database'] ?? 'leyyo_test';
 
-describe.skipIf(url === undefined)('[4.1] reserved fields', () => {
+describe.skipIf(url === undefined)('reserved fields', () => {
   let col: MongoCollection;
   let store: DocumentMongodb | undefined;
 
@@ -32,14 +32,14 @@ describe.skipIf(url === undefined)('[4.1] reserved fields', () => {
     documents.$testReset();
   });
 
-  test('[4.1.1] bodies and paths never name _id or _cas', async () => {
+  test('[document-t187] bodies and paths never name _id or _cas', async () => {
     await assert.rejects(col.insert('r1', { _id: 'x' }), DeveloperError);
     await assert.rejects(col.upsert('r1', { _cas: 'x' }), DeveloperError);
     await assert.rejects(col.patch('k1', { set: { '_cas.a': 1 } }), DeveloperError);
     testMatch.same((await col.get('k1'))?.value, { a: 1 });
   });
 
-  test('[4.1.2] a document written by another program without _cas has no CAS', async () => {
+  test('[document-t188] a document written by another program without _cas has no CAS', async () => {
     await col.native.insertOne({ _id: 'plain', a: 1 });
     const found = await col.get('plain');
     testMatch.same(found, { key: 'plain', value: { a: 1 } });
@@ -47,7 +47,7 @@ describe.skipIf(url === undefined)('[4.1] reserved fields', () => {
     assert.equal(typeof (await col.get('plain'))?.cas, 'string');
   });
 
-  test('[4.1.3] increment refuses a document that is not a counter and leaves it as it is', async () => {
+  test('[document-t189] increment refuses a document that is not a counter and leaves it as it is', async () => {
     await col.insert('doc', { a: 1 });
     await col.insert('valued', { value: 5, owner: 'u1' });
     await assert.rejects(col.increment('doc'), DocumentNotCounterError);
@@ -59,7 +59,7 @@ describe.skipIf(url === undefined)('[4.1] reserved fields', () => {
   });
 });
 
-describe.skipIf(url === undefined)('[4.2] matches patterns on the server', () => {
+describe.skipIf(url === undefined)('matches patterns on the server', () => {
   let col: MongoCollection;
   let store: DocumentMongodb | undefined;
   const texts = [
@@ -95,7 +95,7 @@ describe.skipIf(url === undefined)('[4.2] matches patterns on the server', () =>
     documents.$testReset();
   });
 
-  test('[4.2.1] the server finds what the matcher finds', async () => {
+  test('[document-t190] the server finds what the matcher finds', async () => {
     const patterns = ['a*c', 'a?c', 'a*\n*c', '*', '?', 'abc', '*ab*ab*', '*aab', 'x*z', 'a**b*'];
     for (const pattern of patterns) {
       const found = await col.find({ where: [{ path: 's', op: 'matches', values: [pattern] }] });
@@ -108,7 +108,7 @@ describe.skipIf(url === undefined)('[4.2] matches patterns on the server', () =>
     }
   });
 
-  test('[4.2.2] a pattern that keeps a backtracking engine busy ends at once', async () => {
+  test('[document-t191] a pattern that keeps a backtracking engine busy ends at once', async () => {
     // With `b` in the text, PCRE cannot skip the search: the old `^.*a.*a...b$` hit its match limit.
     await col.insert('long', { s: `${'a'.repeat(3000)}bX` });
     const started = performance.now();

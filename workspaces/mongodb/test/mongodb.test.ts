@@ -30,7 +30,7 @@ const create: DocumentSuiteFactory = async (name) => {
 };
 
 describe.skipIf(url === undefined)(
-  '[2] mongodb',
+  'mongodb',
   () => {
     documentSuite(2, create);
     documentUniqueSuite(2, 5, create);

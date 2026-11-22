@@ -7,7 +7,7 @@ import { DocumentFirestore, type FirestoreCollection } from '@leyyo/document-fir
 // What only the Firestore store does; against the emulator of FIRESTORE_EMULATOR_HOST.
 const emulatorHost = testTool.envOf('FIRESTORE')['emulatorHost'];
 
-describe.skipIf(emulatorHost === undefined)('[4.1] keys and native queries', () => {
+describe.skipIf(emulatorHost === undefined)('keys and native queries', () => {
   let col: FirestoreCollection;
 
   beforeAll(async () => {
@@ -26,7 +26,7 @@ describe.skipIf(emulatorHost === undefined)('[4.1] keys and native queries', () 
     documents.$testReset();
   });
 
-  test('[4.1.1] keys Firestore forbids are escaped and come back as they were', async () => {
+  test('[document-t160] keys Firestore forbids are escaped and come back as they were', async () => {
     const keys = ['a/b', '.', '..', '__x__', '100%', 'ç/ğ'];
     for (const [i, key] of keys.entries()) {
       await col.insert(key, { i, t: 'k' });
@@ -41,7 +41,7 @@ describe.skipIf(emulatorHost === undefined)('[4.1] keys and native queries', () 
     assert.equal(await col.exists('a/b'), false);
   });
 
-  test('[4.1.2] native conditions sort and count in Firestore, past the scan limit', async () => {
+  test('[document-t161] native conditions sort and count in Firestore, past the scan limit', async () => {
     for (const n of [1, 2, 3, 4, 5, 6, 7]) {
       await col.upsert(`n${String(n)}`, { t: 'n', n });
     }
@@ -68,7 +68,7 @@ describe.skipIf(emulatorHost === undefined)('[4.1] keys and native queries', () 
     testMatch.same(groups, { groups: [{ keys: [], values: { lines: 7, mean: 4 } }], total: 1 });
   });
 
-  test('[4.1.3] a query left to the base reads at most the scan limit', async () => {
+  test('[document-t162] a query left to the base reads at most the scan limit', async () => {
     // `ends` is not native: the base scans the seven documents of t = n, two over the limit.
     await assert.rejects(
       col.find({

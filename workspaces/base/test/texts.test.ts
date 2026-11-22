@@ -22,8 +22,8 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 // Every exported literal value and error class has an en text (the leyyo `txt` rule).
 const texts = en as Record<string, Record<string, string> | undefined>;
 
-describe('[4.1] en texts', () => {
-  test('[4.1.1] every literal value has a text', () => {
+describe('en texts', () => {
+  test('[document-t98] every literal value has a text', () => {
     const check = (fqn: string, items: readonly string[]): void => {
       testMatch.same(Object.keys(texts[fqn] ?? {}).sort(), [...items].sort(), fqn);
     };
@@ -31,7 +31,7 @@ describe('[4.1] en texts', () => {
     check('leyyo.document.DocumentAggregate', DocumentAggregateItems);
   });
 
-  test('[4.1.2] every error class has a text', () => {
+  test('[document-t99] every error class has a text', () => {
     const errors = texts['leyyo.document.error'] ?? {};
     for (const cls of [
       DocumentChangedError,

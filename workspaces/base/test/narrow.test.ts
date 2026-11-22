@@ -17,7 +17,7 @@ const narrow = async (name: string) => {
 
 documentSuite(7, narrow);
 
-describe('[7.5] scan limit', () => {
+describe('scan limit', () => {
   afterEach(() => {
     documents.$testReset();
   });
@@ -34,7 +34,7 @@ describe('[7.5] scan limit', () => {
     return col;
   };
 
-  test('[7.5.1] a scan reads at most the limit, and fails past it', async () => {
+  test('[document-t75] a scan reads at most the limit, and fails past it', async () => {
     const col = await filled('limited', 3);
     assert.equal(col.store.scanLimit, 3);
     assert.equal(await col.count([{ path: 'n', op: 'gt', values: [1] }]), 2);
@@ -46,7 +46,7 @@ describe('[7.5] scan limit', () => {
     testMatch.like(error.params, { limit: 3, op: 'find' });
   });
 
-  test('[7.5.2] 0 refuses every scan; the default is 10 000', async () => {
+  test('[document-t76] 0 refuses every scan; the default is 10 000', async () => {
     const refused = await filled('refused', 0);
     await assert.rejects(
       refused.count([{ path: 'n', op: 'eq', values: [1] }]),
@@ -57,7 +57,7 @@ describe('[7.5] scan limit', () => {
     assert.equal((await filled('unlimited')).store.scanLimit, 10_000);
   });
 
-  test('[7.5.3] the limit is a non-negative integer of the options, given once', () => {
+  test('[document-t77] the limit is a non-negative integer of the options, given once', () => {
     assert.throws(
       () => DocumentMemory.create('bad').configure({ scanLimit: -1 }).attach(),
       DeveloperError,
@@ -68,7 +68,7 @@ describe('[7.5] scan limit', () => {
     );
   });
 
-  test('[7.5.4] a query the store answers needs no scan, whatever the limit', async () => {
+  test('[document-t78] a query the store answers needs no scan, whatever the limit', async () => {
     const store = DocumentMemory.create('wide').configure({ scanLimit: 0 }).attach();
     await store.connect();
     const col = store.collection('items');

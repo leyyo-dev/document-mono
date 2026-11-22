@@ -19,15 +19,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('[3.1] setup without a server', () => {
-  test('[3.1.1] the client does not exist before connecting', async () => {
+describe('setup without a server', () => {
+  test('[document-t163] the client does not exist before connecting', async () => {
     const store = DocumentFirestore.create('early').configure({}).attach();
     assert.equal(store.isConnected, false);
     assert.throws(() => store.native, DeveloperError);
     await assert.rejects(store.collection('items').get('k'), DocumentUnavailableError);
   });
 
-  test('[3.1.2] re-exports the SDK and reports its capabilities', () => {
+  test('[document-t164] re-exports the SDK and reports its capabilities', () => {
     assert.equal(typeof firestore.Firestore, 'function');
     testMatch.same(DocumentFirestore.create('caps').configure({}).attach().capabilities, {
       hasUniqueIndexes: false,
@@ -36,7 +36,7 @@ describe('[3.1] setup without a server', () => {
     });
   });
 
-  test('[3.1.3] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
+  test('[document-t165] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
     const isSealed = (field: string): boolean =>
       registry
         .decoratorsOf(DocumentFirestoreConfig, { member: field })
@@ -50,7 +50,7 @@ describe('[3.1] setup without a server', () => {
     assert.equal(isSealed('pingTimeoutMs'), false);
   });
 
-  test('[3.1.4] opening on a server that never answers fails after pingTimeoutMs', async () => {
+  test('[document-t166] opening on a server that never answers fails after pingTimeoutMs', async () => {
     const sockets: Socket[] = [];
     const silent = createServer((socket) => {
       sockets.push(socket);
@@ -87,7 +87,7 @@ describe('[3.1] setup without a server', () => {
     }
   });
 
-  test('[3.1.5] refused credentials or a refused grant at connect are DocumentAuthenticationError, never an unreachable store', async () => {
+  test('[document-t167] refused credentials or a refused grant at connect are DocumentAuthenticationError, never an unreachable store', async () => {
     // UNAUTHENTICATED, PERMISSION_DENIED, as the SDK puts them in `code`.
     for (const code of [16, 7]) {
       const refused = Object.assign(new Error(`${String(code)} refused`), { code });
@@ -112,7 +112,7 @@ describe('[3.1] setup without a server', () => {
     }
   });
 
-  test('[3.1.6] the credential fields of @leyyo/cloud-gcp are read under DOCUMENT_FIRESTORE_*', () => {
+  test('[document-t168] the credential fields of @leyyo/cloud-gcp are read under DOCUMENT_FIRESTORE_*', () => {
     vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'velo');
     vi.stubEnv(
       'DOCUMENT_FIRESTORE_IMPERSONATE_SERVICE_ACCOUNT',
@@ -126,7 +126,7 @@ describe('[3.1] setup without a server', () => {
     });
   });
 
-  test('[3.1.7] the authClient of @leyyo/cloud-gcp only with a source, never over .native(...) or on the emulator', async () => {
+  test('[document-t169] the authClient of @leyyo/cloud-gcp only with a source, never over .native(...) or on the emulator', async () => {
     const auth = { fake: 'auth' };
     const authOf = vi.spyOn(gcpCredentials, 'authOf').mockResolvedValue(auth as never);
     vi.spyOn(firestore.Firestore.prototype, 'doc').mockReturnValue({
@@ -158,7 +158,7 @@ describe('[3.1] setup without a server', () => {
     }
   });
 
-  test('[3.1.8] a credentials JSON that is not an object fails at connect', async () => {
+  test('[document-t170] a credentials JSON that is not an object fails at connect', async () => {
     const store = DocumentFirestore.create('bad-json')
       .configure({ projectId: 'p', credentialsJson: '{"private_key": ' })
       .attach();

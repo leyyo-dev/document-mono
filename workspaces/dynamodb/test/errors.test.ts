@@ -20,11 +20,11 @@ afterEach(() => {
 const sdkError = (name: string, fields: Record<string, unknown> = {}): Error =>
   Object.assign(new Error(`${name} failed`), { name, ...fields });
 
-describe('[4.1] error mapping', () => {
+describe('error mapping', () => {
   const store = (): DocumentDynamodb =>
     DocumentDynamodb.create('mapping').configure({ region: 'local' }).attach();
 
-  test('[4.1.1] throttling is DocumentQuotaError and leaves the store up', () => {
+  test('[document-t141] throttling is DocumentQuotaError and leaves the store up', () => {
     const db = store();
     for (const name of [
       'ThrottlingException',
@@ -37,7 +37,7 @@ describe('[4.1] error mapping', () => {
     }
   });
 
-  test('[4.1.2] a transaction cancelled by another one is DocumentConflictError', () => {
+  test('[document-t142] a transaction cancelled by another one is DocumentConflictError', () => {
     const error = store().mapError(
       sdkError('TransactionCanceledException', {
         CancellationReasons: [{ Code: 'None' }, { Code: 'TransactionConflict' }],
@@ -48,7 +48,7 @@ describe('[4.1] error mapping', () => {
     assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  test('[4.1.3] a transaction cancelled by throttling is DocumentQuotaError', () => {
+  test('[document-t143] a transaction cancelled by throttling is DocumentQuotaError', () => {
     const error = store().mapError(
       sdkError('TransactionCanceledException', {
         CancellationReasons: [{ Code: 'None' }, { Code: 'ThrottlingError' }],
@@ -58,7 +58,7 @@ describe('[4.1] error mapping', () => {
     assert.ok(error instanceof DocumentQuotaError);
   });
 
-  test('[4.1.4] a call that ran out of time is DocumentTimeoutError; a socket that did not connect is unavailable', () => {
+  test('[document-t144] a call that ran out of time is DocumentTimeoutError; a socket that did not connect is unavailable', () => {
     const db = store();
     const slow = sdkError('TimeoutError', { code: 'ETIMEDOUT' });
     slow.message =
@@ -80,7 +80,7 @@ describe('[4.1] error mapping', () => {
     }
   });
 
-  test('[4.1.5] refused credentials are DocumentAuthenticationError, not unavailable', () => {
+  test('[document-t145] refused credentials are DocumentAuthenticationError, not unavailable', () => {
     const error = store().mapError(
       sdkError('UnrecognizedClientException', { $metadata: { httpStatusCode: 400 } }),
       'get',
@@ -89,7 +89,7 @@ describe('[4.1] error mapping', () => {
     assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  test('[4.1.6] only a refused connection is DocumentUnavailableError; a 5xx is an answer', () => {
+  test('[document-t146] only a refused connection is DocumentUnavailableError; a 5xx is an answer', () => {
     const db = store();
     assert.ok(
       db.mapError(sdkError('Error', { code: 'ECONNREFUSED' }), 'get') instanceof
@@ -102,7 +102,7 @@ describe('[4.1] error mapping', () => {
   });
 });
 
-describe('[4.2] keys left unprocessed', () => {
+describe('keys left unprocessed', () => {
   /** A store whose client answers BatchGetItem with `answer`, counting the calls. */
   const storeWith = (answer: (keys: { pk: string }[], call: number) => object) => {
     const db = DocumentDynamodb.create('unprocessed').configure({ region: 'local' }).attach();
@@ -124,7 +124,7 @@ describe('[4.2] keys left unprocessed', () => {
   };
   const item = (pk: string) => ({ pk, v: { name: pk }, cas: 'c1' });
 
-  test('[4.2.1] are asked again after a wait until every key is read', async () => {
+  test('[document-t147] are asked again after a wait until every key is read', async () => {
     const { collection, sent } = storeWith((keys, call) =>
       call < 3
         ? {
@@ -142,7 +142,7 @@ describe('[4.2] keys left unprocessed', () => {
     assert.deepEqual(sent, [4, 3, 2]);
   });
 
-  test('[4.2.2] a table that keeps throttling ends in DocumentQuotaError after a limited number of tries', async () => {
+  test('[document-t148] a table that keeps throttling ends in DocumentQuotaError after a limited number of tries', async () => {
     const { collection, sent } = storeWith((keys) => ({
       Responses: { items: [] },
       UnprocessedKeys: { items: { Keys: keys } },

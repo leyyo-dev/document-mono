@@ -29,7 +29,7 @@ const create: DocumentSuiteFactory = async (name) => {
 };
 
 describe.skipIf(endpoint === undefined)(
-  '[2] dynamodb',
+  'dynamodb',
   () => {
     documentSuite(2, create);
     // The store has no unique indexes: the suite checks that it refuses them.

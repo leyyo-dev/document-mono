@@ -83,8 +83,8 @@ afterEach(async () => {
   config.$testReset();
 });
 
-describe('[5.1] request timeout', () => {
-  test('[5.1.1] the defaults are 5 s to connect and 30 s per request, read from the config', () => {
+describe('request timeout', () => {
+  test('[document-t155] the defaults are 5 s to connect and 30 s per request, read from the config', () => {
     assert.equal(DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS, 5000);
     assert.equal(DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS, 30_000);
     config.load({ sources: [testTool.source({})] });
@@ -107,7 +107,7 @@ describe('[5.1] request timeout', () => {
     });
   });
 
-  test('[5.1.2] a request without an answer fails in time with DocumentTimeoutError, not unavailable', async () => {
+  test('[document-t156] a request without an answer fails in time with DocumentTimeoutError, not unavailable', async () => {
     const server = await serverOf();
     const store = storeOf('lost', server.endpoint, 200);
     await store.connect();
@@ -120,7 +120,7 @@ describe('[5.1] request timeout', () => {
     await assert.rejects(store.ping(), DocumentTimeoutError);
   });
 
-  test('[5.1.3] opening on a server that never answers fails in time', async () => {
+  test('[document-t157] opening on a server that never answers fails in time', async () => {
     const server = await serverOf();
     server.lose();
     const store = storeOf('silent', server.endpoint, 200);

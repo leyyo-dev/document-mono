@@ -20,21 +20,21 @@ afterEach(() => {
   config.$testReset();
 });
 
-describe('[3.1] setup without a server', () => {
-  test('[3.1.1] the cluster does not exist before connecting', async () => {
+describe('setup without a server', () => {
+  test('[document-t132] the cluster does not exist before connecting', async () => {
     const store = DocumentCouchbase.create('early').configure(OPTIONS).attach();
     assert.equal(store.isConnected, false);
     assert.throws(() => store.native, DeveloperError);
     await assert.rejects(store.collection('items').get('k'), DocumentUnavailableError);
   });
 
-  test('[3.1.2] connecting with its config but without a URL or bucket is a config error', async () => {
+  test('[document-t133] connecting with its config but without a URL or bucket is a config error', async () => {
     config.load({ sources: [testTool.source()] });
     const store = DocumentCouchbase.create().configure(DOCUMENT_COUCHBASE_CONFIG).attach();
     await assert.rejects(store.connect(), ConfigLoadError);
   });
 
-  test('[3.1.3] re-exports the SDK and reports its capabilities', () => {
+  test('[document-t134] re-exports the SDK and reports its capabilities', () => {
     assert.equal(typeof couchbase.connect, 'function');
     testMatch.same(DocumentCouchbase.create('caps').configure(OPTIONS).attach().capabilities, {
       hasUniqueIndexes: false,
@@ -43,7 +43,7 @@ describe('[3.1] setup without a server', () => {
     });
   });
 
-  test('[3.1.4] a connection string the SDK cannot read is a DeveloperError, never retried as unavailable', async () => {
+  test('[document-t135] a connection string the SDK cannot read is a DeveloperError, never retried as unavailable', async () => {
     const store = DocumentCouchbase.create('wrong')
       .configure({ url: 'couchbase://', bucket: 'b', username: 'u', password: 'p' })
       .attach();
@@ -54,7 +54,7 @@ describe('[3.1] setup without a server', () => {
     assert.equal(store.isConnected, false);
   });
 
-  test('[3.1.5] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
+  test('[document-t136] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
     const isSealed = (field: string): boolean =>
       registry
         .decoratorsOf(DocumentCouchbaseConfig, { member: field })
@@ -65,7 +65,7 @@ describe('[3.1] setup without a server', () => {
     assert.equal(isSealed('scanLimit'), false);
   });
 
-  test('[3.1.6] key-value calls wait at most 10 s and queries 5 min by default (dsr.10.3), tuning fields', () => {
+  test('[document-t137] key-value calls wait at most 10 s and queries 5 min by default (dsr.10.3), tuning fields', () => {
     assert.equal(DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS, 10_000);
     assert.equal(DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS, 300_000);
     const keys = {

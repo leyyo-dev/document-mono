@@ -15,15 +15,15 @@ afterEach(() => {
   config.$testReset();
 });
 
-describe('[3.1] setup without a server', () => {
-  test('[3.1.1] the client does not exist before connecting', async () => {
+describe('setup without a server', () => {
+  test('[document-t149] the client does not exist before connecting', async () => {
     const store = DocumentDynamodb.create('early').configure({}).attach();
     assert.equal(store.isConnected, false);
     assert.throws(() => store.native, DeveloperError);
     await assert.rejects(store.collection('items').get('k'), DocumentUnavailableError);
   });
 
-  test('[3.1.2] re-exports the SDK and reports its capabilities', () => {
+  test('[document-t150] re-exports the SDK and reports its capabilities', () => {
     assert.equal(typeof dynamodb.DynamoDBClient, 'function');
     testMatch.same(DocumentDynamodb.create('caps').configure({}).attach().capabilities, {
       hasUniqueIndexes: false,
@@ -32,7 +32,7 @@ describe('[3.1] setup without a server', () => {
     });
   });
 
-  test('[3.1.3] an unreachable endpoint is DocumentUnavailableError', async () => {
+  test('[document-t151] an unreachable endpoint is DocumentUnavailableError', async () => {
     const store = DocumentDynamodb.create('down')
       .configure({ endpoint: 'http://127.0.0.1:1', region: 'local', tablePrefix: '' })
       .native({ maxAttempts: 1, credentials: { accessKeyId: 'local', secretAccessKey: 'local' } })
@@ -40,7 +40,7 @@ describe('[3.1] setup without a server', () => {
     await assert.rejects(store.connect(), DocumentUnavailableError);
   });
 
-  test('[3.1.4] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
+  test('[document-t152] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
     const isSealed = (field: string): boolean =>
       registry
         .decoratorsOf(DocumentDynamodbConfig, { member: field })
@@ -52,7 +52,7 @@ describe('[3.1] setup without a server', () => {
     assert.equal(isSealed('profile'), true);
   });
 
-  test('[3.1.5] the credential fields of @leyyo/cloud-aws are read under DOCUMENT_DYNAMODB_*', () => {
+  test('[document-t153] the credential fields of @leyyo/cloud-aws are read under DOCUMENT_DYNAMODB_*', () => {
     vi.stubEnv('DOCUMENT_DYNAMODB_PROFILE', 'dev');
     vi.stubEnv('DOCUMENT_DYNAMODB_ROLE_ARN', 'arn:aws:iam::1:role/store');
     vi.stubEnv('DOCUMENT_DYNAMODB_ROLE_SESSION_NAME', 'orders');
@@ -69,7 +69,7 @@ describe('[3.1] setup without a server', () => {
     }
   });
 
-  test('[3.1.6] credential options that do not fit together fail at connect, before DynamoDB', async () => {
+  test('[document-t154] credential options that do not fit together fail at connect, before DynamoDB', async () => {
     const store = DocumentDynamodb.create('misfit')
       .configure({ region: 'local', externalId: 'ext' })
       .attach();

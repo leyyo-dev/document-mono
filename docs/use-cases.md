@@ -41,6 +41,8 @@ const late = await orders.find({
 - Optimistic writes everywhere: a changed document is `DocumentChangedError`, whatever the store
   calls its CAS (`_etag`, a version attribute, an update time).
 
+**document-u7**
+
 ## One query AST, run natively, the rest over a bounded scan (2026-11-07)
 
 **Situation.** Firestore cannot do `ends`, `contains` or most sorts; DynamoDB cannot sort or group
@@ -60,6 +62,8 @@ scan) and then fails with `DocumentScanLimitError` (422).
 - Every query gives the same answer on every store; the shared suite checks the scan path too.
 - A query too wide for its store fails clearly instead of reading a million billed documents.
 - The first scan of each query shape is logged once, so developers see which filters to index.
+
+**document-u8**
 
 ## Transactions on stores without interactive transactions (2026-11-07)
 
@@ -93,6 +97,8 @@ await store.transaction(async (tx) => {
 - Store limits that are mistakes in the code (over 100 items on DynamoDB, two partitions on Cosmos
   DB) are developer errors with a fix, not runtime surprises.
 
+**document-u9**
+
 ## Cosmos DB: one container, transactions inside a partition (2026-11-07, todo [4])
 
 **Situation.** A Cosmos DB container per collection, partitioned by id, cannot hold two documents in
@@ -110,6 +116,8 @@ index. The shared suite passes on the Linux emulator; it has not been run on a r
 
 - Transactions on Cosmos DB, with the partition chosen by the application (a tenant, for example).
 - No silent scans behind a missing index.
+
+**document-u10**
 
 ## Busy is not down: one set of error classes (2026-11-15)
 
@@ -131,6 +139,8 @@ Couchbase's ambiguous timeout carries `isAmbiguous: true`. `mapError(e, op)` is 
 - A caller knows when a write may have happened and must not be repeated blindly.
 - Throttled `getMany` keys on DynamoDB are asked again with backoff before failing.
 
+**document-u11**
+
 ## Timeouts that stop the server side too (2026-11-16)
 
 **Situation.** The client gives up on a slow query, but `mongod` keeps running it; a forgotten
@@ -147,6 +157,8 @@ Firestore's deadlines reach the server.
 - No call waits forever, and no query runs on behind a caller that left.
 - The settings are range-checked at `.attach()` (`leyyo.document.invalid-options`).
 
+**document-u12**
+
 ## Regular expressions from users, checked (2026-11-16)
 
 **Situation.** A list filter takes a pattern from the browser. An expression like `(a+)+` can stall
@@ -161,6 +173,8 @@ group that repeats or alternates `DocumentRegexUnsafeError`, both 422.
 **What it brings.**
 
 - A cheap structural guard against catastrophic backtracking, on every store.
+
+**document-u13**
 
 ## Unique and list indexes where the store has them (2026-11-07, 2026-11-13)
 
@@ -179,6 +193,8 @@ for example leyyo/entity-mono's `leyyo run entity.schema`, never on connect.
 - `intersects` and `includes` filters use an index on Couchbase (checked with `EXPLAIN`).
 - Capabilities a caller can read instead of guessing.
 
+**document-u14**
+
 ## A memory store and a shared suite for every driver
 
 **Situation.** Tests of code that uses a document store need a store that behaves like the real
@@ -196,6 +212,8 @@ memory store always and on the real servers when their keys are set.
 - Fast unit tests with the semantics of production.
 - A new driver is done when it passes the suite.
 
+**document-u15**
+
 ## Health, metrics and optional stores
 
 **Situation.** A store should appear in readiness checks and metrics, and a store the application
@@ -211,6 +229,8 @@ counts operations (`document_operations_total`, `document_operation_duration_sec
 **What it brings.**
 
 - Readiness, metrics and graceful degradation without wiring, the same on every store.
+
+**document-u16**
 
 ## Migrations and seeds of a document store: `@leyyo/document-migrate` (2026-11-20)
 
@@ -239,11 +259,15 @@ language of its own. A store has no transaction across collections and indexes, 
 written to run again; changes of the shape of records stay lazy where they can (the `upgrades`
 of `@leyyo/entity`, on read).
 
+**document-u17**
+
 ## DynamoDB queries through indexes (planned, todo [5])
 
 Today DynamoDB answers with filtered scans, bounded by `scanLimit`. Queries on a global secondary
 index (`Query` instead of `Scan`) when a condition names its key are planned; until then
 `ensureIndex` creates nothing on DynamoDB.
+
+**document-u18**
 
 ## At parity with NestJS
 
@@ -251,3 +275,5 @@ index (`Query` instead of `Scan`) when a condition names its key are planned; un
   middleware); leyyo/orm-mono's `@leyyo/orm-mongoose` keeps it for teams that want it.
 - Named connections opened by the lifecycle and a `native` client for anything the base does not
   cover.
+
+**document-u19**

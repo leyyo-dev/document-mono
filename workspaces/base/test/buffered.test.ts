@@ -33,8 +33,8 @@ beforeEach(async () => {
   tx = new BufferedTransaction((c, k) => c.get(k));
 });
 
-describe('[8.1] buffered transaction', () => {
-  test('[8.1.1] reads at once and writes nothing until the commit', async () => {
+describe('buffered transaction', () => {
+  test('[document-t64] reads at once and writes nothing until the commit', async () => {
     const a = must(await tx.get(col, 'a'));
     await tx.insert(col, 'c', { v: 3 });
     await tx.replace(col, a, { v: 10 });
@@ -50,7 +50,7 @@ describe('[8.1] buffered transaction', () => {
     );
   });
 
-  test('[8.1.2] the work reads its own writes', async () => {
+  test('[document-t65] the work reads its own writes', async () => {
     await tx.insert(col, 'c', { v: 3 });
     const c = must(await tx.get(col, 'c'));
     testMatch.same(c.value, { v: 3 });
@@ -67,14 +67,14 @@ describe('[8.1] buffered transaction', () => {
     );
   });
 
-  test('[8.1.3] inserting a key known to exist fails at once', async () => {
+  test('[document-t66] inserting a key known to exist fails at once', async () => {
     await tx.get(col, 'a');
     await assert.rejects(tx.insert(col, 'a', {}), DocumentExistsError);
     await tx.insert(col, 'c', {});
     await assert.rejects(tx.insert(col, 'c', {}), DocumentExistsError);
   });
 
-  test('[8.1.4] removed and inserted again is a replace; inserted and removed is nothing', async () => {
+  test('[document-t67] removed and inserted again is a replace; inserted and removed is nothing', async () => {
     const a = must(await tx.get(col, 'a'));
     await tx.remove(col, a);
     await assert.rejects(tx.remove(col, a), DocumentMissingError);
@@ -87,7 +87,7 @@ describe('[8.1] buffered transaction', () => {
     );
   });
 
-  test('[8.1.5] lists what was only read, with what it found', async () => {
+  test('[document-t68] lists what was only read, with what it found', async () => {
     const b = await tx.get(col, 'b');
     await tx.get(col, 'none');
     testMatch.same(
@@ -99,7 +99,7 @@ describe('[8.1] buffered transaction', () => {
     );
   });
 
-  test('[8.1.6] replaces and removes only records it read', async () => {
+  test('[document-t69] replaces and removes only records it read', async () => {
     const a = must(await col.get('a'));
     assert.throws(() => tx.replace(col, a, {}), DeveloperError);
     assert.throws(() => tx.remove(col, a), DeveloperError);

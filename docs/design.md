@@ -229,7 +229,7 @@ Built on 2026-11-13. `DocumentIndex.isList` indexes the elements of one list fie
   `ANY v IN x SATISFIES v IN $values END` (iterating the values, `ANY _v IN $values SATISFIES _v IN x END`,
   gives the same result but always scans), and `includes` puts the same `ANY` before its `EVERY`:
   with one value or more, a list holding them all has an element among them. `EXPLAIN` on the
-  local Couchbase shows an `IndexScan3` of the index for both (the server test `[2.6.1]`).
+  local Couchbase shows an `IndexScan3` of the index for both (the server test `document-t127`).
   `not-intersects` and `not-includes` are their negations and scan.
 - MongoDB: a plain index of a list field is a multikey index, so nothing differs.
 - Firestore and Cosmos DB index the elements of lists by themselves, DynamoDB scans, the memory

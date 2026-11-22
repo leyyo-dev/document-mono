@@ -19,19 +19,19 @@ afterEach(() => {
 const sdkError = (code: number | string, name = 'ErrorResponse'): Error =>
   Object.assign(new Error(`Cosmos DB failed with ${String(code)}`), { name, code });
 
-describe('[5.1] error mapping', () => {
+describe('error mapping', () => {
   const store = (): DocumentCosmos =>
     DocumentCosmos.create('mapping')
       .configure({ endpoint: 'http://127.0.0.1:1', database: 'x' })
       .attach();
 
-  test('[5.1.1] 429 is DocumentQuotaError and leaves the store up', () => {
+  test('[document-t103] 429 is DocumentQuotaError and leaves the store up', () => {
     const error = store().mapError(sdkError(429), 'get');
     assert.ok(error instanceof DocumentQuotaError);
     assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  test('[5.1.2] 408 and the timeout of the SDK are DocumentTimeoutError', () => {
+  test('[document-t104] 408 and the timeout of the SDK are DocumentTimeoutError', () => {
     const db = store();
     for (const e of [sdkError(408), sdkError('TimeoutError', 'TimeoutError')]) {
       const error = db.mapError(e, 'get');
@@ -40,13 +40,13 @@ describe('[5.1] error mapping', () => {
     }
   });
 
-  test('[5.1.3] 449 (another write got in the way) is DocumentConflictError', () => {
+  test('[document-t105] 449 (another write got in the way) is DocumentConflictError', () => {
     const error = store().mapError(sdkError(449), 'patch');
     assert.ok(error instanceof DocumentConflictError);
     assert.ok(!(error instanceof ServiceUnavailableError));
   });
 
-  test('[5.1.4] only a connection that cannot reach the store is DocumentUnavailableError; 500 and 503 are answers', () => {
+  test('[document-t106] only a connection that cannot reach the store is DocumentUnavailableError; 500 and 503 are answers', () => {
     const db = store();
     assert.ok(
       db.mapError(sdkError('ECONNREFUSED', 'Error'), 'get') instanceof DocumentUnavailableError,
@@ -56,7 +56,7 @@ describe('[5.1] error mapping', () => {
     assert.ok(!(failed instanceof ServiceUnavailableError));
   });
 
-  test('[5.1.5] a failed operation of a transactional batch maps like a single call', () => {
+  test('[document-t107] a failed operation of a transactional batch maps like a single call', () => {
     // The status of the failed operation, as the batch answers it (no SDK error to map).
     const db = store() as unknown as {
       _batchFailed(steps: readonly unknown[], status: number, cause: unknown): unknown;

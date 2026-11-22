@@ -48,8 +48,8 @@ afterEach(async () => {
   config.$testReset();
 });
 
-describe('[1.1] migrations of a document store', () => {
-  test('[1.1.1] steps in code run once, by version, recorded in leyyo_migrations', async () => {
+describe('migrations of a document store', () => {
+  test('[document-t171] steps in code run once, by version, recorded in leyyo_migrations', async () => {
     const db = await store();
     const ran: string[] = [];
     bikesMigration(ran, 2);
@@ -73,7 +73,7 @@ describe('[1.1] migrations of a document store', () => {
     assert.equal(await db.collection(DOCUMENT_MIGRATE_COLLECTION).get('lease'), undefined);
   });
 
-  test('[1.1.2] two processes at once: one applies the steps, the other waits and finds them applied', async () => {
+  test('[document-t172] two processes at once: one applies the steps, the other waits and finds them applied', async () => {
     vi.useFakeTimers();
     const db = await store();
     const ran: string[] = [];
@@ -98,7 +98,7 @@ describe('[1.1] migrations of a document store', () => {
     );
   });
 
-  test('[1.1.3] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
+  test('[document-t173] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
     vi.useFakeTimers();
     const db = await store();
     const lock = db.collection(DOCUMENT_MIGRATE_COLLECTION);
@@ -117,7 +117,7 @@ describe('[1.1] migrations of a document store', () => {
     assert.ok((await waiting) instanceof MigrateLockTimeoutError);
   });
 
-  test('[1.1.4] seeds of DEPLOY_ENV, stores picked by type and name, and the tasks of the area', async () => {
+  test('[document-t174] seeds of DEPLOY_ENV, stores picked by type and name, and the tasks of the area', async () => {
     const main = await store();
     await store('reports');
     const seeded: string[] = [];

@@ -6,8 +6,8 @@ import { CouchbaseSql } from '../src/sql.ts';
 // The SQL++ of the list operators is checked as text; the shared suite checks what it returns and
 // the server test that an array index serves it.
 
-describe('[4.1] list operators as SQL++', () => {
-  test('[4.1.1] intersects iterates the elements of the list, so an array index serves it', () => {
+describe('list operators as SQL++', () => {
+  test('[document-t138] intersects iterates the elements of the list, so an array index serves it', () => {
     const sql = new CouchbaseSql('d');
     assert.equal(
       sql.condition({ path: 'acl.tokens', op: 'intersects', values: ['a', 'b'] }),
@@ -20,7 +20,7 @@ describe('[4.1] list operators as SQL++', () => {
     testMatch.same(sql.parameters, { p0: ['a', 'b'], p1: ['a'] });
   });
 
-  test('[4.1.2] includes adds the same ANY before its EVERY', () => {
+  test('[document-t139] includes adds the same ANY before its EVERY', () => {
     const sql = new CouchbaseSql('d');
     assert.equal(
       sql.condition({ path: 'tags', op: 'includes', values: ['a', 'b'] }),
@@ -32,7 +32,7 @@ describe('[4.1] list operators as SQL++', () => {
     );
   });
 
-  test('[4.1.3] inside an any part the element variables do not clash', () => {
+  test('[document-t140] inside an any part the element variables do not clash', () => {
     const sql = new CouchbaseSql('d');
     assert.equal(
       sql.part({ any: 'lines', where: [{ path: 'tags', op: 'intersects', values: ['a'] }] }),

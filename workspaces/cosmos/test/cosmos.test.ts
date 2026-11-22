@@ -38,13 +38,13 @@ const create: DocumentSuiteFactory = async (name) => {
 };
 
 describe.skipIf(endpoint === undefined)(
-  '[2] cosmos',
+  'cosmos',
   () => {
     documentSuite(2, create);
     // The store has no unique indexes: the suite checks that it refuses them.
     documentUniqueSuite(2, 5, create);
 
-    describe('[2.6] partitions', () => {
+    describe('partitions', () => {
       // Keys are `{tenant}::{id}`; the tenant is the partition key value.
       const partitioned = async (name: string): Promise<DocumentCosmos> => {
         const store = DocumentCosmos.create(name)
@@ -56,7 +56,7 @@ describe.skipIf(endpoint === undefined)(
         return store;
       };
 
-      test('[2.6.1] a transaction spans collections of one partition', async () => {
+      test('[document-t100] a transaction spans collections of one partition', async () => {
         const store = await partitioned('cosmos-span');
         const records = store.collection('records');
         const outbox = store.collection('outbox');
@@ -82,7 +82,7 @@ describe.skipIf(endpoint === undefined)(
         }
       });
 
-      test('[2.6.2] refuses documents of two partitions', async () => {
+      test('[document-t101] refuses documents of two partitions', async () => {
         const store = await partitioned('cosmos-cross');
         const records = store.collection('records');
         try {
@@ -100,7 +100,7 @@ describe.skipIf(endpoint === undefined)(
         }
       });
 
-      test('[2.6.3] a document read and changed meanwhile fails the commit', async () => {
+      test('[document-t102] a document read and changed meanwhile fails the commit', async () => {
         const store = await partitioned('cosmos-read');
         const records = store.collection('records');
         try {

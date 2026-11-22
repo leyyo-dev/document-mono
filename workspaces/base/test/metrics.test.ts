@@ -18,8 +18,8 @@ afterEach(async () => {
   await testResets.$testRun();
 });
 
-describe('[9.1] metrics', () => {
-  test('[9.1.1] operations are counted by name and how they ended, and timed', async () => {
+describe('metrics', () => {
+  test('[document-t74] operations are counted by name and how they ended, and timed', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const store = DocumentMemory.create('main').configure({}).attach();
