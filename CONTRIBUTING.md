@@ -5,7 +5,7 @@ Leyyo monorepo of document stores (the leyyo `mon` rules). The base package `@le
 `workspaces` field lists them in build order. The developer tools (version, commit, publish,
 banner) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
 `workspaces.md` lists the drivers planned; `docs/design.md` holds the design and its decisions,
-`docs/todo.md` the later phases.
+`docs/todo.md` of leyyo/common-mono the later phases.
 
 The repository is the DI layer of document stores and their drivers, nothing more: connections,
 the pool, the lifecycle, the query AST and the drivers. It knows nothing of what callers build on
