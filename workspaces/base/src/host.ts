@@ -5,6 +5,7 @@ import {
   logger,
   OnBootstrap,
   OnShutdown,
+  type HookCall,
   healthChecks,
 } from '@leyyo/core';
 import { DocumentUnavailableError } from './errors/document-unavailable.error.ts';
@@ -58,7 +59,16 @@ export class DocumentHost {
    * and goes on closing in the background; a later failure of it is logged too.
    */
   @OnShutdown()
-  async close(timeoutMs: number = DOCUMENT_CLOSE_TIMEOUT_MS): Promise<void> {
+  async close(limit?: number | HookCall): Promise<void> {
+    // The lifecycle calls a hook with its HookCall: the budget is the default, cut to the time the
+    // hook has left; a direct call may give the budget itself.
+    const timeoutMs =
+      typeof limit === 'number'
+        ? limit
+        : Math.min(
+            DOCUMENT_CLOSE_TIMEOUT_MS,
+            limit === undefined || !(limit.timeoutMs > 0) ? Infinity : limit.timeoutMs,
+          );
     connections.stop('document');
     const list = documents.list();
     const results = await Promise.allSettled(list.map((c) => this._closeWithin(c, timeoutMs)));

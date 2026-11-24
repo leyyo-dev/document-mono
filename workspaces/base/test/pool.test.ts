@@ -108,6 +108,29 @@ describe('host', () => {
       vi.restoreAllMocks();
     }
   });
+
+  test('[document-t204] the HookCall of the lifecycle gives the close its budget, never NaN', async () => {
+    const stuck = DocumentMemory.create('stuck').configure({}).attach();
+    DocumentMemory.create('other').configure({}).attach();
+    const host = new DocumentHost();
+    await host.connect();
+    vi.spyOn(stuck, 'close').mockReturnValue(new Promise(() => undefined));
+    const lines = logger.$testCapture();
+    try {
+      const startedAt = Date.now();
+      await host.close({ stage: 'shutdown', signal: new AbortController().signal, timeoutMs: 50 });
+      assert.ok(Date.now() - startedAt < 1000);
+      testMatch.same(
+        lines
+          .filter((l) => l.message.startsWith('A document store did not close in time'))
+          .map((l) => l.fields),
+        [{ store: 'stuck', timeoutMs: 50 }],
+      );
+    } finally {
+      logger.$testReset();
+      vi.restoreAllMocks();
+    }
+  });
 });
 
 /** A memory collection that reads many keys one by one, as Couchbase and Cosmos DB do. */
