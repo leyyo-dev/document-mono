@@ -30,7 +30,8 @@ export interface DocumentCalls {
   ): Promise<T>;
   /**
    * Runs a call, maps its error and tells the state of an optional store the result. An error that
-   * `own` gives is rethrown as it is.
+   * `own` gives is rethrown as it is and is not told to the store's state: only errors of the store
+   * itself mark it down.
    */
   guarded<T>(
     target: DocumentCallTarget,
@@ -91,7 +92,8 @@ class DocumentCallsImpl implements DocumentCalls {
     } catch (e) {
       const failure = own?.();
       if (failure !== undefined) {
-        connection?.report(failure.error);
+        // The caller's own error says nothing of the store: it never marks the store down (a 503
+        // of the work would) nor up.
         throw failure.error;
       }
       const error = e instanceof BaseError ? e : DocumentStoreError.from(e, params);

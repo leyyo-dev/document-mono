@@ -5,6 +5,7 @@ import {
   connections,
   GatewayTimeoutError,
   HttpError,
+  ServiceUnavailableError,
   TooManyRequestsError,
 } from '@leyyo/core';
 import {
@@ -14,10 +15,13 @@ import {
   DocumentTimeoutError,
   DocumentUnavailableError,
   documentMetrics,
+  documents,
 } from '@leyyo/document';
+import { DocumentMemory } from '@leyyo/document/testing';
 
 afterEach(() => {
   connections.$testReset();
+  documents.$testReset();
 });
 
 describe('errors and the state of an optional store', () => {
@@ -55,5 +59,35 @@ describe('errors and the state of an optional store', () => {
   test('[document-t72] a conflict is counted as conflict in the metrics', () => {
     assert.equal(documentMetrics.resultOf(new DocumentConflictError(PARAMS)), 'conflict');
     assert.equal(documentMetrics.resultOf(new DocumentQuotaError(PARAMS)), 'error');
+  });
+
+  test('[document-t199] a 503 thrown by the work of a transaction comes out as it is and never marks the store down', async () => {
+    const store = DocumentMemory.create('main').configure({}).attach();
+    await store.connect();
+    connections.markOptional('document', 'main');
+    const connection = await connections.open({
+      area: 'document',
+      name: 'main',
+      open: () => Promise.resolve(),
+      unavailable: () => new DocumentUnavailableError(PARAMS),
+    });
+    for (const thrown of [
+      new ServiceUnavailableError({ service: 'payments' }),
+      new DocumentUnavailableError({ store: 'other', op: 'get' }),
+    ]) {
+      const error = await store
+        .transaction(async (tx) => {
+          await tx.get(store.collection('items'), 'a');
+          throw thrown;
+        })
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      assert.equal(error, thrown);
+      assert.equal(connection.isUp, true, thrown.name);
+    }
+    assert.equal(await store.collection('items').get('a'), undefined);
+    connections.stop('document');
   });
 });

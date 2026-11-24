@@ -3,6 +3,7 @@ import './guard.ts';
 export {
   DOCUMENT_FIRESTORE_CONFIG,
   DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS,
+  DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS,
   DocumentFirestoreConfig,
   type DocumentFirestoreOptions,
 } from './config/firestore.config.ts';

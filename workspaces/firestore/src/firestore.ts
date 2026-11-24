@@ -46,6 +46,7 @@ import firestoreApi from '@google-cloud/firestore-api';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
 import {
   DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS,
+  DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS,
   DocumentFirestoreConfig,
   type DocumentFirestoreOptions,
 } from './config/firestore.config.ts';
@@ -96,6 +97,33 @@ function statusOf(e: unknown): number | undefined {
   const code: unknown =
     typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
   return typeof code === 'number' ? code : undefined;
+}
+
+/**
+ * The call, or `DocumentTimeoutError` with `params` once `timeoutMs` passed; `0` waits as long as
+ * the call does. The client gives a call no time limit of its own besides its deadlines and
+ * retries; the call left behind settles on its own.
+ */
+async function bounded<T>(
+  call: Promise<T>,
+  timeoutMs: number,
+  params: Record<string, unknown>,
+): Promise<T> {
+  if (timeoutMs === 0) {
+    return call;
+  }
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new DocumentTimeoutError({ ...params, timeoutMs }));
+    }, timeoutMs);
+  });
+  call.catch(() => undefined);
+  try {
+    return await Promise.race([call, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Turns an SDK error into the error of the document base; unknown ones stay as they are. */
@@ -305,26 +333,17 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
   }
 
   /**
-   * The read, or `DocumentTimeoutError` once `pingTimeoutMs` passed; the client gives a read no
-   * time limit of its own besides its retries. The read left behind settles on its own.
+   * The longest wait for one call of a collection, from `requestTimeoutMs`
+   * (`DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS` when missing); `0` for none.
    */
+  get requestTimeoutMs(): number {
+    return this.resolved().requestTimeoutMs ?? DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS;
+  }
+
+  /** The read, or `DocumentTimeoutError` once `pingTimeoutMs` passed. */
   private async _timed<T>(read: Promise<T>, op: string): Promise<T> {
     const timeoutMs = this.resolved().pingTimeoutMs ?? DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS;
-    if (timeoutMs === 0) {
-      return read;
-    }
-    let timer: NodeJS.Timeout | undefined;
-    const limit = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        reject(new DocumentTimeoutError({ store: this.name, op, timeoutMs }));
-      }, timeoutMs);
-    });
-    read.catch(() => undefined);
-    try {
-      return await Promise.race([read, limit]);
-    } finally {
-      clearTimeout(timer);
-    }
+    return bounded(read, timeoutMs, { store: this.name, op });
   }
 
   /**
@@ -393,21 +412,26 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
   }
 
   protected async readOne(key: string): Promise<DocumentRecord | undefined> {
-    return this._call(key, async () => toRecord(await this._ref(key).get()));
+    return this._call('get', key, async () => toRecord(await this._ref(key).get()));
   }
 
   protected async readMany(keys: readonly string[]): Promise<(DocumentRecord | undefined)[]> {
-    return this._call(undefined, async () =>
+    return this._call('getMany', undefined, async () =>
       (await this._store.native.getAll(...keys.map((k) => this._ref(k)))).map(toRecord),
     );
   }
 
   protected async checkExists(key: string): Promise<boolean> {
-    return this._call(key, async () => (await this._ref(key).get()).exists);
+    return this._call('exists', key, async () => (await this._ref(key).get()).exists);
   }
 
   protected async writeNew(key: string, value: DocumentValue): Promise<string | undefined> {
-    return this._call(key, async () => casOf((await this._ref(key).create(value)).writeTime));
+    return this._call(
+      'insert',
+      key,
+      async () => casOf((await this._ref(key).create(value)).writeTime),
+      true,
+    );
   }
 
   protected async writeReplace(
@@ -419,7 +443,12 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
   }
 
   protected async writeUpsert(key: string, value: DocumentValue): Promise<string | undefined> {
-    return this._call(key, async () => casOf((await this._ref(key).set(value)).writeTime));
+    return this._call(
+      'upsert',
+      key,
+      async () => casOf((await this._ref(key).set(value)).writeTime),
+      true,
+    );
   }
 
   protected async writePatch(
@@ -434,7 +463,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     const precondition =
       options.cas === undefined ? { exists: true } : { lastUpdateTime: timeOf(options.cas) };
     try {
-      await this._ref(key).delete(precondition);
+      await this._bounded('remove', key, this._ref(key).delete(precondition), true);
     } catch (e) {
       const status = statusOf(e);
       if (status === GrpcStatus.NOT_FOUND || status === GrpcStatus.FAILED_PRECONDITION) {
@@ -447,25 +476,29 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
   /** A counter is a document `{ value }`, changed in a transaction, so it is atomic. */
   protected async writeIncrement(key: string, delta: number, initial: number): Promise<number> {
     const ref = this._ref(key);
-    return this._call(key, () =>
-      this._store.native.runTransaction(async (t) => {
-        const snap = await t.get(ref);
-        if (!snap.exists) {
-          t.create(ref, { value: initial });
-          return initial;
-        }
-        const current: unknown = snap.get('value');
-        if (typeof current !== 'number') {
-          throw new DocumentStoreError({
-            store: this._store.name,
-            collection: this.name,
-            op: 'increment',
-            key,
-          });
-        }
-        t.update(ref, { value: current + delta });
-        return current + delta;
-      }),
+    return this._call(
+      'increment',
+      key,
+      () =>
+        this._store.native.runTransaction(async (t) => {
+          const snap = await t.get(ref);
+          if (!snap.exists) {
+            t.create(ref, { value: initial });
+            return initial;
+          }
+          const current: unknown = snap.get('value');
+          if (typeof current !== 'number') {
+            throw new DocumentStoreError({
+              store: this._store.name,
+              collection: this.name,
+              op: 'increment',
+              key,
+            });
+          }
+          t.update(ref, { value: current + delta });
+          return current + delta;
+        }),
+      true,
     );
   }
 
@@ -624,7 +657,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     if (query.select !== undefined) {
       q = q.select(...documentMatcher.selectPaths(query.select).map((p) => this._path(p)));
     }
-    const found = await this._call(undefined, () => q.get());
+    const found = await this._call('query', undefined, () => q.get());
     return found.docs.flatMap((d) => {
       const record = toRecord(d);
       return record === undefined ? [] : [record];
@@ -632,7 +665,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
   }
 
   protected async readCount(where: readonly DocumentWhere[]): Promise<number> {
-    const found = await this._call(undefined, () => this._query(where).count().get());
+    const found = await this._call('count', undefined, () => this._query(where).count().get());
     return found.data().count;
   }
 
@@ -644,7 +677,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
         v.path === undefined ? AggregateField.count() : AggregateField.average(this._path(v.path)),
       ]),
     );
-    const found = await this._call(undefined, () =>
+    const found = await this._call('group', undefined, () =>
       this._query(query.where ?? [])
         .aggregate(fields)
         .get(),
@@ -701,7 +734,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
   ): Promise<string | undefined> {
     const ref = this._ref(key);
     for (let attempt = 1; ; attempt++) {
-      const snap = await this._call(key, () => ref.get());
+      const snap = await this._call('get', key, () => ref.get());
       if (!snap.exists || snap.updateTime === undefined) {
         throw new DocumentMissingError({ key, collection: this.name });
       }
@@ -723,9 +756,12 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
         return cas;
       }
       try {
-        const written = await ref.update(first, firstValue, ...more, {
-          lastUpdateTime: snap.updateTime,
-        });
+        const written = await this._bounded(
+          'update',
+          key,
+          ref.update(first, firstValue, ...more, { lastUpdateTime: snap.updateTime }),
+          true,
+        );
         return casOf(written.writeTime);
       } catch (e) {
         const status = statusOf(e);
@@ -837,14 +873,39 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     return this.native.doc(idOf(key));
   }
 
-  private async _call<T>(key: string | undefined, call: () => Promise<T>): Promise<T> {
+  /**
+   * Runs a call within `requestTimeoutMs` and maps its error. A write that ran out of time is
+   * ambiguous: it may still happen on the server.
+   */
+  private async _call<T>(
+    op: string,
+    key: string | undefined,
+    call: () => Promise<T>,
+    isWrite = false,
+  ): Promise<T> {
     try {
-      return await call();
+      return await this._bounded(op, key, call(), isWrite);
     } catch (e) {
       throw mapError(e, {
         ...(key === undefined ? { store: this._store.name, op: 'query' } : { key }),
         collection: this.name,
       });
     }
+  }
+
+  /** The call, or `DocumentTimeoutError` once `requestTimeoutMs` passed. */
+  private _bounded<T>(
+    op: string,
+    key: string | undefined,
+    call: Promise<T>,
+    isWrite: boolean,
+  ): Promise<T> {
+    return bounded(call, this._store.requestTimeoutMs, {
+      store: this._store.name,
+      collection: this.name,
+      op,
+      ...(key === undefined ? {} : { key }),
+      ...(isWrite ? { isAmbiguous: true } : {}),
+    });
   }
 }

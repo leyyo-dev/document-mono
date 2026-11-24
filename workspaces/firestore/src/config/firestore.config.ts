@@ -21,6 +21,15 @@ export interface DocumentFirestoreOptions extends DocumentOptions, GcpCredential
    * `DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS` (10000) when missing.
    */
   readonly pingTimeoutMs?: number | undefined;
+  /**
+   * The longest wait for one call of a collection (a read, a write, a query, a count, a group, an
+   * increment), in milliseconds; `0` leaves it to the client's own deadlines and retries (60 s for
+   * a key, 5 min for a query). `DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS` (60000) when
+   * missing. A call that runs out of it is `DocumentTimeoutError` (504), with `isAmbiguous` for a
+   * write, which may still happen on the server. The work of `transaction(...)` and a streamed
+   * scan are not bounded by it.
+   */
+  readonly requestTimeoutMs?: number | undefined;
 }
 
 /**
@@ -28,6 +37,13 @@ export interface DocumentFirestoreOptions extends DocumentOptions, GcpCredential
  * minutes; a health check and an open only need to know that the store answers.
  */
 export const DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS = 10_000;
+
+/**
+ * The default of `requestTimeoutMs`: 60 seconds, the client's own deadline of a call on a key. A
+ * ceiling only: it stops a caller from waiting through the client's retries on a server that never
+ * answers.
+ */
+export const DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
 
 /**
  * The config of a Firestore store, `DOCUMENT_FIRESTORE_*`, read only when a store uses it
@@ -54,6 +70,8 @@ export class DocumentFirestoreConfig
   emulatorHost: string | undefined;
   /** `DOCUMENT_FIRESTORE_PING_TIMEOUT_MS`. */
   @Field('leyyo.core.Integer | undefined') pingTimeoutMs: number | undefined;
+  /** `DOCUMENT_FIRESTORE_REQUEST_TIMEOUT_MS`: 60000 by default, `0` for none. A tuning field. */
+  @Field('leyyo.core.Integer') requestTimeoutMs = DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS;
   /** `DOCUMENT_FIRESTORE_SCAN_LIMIT`. */
   @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
 }

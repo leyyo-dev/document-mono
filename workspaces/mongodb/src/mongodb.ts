@@ -1,4 +1,4 @@
-import { BaseError, closing, DeveloperError } from '@leyyo/core';
+import { BaseError, closing, DeveloperError, networkErrors } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
@@ -98,23 +98,21 @@ const UNAVAILABLE = [
   MongoServerClosedError,
   MongoClientClosedError,
 ];
-// The codes of node:dns for a lookup that failed (a `mongodb+srv` URL): the name server cannot be
-// reached or does not know the name now; trying again later may help.
-const DNS_CODES: ReadonlySet<string> = new Set([
-  'ENOTFOUND',
-  'ETIMEOUT',
-  'ECONNREFUSED',
-  'ESERVFAIL',
-  'EAI_AGAIN',
-]);
+// The codes of node:dns that core's `networkErrors` does not know: the name server timed out or
+// failed. With core's codes (`ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, ...) they are a lookup of a
+// `mongodb+srv` URL that may work when tried again later.
+const DNS_ONLY_CODES: ReadonlySet<string> = new Set(['ETIMEOUT', 'ESERVFAIL']);
 
-/** Whether the error is a failed DNS lookup of node:dns. */
-function isDnsFailure(e: unknown): boolean {
+/** Whether the error carries a network code of core or is a failed DNS lookup of node:dns. */
+function isUnreachable(e: unknown): boolean {
+  if (networkErrors.isNetwork(e)) {
+    return true;
+  }
   if (typeof e !== 'object' || e === null) {
     return false;
   }
   const { code } = e as { code?: unknown };
-  return typeof code === 'string' && DNS_CODES.has(code);
+  return typeof code === 'string' && DNS_ONLY_CODES.has(code);
 }
 
 /** Turns a driver error into the error of the document base; unknown ones stay as they are. */
@@ -309,7 +307,7 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
       if (
         UNAVAILABLE.some((cls) => e instanceof cls) ||
         e instanceof MongoOperationTimeoutError ||
-        isDnsFailure(e)
+        isUnreachable(e)
       ) {
         throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
       }

@@ -1,12 +1,25 @@
 import { createServer, type Socket } from 'node:net';
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { testMatch } from '@leyyo/core/testing';
-import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
-import { DocumentAuthenticationError, documents, DocumentUnavailableError } from '@leyyo/document';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import {
+  config,
+  DeveloperError,
+  envSource,
+  registry,
+  Sealed,
+  ServiceUnavailableError,
+} from '@leyyo/core';
+import {
+  DocumentAuthenticationError,
+  documents,
+  DocumentTimeoutError,
+  DocumentUnavailableError,
+} from '@leyyo/document';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
 import {
   DOCUMENT_FIRESTORE_CONFIG,
+  DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS,
   DocumentFirestore,
   DocumentFirestoreConfig,
   firestore,
@@ -48,6 +61,7 @@ describe('setup without a server', () => {
     assert.equal(isSealed('impersonateServiceAccount'), true);
     assert.equal(isSealed('scanLimit'), false);
     assert.equal(isSealed('pingTimeoutMs'), false);
+    assert.equal(isSealed('requestTimeoutMs'), false);
   });
 
   test('[document-t166] opening on a server that never answers fails after pingTimeoutMs', async () => {
@@ -168,5 +182,38 @@ describe('setup without a server', () => {
     );
     assert.ok(error instanceof DeveloperError);
     assert.equal(error.code, 'leyyo.cloud.gcp.invalid-credentials');
+  });
+
+  test('[document-t200] a call of a collection without an answer fails after requestTimeoutMs, a write as ambiguous, and the store stays up', async () => {
+    assert.equal(DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS, 60_000);
+    config.load({ sources: [testTool.source({})] });
+    assert.equal(config.get(DocumentFirestoreConfig).requestTimeoutMs, 60_000);
+    config.$testReset();
+    config.load({ sources: [testTool.source({ DOCUMENT_FIRESTORE_REQUEST_TIMEOUT_MS: '150' })] });
+    assert.equal(config.get(DocumentFirestoreConfig).requestTimeoutMs, 150);
+    vi.spyOn(firestore.Firestore.prototype, 'doc').mockReturnValue({
+      get: () => Promise.resolve({}),
+    } as never);
+    const never = (): Promise<never> => new Promise<never>(() => undefined);
+    vi.spyOn(firestore.CollectionReference.prototype, 'doc').mockReturnValue({
+      get: never,
+      create: never,
+    } as never);
+    const store = DocumentFirestore.create('lost')
+      .configure({ projectId: 'p', requestTimeoutMs: 150 })
+      .attach();
+    await store.connect();
+    const startedAt = Date.now();
+    const read = await testTool.rejectionOf(() => store.collection('items').get('a'));
+    assert.ok(read instanceof DocumentTimeoutError);
+    assert.ok(!(read instanceof ServiceUnavailableError));
+    testMatch.like(read.params, { store: 'lost', collection: 'items', op: 'get', key: 'a' });
+    assert.equal(read.params['isAmbiguous'], undefined);
+    const write = await testTool.rejectionOf(() => store.collection('items').insert('a', {}));
+    assert.ok(write instanceof DocumentTimeoutError);
+    assert.equal(write.params['isAmbiguous'], true);
+    assert.ok(Date.now() - startedAt < 2_000);
+    assert.equal(store.isConnected, true);
+    await store.close();
   });
 });

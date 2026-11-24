@@ -1,7 +1,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { promises as dnsPromises } from 'node:dns';
-import { ServiceUnavailableError } from '@leyyo/core';
+import { networkErrors, ServiceUnavailableError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { DocumentTimeoutError, DocumentUnavailableError, documents } from '@leyyo/document';
 import { DocumentMongodb, mongodb } from '@leyyo/document-mongodb';
@@ -46,6 +46,20 @@ describe('error mapping', () => {
       const error = await testTool.rejectionOf(db.connect());
       assert.ok(error instanceof DocumentUnavailableError, code);
       assert.equal(db.isConnected, false);
+      vi.restoreAllMocks();
+      documents.$testReset();
+    }
+  });
+
+  test('[document-t201] a lookup failing with a network code of core, also in its cause, is DocumentUnavailableError', async () => {
+    for (const code of networkErrors.codes) {
+      const failure = new Error(`querySrv failed _mongodb._tcp.cluster.example.com`, {
+        cause: Object.assign(new Error(code), { code }),
+      });
+      vi.spyOn(dnsPromises, 'resolve').mockRejectedValue(failure);
+      const db = store('mongodb+srv://cluster.example.com');
+      const error = await testTool.rejectionOf(db.connect());
+      assert.ok(error instanceof DocumentUnavailableError, code);
       vi.restoreAllMocks();
       documents.$testReset();
     }
