@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-migrate",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "Migrations and seeds of the document stores of @leyyo/document: steps in code, a history collection and a lease",
   "keywords": [
     "leyyo",
@@ -12,13 +12,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/document-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/document-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/document-mono/issues"
+    "url": "https://github.com/leyyo-dev/document-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/document-mono.git",
+    "url": "git+https://github.com/leyyo-dev/document-mono.git",
     "directory": "workspaces/migrate"
   },
   "license": "ISC",
