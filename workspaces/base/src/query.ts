@@ -392,62 +392,65 @@ class QueryCheckImpl implements QueryCheck {
       ...(query.limit === undefined ? {} : { limit: query.limit }),
       ...(query.offset === undefined ? {} : { offset: query.offset }),
     });
-    const fail = (reason: string, params: Record<string, unknown>, fix: string): never => {
-      throw new DeveloperError('leyyo.document.invalid-group', reason, {
-        ...params,
-        hint: 'A query of groups is checked before any driver sees it, so every store groups the same way.',
-        fix,
-      });
-    };
     query.groupBy.forEach((p) => this.path(p));
     if (query.values.length === 0 && query.groupBy.length === 0) {
-      fail(
+      throw new DeveloperError(
+        'leyyo.document.invalid-group',
         'a query of groups has a groupBy or a value',
-        {},
-        "Give groupBy paths or values: aggregate({ groupBy: ['status'], values: [{ as: 'n', fn: 'count' }] }).",
+        {
+          hint: 'Groups are made by groupBy paths and measured by values; a query with neither returns nothing.',
+          fix: "Give groupBy paths or values: aggregate({ groupBy: ['status'], values: [{ as: 'n', fn: 'count' }] }).",
+        },
       );
     }
     const names = new Set<string>();
     for (const value of query.values) {
       if (!NAME.test(value.as) || names.has(value.as)) {
-        fail(
+        throw new DeveloperError(
+          'leyyo.document.invalid-group',
           'a value has a name of its own: letters, digits and _',
-          { as: value.as },
-          "Give every value a distinct name of letters, digits and _: { as: 'total_amount', fn: 'sum', path: 'amount' }.",
+          {
+            as: value.as,
+            hint: 'The name of a value is a column of the result and is used by HAVING and orderBy, so it is unique and plain.',
+            fix: "Give every value a distinct name of letters, digits and _: { as: 'total_amount', fn: 'sum', path: 'amount' }.",
+          },
         );
       }
       names.add(value.as);
       if (!(DocumentAggregateItems as readonly string[]).includes(value.fn)) {
-        fail(
-          'unknown function',
-          { as: value.as, fn: value.fn },
-          'Use one of the functions count, sum, avg, min and max.',
-        );
+        throw new DeveloperError('leyyo.document.invalid-group', 'unknown function', {
+          as: value.as,
+          fn: value.fn,
+          hint: 'Every driver translates the same few aggregate functions.',
+          fix: 'Use one of the functions count, sum, avg, min and max.',
+        });
       }
       if (value.path !== undefined) {
         this.path(value.path);
       } else if (value.fn !== 'count') {
-        fail(
-          'only count takes no path',
-          { as: value.as, fn: value.fn },
-          `Give the value the path it reads: { as: '${value.as}', fn: '${value.fn}', path: 'amount' }.`,
-        );
+        throw new DeveloperError('leyyo.document.invalid-group', 'only count takes no path', {
+          as: value.as,
+          fn: value.fn,
+          hint: 'count counts documents; sum, avg, min and max work on the numbers of a field.',
+          fix: `Give the value the path it reads: { as: '${value.as}', fn: '${value.fn}', path: 'amount' }.`,
+        });
       }
     }
     for (const having of query.having ?? []) {
       if (!names.has(having.as)) {
-        fail(
-          'a HAVING names a value',
-          { as: having.as },
-          'Name one of the values of the query in having[].as (the as of a values entry).',
-        );
+        throw new DeveloperError('leyyo.document.invalid-group', 'a HAVING names a value', {
+          as: having.as,
+          hint: 'HAVING filters the groups by one of their values, named by its as.',
+          fix: 'Name one of the values of the query in having[].as (the as of a values entry).',
+        });
       }
       if (!HAVING_OPS.has(having.op)) {
-        fail(
-          'a HAVING compares numbers',
-          { as: having.as, op: having.op },
-          "Compare the value with numbers: { as: 'n', op: 'gte', values: [2] } (eq, not-eq, gt, gte, lt, lte, between, not-between).",
-        );
+        throw new DeveloperError('leyyo.document.invalid-group', 'a HAVING compares numbers', {
+          as: having.as,
+          op: having.op,
+          hint: 'The values of groups are numbers, so HAVING takes comparisons with numbers only.',
+          fix: "Compare the value with numbers: { as: 'n', op: 'gte', values: [2] } (eq, not-eq, gt, gte, lt, lte, between, not-between).",
+        });
       }
       this.condition({
         path: having.as,
@@ -455,19 +458,24 @@ class QueryCheckImpl implements QueryCheck {
         ...(having.values === undefined ? {} : { values: having.values }),
       });
       if ((having.values ?? []).some((v) => typeof v !== 'number')) {
-        fail(
-          'a HAVING compares numbers',
-          { as: having.as, op: having.op },
-          "Compare the value with numbers: { as: 'n', op: 'gte', values: [2] } (eq, not-eq, gt, gte, lt, lte, between, not-between).",
-        );
+        throw new DeveloperError('leyyo.document.invalid-group', 'a HAVING compares numbers', {
+          as: having.as,
+          op: having.op,
+          hint: 'The values of groups are numbers, so HAVING takes comparisons with numbers only.',
+          fix: "Compare the value with numbers: { as: 'n', op: 'gte', values: [2] } (eq, not-eq, gt, gte, lt, lte, between, not-between).",
+        });
       }
     }
     for (const order of query.orderBy ?? []) {
       if (!names.has(order.by) && !query.groupBy.includes(order.by)) {
-        fail(
+        throw new DeveloperError(
+          'leyyo.document.invalid-group',
           'groups are sorted by a groupBy path or a value',
-          { by: order.by },
-          'Sort by one of the groupBy paths or by the as of a value.',
+          {
+            by: order.by,
+            hint: 'The result holds only the groupBy paths and the values, so only they can sort it.',
+            fix: 'Sort by one of the groupBy paths or by the as of a value.',
+          },
         );
       }
     }
