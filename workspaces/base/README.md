@@ -160,7 +160,9 @@ When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) 
 the background; its operations and those of its collections fail at once with
 `DocumentUnavailableError` until it is back, logged once too. An operation that fails with
 `DocumentUnavailableError` marks it down the same way; any other error, `DocumentQuotaError` and
-`DocumentTimeoutError` among them, leaves it up. Its health check shows `required: false`.
+`DocumentTimeoutError` among them, leaves it up. Only errors of the store count: an error thrown by
+the work of a transaction, even a `ServiceUnavailableError` of another service, comes out as it was
+thrown and never marks the store down. Its health check shows `required: false`.
 
 ## Health and metrics
 

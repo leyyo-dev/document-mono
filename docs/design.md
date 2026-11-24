@@ -239,7 +239,9 @@ Built on 2026-11-13. `DocumentIndex.isList` indexes the elements of one list fie
 
 Decided by the user on 2026-11-15, for every data source of leyyo. `connections` of `@leyyo/core`
 marks an optional store down for every `ServiceUnavailableError` it is told of, and fails every
-operation at once until a background probe opens it again (1 s to 30 s apart). So only a store that
+operation at once until a background probe opens it again (1 s to 30 s apart). Only errors of the
+store are told: an error thrown by the work of `transaction(...)` (a 503 of another service, say)
+comes out as it was thrown and never marks the store down or up (2026-11-24). So only a store that
 cannot be reached is `DocumentUnavailableError` (503): a refused or broken connection, a failed DNS
 lookup, a server or a service that is down. A busy moment never takes the store down:
 
@@ -276,8 +278,10 @@ Each driver maps its library's errors so:
   driver's `MongoWaitQueueTimeoutError` (`waitQueueTimeoutMS`) are a timeout (2026-11-16); network,
   server selection and closed errors
   stay unavailable. At connect a timeout means unavailable, and so does a failed DNS lookup of a
-  `mongodb+srv` URL (`ENOTFOUND`, `ETIMEOUT`, `ECONNREFUSED`, `ESERVFAIL`, `EAI_AGAIN`), which was a
-  `bad-settings` developer error before and stopped the start even of an optional store.
+  `mongodb+srv` URL, which was a `bad-settings` developer error before and stopped the start even
+  of an optional store: an error with a network code of `networkErrors` of `@leyyo/core`
+  (`ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, ...), also in its `cause` or `errors`, and the
+  node:dns codes `ETIMEOUT` and `ESERVFAIL`.
 
 Each store has `mapError(e, op)`, the mapping its calls use, so the tests check it without a server.
 
@@ -290,14 +294,21 @@ whole operation, so the socket and the pool are bounded); Cosmos DB `requestTime
 Couchbase `kvTimeoutMs` 10 s and `queryTimeoutMs` 5 min. A value of the options wins over the same
 option of `.native(...)`, which wins over the default; `0` turns a limit off where the library
 allows it (MongoDB, DynamoDB) and keeps the SDK's own default where it has no "no limit" (Cosmos DB,
-Couchbase). Firestore bounds its open and `ping()` with `pingTimeoutMs` (10 s); its other calls keep
-the per-call deadlines and retries of the Google client (`gax`), which end on their own.
+Couchbase). Firestore bounds its open and `ping()` with `pingTimeoutMs` (10 s) and every call of a
+collection (a read, a write, a query, a count, a group, an increment) with `requestTimeoutMs`
+(60 s, the client's own deadline of a call on a key; `0` keeps only the per-call deadlines and
+retries of the Google client, `gax`). The Google client has no time limit of a call besides those
+deadlines and retries, so leyyo races the call against a timer: a call that runs out is
+`DocumentTimeoutError`, a write with `isAmbiguous: true` (it may still happen on the server), and
+the call left behind runs on until its gRPC deadline. The work of a transaction and a streamed scan
+are not bounded (2026-11-24).
 
 A call the client gave up on never goes on working on the server (2026-11-16): MongoDB queries (a
 find, a count, a group) carry `maxTimeMS` from `queryTimeoutMs`, by default the socket limit less
 500 ms above 5 s, since the MongoDB 7 driver sends no limit of its own and only `mongod` stops a
 query on a closed connection; the Couchbase SDK sends its query timeout to the query service
-(`timeout`, 500 ms less above 5 s); Firestore's gRPC deadlines reach the server; Cosmos DB and
+(`timeout`, 500 ms less above 5 s); Firestore's gRPC deadlines reach the server (not its
+`requestTimeoutMs`, which only ends the caller's wait); Cosmos DB and
 DynamoDB end every request on the service side (5 s per page, 1 MB per request) and ask for no
 further page after a failed one. A server-side `maxTimeMS` stop is `DocumentTimeoutError`.
 

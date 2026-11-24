@@ -131,15 +131,20 @@ Cosmos DB, `MongoNetworkError`); mapping them is left to every team.
 **What Leyyo offers.** Every driver maps its errors to the same classes: `DocumentUnavailableError`
 (503) only when the store cannot be reached, `DocumentQuotaError` (429) for throttling,
 `DocumentTimeoutError` (504), `DocumentConflictError` (409), `DocumentAuthenticationError`.
-Couchbase's ambiguous timeout carries `isAmbiguous: true`. `mapError(e, op)` is public.
+Couchbase's ambiguous timeout and a Firestore write that ran out of `requestTimeoutMs` carry
+`isAmbiguous: true`. `mapError(e, op)` is public. Only errors of the store take it down: an error
+thrown by the work of `transaction(...)`, even a 503 of another service, comes out as it was thrown
+and leaves the store up. A failed DNS lookup of a `mongodb+srv` URL is unavailable, with the network
+codes of `@leyyo/core` found also in the error's `cause`.
 
 **What it brings.**
 
 - A load spike slows callers down without taking the store out.
 - A caller knows when a write may have happened and must not be repeated blindly.
 - Throttled `getMany` keys on DynamoDB are asked again with backoff before failing.
+- A transaction whose work calls another service that is down does not take the store out with it.
 
-**document-u11**
+**document-u11** document-t199, document-t201
 
 ## Timeouts that stop the server side too (2026-11-16)
 
@@ -150,14 +155,17 @@ timeout lets a caller wait forever.
 
 **What Leyyo offers.** Every driver has a default ceiling on its calls, a tuning field of its
 config. MongoDB queries carry `maxTimeMS`, Couchbase sends its query timeout to the query service,
-Firestore's deadlines reach the server.
+Firestore's deadlines reach the server. Firestore's client has no limit of a call besides its
+deadlines and retries, so `requestTimeoutMs` (60 s) ends the caller's wait for a call of a
+collection with `DocumentTimeoutError`, a write as ambiguous; the call itself runs on until its
+gRPC deadline.
 
 **What it brings.**
 
 - No call waits forever, and no query runs on behind a caller that left.
 - The settings are range-checked at `.attach()` (`leyyo.document.invalid-options`).
 
-**document-u12**
+**document-u12** document-t200
 
 ## Regular expressions from users, checked (2026-11-16)
 
