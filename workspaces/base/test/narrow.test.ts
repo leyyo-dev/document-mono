@@ -3,7 +3,8 @@ import { strict as assert } from 'node:assert';
 import { DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents, DocumentScanLimitError } from '@leyyo/document';
-import { documentSuite, documentUniqueSuite, DocumentMemory } from '@leyyo/document/testing';
+import { DocumentMemory } from '@leyyo/document/testing';
+import { documentSuite, documentUniqueSuite } from '@leyyo/document/testing/suite';
 
 // The shared suite on a store that answers nothing itself: every query runs on the scan path of
 // the base and every transaction is buffered, so both paths pass what the drivers pass.

@@ -71,7 +71,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
   the root. The contract runs through a memory store that can fail to open (`test/flaky.ts`), with
   `infra: true`: the health checks and metrics go through the contracts of `@leyyo/core` into the
   recorder of `testTool.infra()`, never through `@leyyo/app-infra`.
-- Every driver runs the shared suite of `@leyyo/document/testing` (`documentSuite`) against a real
+- Every driver runs the shared suite of `@leyyo/document/testing/suite` (`documentSuite`) against a real
   server when its address is set (`DOCUMENT_COUCHBASE_URL` and the rest of `DOCUMENT_COUCHBASE_*`;
   the bucket is `leyyo_test` unless `DOCUMENT_COUCHBASE_BUCKET` says otherwise;
   `DOCUMENT_MONGODB_URL`, a replica set, with the database `leyyo_test` unless

@@ -5,7 +5,7 @@ import {
   documentSuite,
   documentUniqueSuite,
   type DocumentSuiteFactory,
-} from '@leyyo/document/testing';
+} from '@leyyo/document/testing/suite';
 import { DocumentCouchbase } from '@leyyo/document-couchbase';
 import { CouchbaseSql } from '../src/sql.ts';
 
