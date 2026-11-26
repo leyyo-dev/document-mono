@@ -277,6 +277,33 @@ index (`Query` instead of `Scan`) when a condition names its key are planned; un
 
 **document-u18**
 
+## "This e-mail is taken" as the error of its field (2026-11-26)
+
+**Situation.** A sign-up form must say "this e-mail is already taken" under the e-mail field. A
+check before the write races (two requests both pass it), so a unique index must guard anyway;
+and MongoDB reports the clash as error 11000 with the index name in the message, its fields in
+`keyPattern` and the values in `keyValue`.
+
+**In NestJS.** An async class-validator constraint queries the collection before the handler runs;
+getting the model into it needs `useContainer(...)` and an `@Injectable()` constraint class
+(nest#528). It races, costs a query per validation and tells strangers which addresses have
+accounts; the 11000 that still comes is parsed by hand.
+
+**What Leyyo offers.** Field rules stay synchronous and pure (rule-mono's `CONTRIBUTING.md`).
+`DocumentExistsError` (409) of a broken unique index names the `index` and its `fields`, never the
+values, on MongoDB and the memory store alike; the service maps it to its own error of the field,
+one class for the kind (`{ entity, field }`), which a front end shows under that field. On the
+stores without unique indexes the value is a key of its own, and `insert` fails the same way.
+
+**What it brings.**
+
+- The write is the check: one round trip, no race, no async validator, no DI inside one.
+- No values in the params: an e-mail address never reaches a log line or an answer through the
+  error.
+- The shared suite checks the fields on every store with unique indexes.
+
+**document-u207** document-t206
+
 ## At parity with NestJS
 
 - MongoDB itself: `@nestjs/mongoose` gives a mature model layer on MongoDB (schemas, populate,

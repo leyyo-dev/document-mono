@@ -178,7 +178,12 @@ export class DocumentMemory extends DocumentBase<Data> {
           uniqueTuple(d.value, index.fields) === tuple &&
           documentMatcher.matches(d.value, where)
         ) {
-          throw new DocumentExistsError({ key, collection, index: index.name });
+          throw new DocumentExistsError({
+            key,
+            collection,
+            index: index.name,
+            fields: [...index.fields],
+          });
         }
       }
     }

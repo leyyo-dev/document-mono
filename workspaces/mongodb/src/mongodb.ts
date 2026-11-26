@@ -121,11 +121,20 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
     return e;
   }
   if (e instanceof MongoServerError && e.code === DUPLICATE_KEY) {
-    // A unique index other than the key's names itself in the message.
+    // A unique index other than the key's names itself in the message, its fields in
+    // `keyPattern` (never the values of `keyValue`, which may be personal data).
     const index = /index: (\S+) dup key/.exec(e.message)?.[1];
-    return new DocumentExistsError(
-      index === undefined || index === '_id_' ? params : { ...params, index },
-    );
+    if (index === undefined || index === '_id_') {
+      return new DocumentExistsError(params);
+    }
+    const pattern: unknown = e['keyPattern'];
+    const fields =
+      typeof pattern === 'object' && pattern !== null ? Object.keys(pattern) : ([] as string[]);
+    return new DocumentExistsError({
+      ...params,
+      index,
+      ...(fields.length === 0 ? {} : { fields }),
+    });
   }
   // The timeout of one operation (`timeoutMS`), of a socket that stopped answering
   // (`socketTimeoutMS`) or of the wait for a pooled connection (`waitQueueTimeoutMS`): a busy or

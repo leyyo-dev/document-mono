@@ -60,8 +60,8 @@ export interface DocumentIndex {
   readonly where?: readonly DocumentCondition[];
   /**
    * No two documents (that match `where`) have the same values of the fields; a document missing
-   * one of them is left out. A write that breaks it fails with `DocumentExistsError`, the index in
-   * its params. Only stores with `hasUniqueIndexes` take it.
+   * one of them is left out. A write that breaks it fails with `DocumentExistsError`, the index
+   * and its fields in its params. Only stores with `hasUniqueIndexes` take it.
    */
   readonly unique?: boolean;
   /**

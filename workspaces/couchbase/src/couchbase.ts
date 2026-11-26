@@ -81,6 +81,8 @@ const UNREACHABLE = [...UNAVAILABLE, couchbase.TimeoutError, couchbase.Temporary
 // How often, and how far apart, a new collection is asked whether it takes requests.
 const READY_TRIES = 40;
 const READY_WAIT_MS = 250;
+/** How often an index another pod builds is read before it counts as there: 60 s. */
+const INDEX_READY_TRIES = 240;
 
 /** Turns an SDK error into the error of the document base; unknown ones stay as they are. */
 function mapError(e: unknown, params: Record<string, unknown>): unknown {
@@ -582,11 +584,45 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
       index.where === undefined || index.where.length === 0
         ? ''
         : ` WHERE ${sql.where(index.where)}`;
-    await this._query(
-      `CREATE INDEX \`${index.name}\` IF NOT EXISTS ON ${this.keyspace}(${fields})${where}`,
-      sql,
-      false,
-    );
+    try {
+      await this._query(
+        `CREATE INDEX \`${index.name}\` IF NOT EXISTS ON ${this.keyspace}(${fields})${where}`,
+        sql,
+        false,
+      );
+    } catch (e) {
+      // Pods that start together race for the same indexes: while one builds an index of the
+      // keyspace, GSI refuses another build ("Build Already In Progress") and finishes it in the
+      // background. An index that is there counts as made once it is online.
+      if (!(await this._awaitIndex(index.name))) {
+        throw e;
+      }
+    }
+  }
+
+  /**
+   * Waits until the index is online; `false` when it does not exist. One that stays in its build
+   * past the wait is given back as there: the server goes on building it.
+   */
+  private async _awaitIndex(name: string): Promise<boolean> {
+    const { bucket, scope } = this._store.connected;
+    const sql = new CouchbaseSql(undefined);
+    const statement =
+      `SELECT RAW state FROM system:indexes WHERE bucket_id = ${sql.value(bucket.name)} ` +
+      `AND scope_id = ${sql.value(scope.name)} AND keyspace_id = ${sql.value(this.name)} ` +
+      `AND name = ${sql.value(name)}`;
+    for (let attempt = 1; ; attempt++) {
+      const [state] = await this._query<string>(statement, sql, false);
+      if (state === undefined) {
+        return false;
+      }
+      if (state === 'online' || attempt >= INDEX_READY_TRIES) {
+        return true;
+      }
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, READY_WAIT_MS);
+      });
+    }
   }
 
   /**

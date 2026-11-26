@@ -118,6 +118,27 @@ with `DocumentExistsError`, the index's name in its params (`index`), also insid
 MongoDB and the memory store enforce them (`hasUniqueIndexes`); the other stores refuse
 one (`leyyo.document.no-unique-indexes`).
 
+The error names the index's `fields` too (`error.fields`; MongoDB's `keyPattern`), never their
+values. "This e-mail is taken" is no validation rule: a check before the write races and tells
+strangers which accounts exist, so the unique index (or the key, on a store without them) guards,
+and the service turns the clash into its own error of the field, one class for the kind with the
+field in its params, which a front end shows under that field:
+
+```ts
+try {
+  await users.insert(id, { email, name });
+} catch (e) {
+  if (e instanceof DocumentExistsError && e.fields.includes('email')) {
+    throw new FieldTakenError({ entity: 'user', field: 'email' });
+  }
+  throw e;
+}
+```
+
+On a store without unique indexes the value itself is the key of a document of its own
+(`insert` fails with `DocumentExistsError` when it is taken, `fields` empty): the service knows
+which field that key stands for.
+
 A list index (`isList: true`) indexes the elements of one list field, for `intersects` and
 `includes`: `ensureIndex({ name: 'ix_items_tags', fields: ['tags'], isList: true })`. It takes one
 field, no `unique` and no `where` (`leyyo.document.invalid-list-index`). Couchbase makes an array

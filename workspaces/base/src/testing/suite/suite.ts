@@ -280,6 +280,21 @@ export function documentSuite(_file: number, create: DocumentSuiteFactory): void
       await assert.doesNotReject(col.ensureIndex(index));
     });
 
+    test(`[document-t205] two pods that create the same indexes at once both succeed`, async () => {
+      // Each pod creates its indexes one after the other, as a store does at start; the two pods
+      // race for every one of them (Couchbase refuses a build while another runs on the keyspace).
+      const indexes = ['p', 'q', 'r'].map((f) => ({
+        name: `ix_${col.name}_race_${f}`,
+        fields: [f],
+      }));
+      const pod = async (): Promise<void> => {
+        for (const index of indexes) {
+          await col.ensureIndex(index);
+        }
+      };
+      await assert.doesNotReject(Promise.all([pod(), pod()]));
+    });
+
     test(`[document-t41] any: one element of a list matches every condition, also nested`, async () => {
       await col.upsert('l:a', {
         t: 'l',
@@ -809,6 +824,27 @@ export function documentUniqueSuite(
       await col.insert('i', { scope: 2, sku: 'z' });
       await col.insert('n', { sku: 'z' });
       assert.equal(await indexOf(col.insert('j', { scope: 1, sku: 'z' })), scopeSku());
+    });
+
+    test(`[document-t206] a broken unique index names its fields, never the values`, async (ctx) => {
+      if (!hasUnique()) {
+        ctx.skip();
+      }
+      await col.insert('o', { scope: 3, sku: 'secret-sku' });
+      const error = await col.insert('p', { scope: 3, sku: 'secret-sku' }).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      assert.ok(error instanceof DocumentExistsError);
+      assert.equal(error.params['index'], scopeSku());
+      testMatch.same(error.fields, ['scope', 'sku']);
+      assert.ok(!JSON.stringify(error.params).includes('secret-sku'));
+      const taken = await col.insert('o', { other: 1 }).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      assert.ok(taken instanceof DocumentExistsError);
+      testMatch.same(taken.fields, []);
     });
 
     test(`[document-t61] a removed document frees its values`, async (ctx) => {
