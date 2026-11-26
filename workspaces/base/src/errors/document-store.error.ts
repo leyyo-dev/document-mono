@@ -1,8 +1,8 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** Any other failure of the store or its library. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Document store {{store}} failed ({{op}})',
-  fqn: 'leyyo.document.DocumentStoreError',
 })
 export class DocumentStoreError extends BaseError {}

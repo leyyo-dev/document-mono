@@ -1,8 +1,8 @@
 import { ConflictError, ErrorDef } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /** The document changed since it was read: its CAS does not match. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Document {{key}} in {{collection}} changed since it was read',
-  fqn: 'leyyo.document.DocumentChangedError',
 })
 export class DocumentChangedError extends ConflictError {}
