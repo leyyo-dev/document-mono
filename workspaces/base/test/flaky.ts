@@ -5,9 +5,13 @@ import {
   type DocumentMemoryOptions,
 } from '@leyyo/document/testing';
 
-/** A memory store that fails to open while `failOpen` is set, like a server that is down. */
+/**
+ * A memory store that fails to open while `failOpen` is set, like a server that is down, and whose
+ * ping and collections fail while `isDropped` is set, like a server cut off after it opened.
+ */
 export class FlakyMemory extends DocumentMemory {
   failOpen = false;
+  isDropped = false;
 
   static override create(name?: string): DocumentMemorySetup {
     return new DocumentMemorySetup(name, (settings, n) => new FlakyMemory(n, settings), undefined);
@@ -24,6 +28,19 @@ export class FlakyMemory extends DocumentMemory {
     return this.failOpen
       ? Promise.reject(new DocumentUnavailableError({ store: this.name, op: 'connect' }))
       : super.open();
+  }
+
+  protected override sendPing(): Promise<void> {
+    return this.isDropped
+      ? Promise.reject(new DocumentUnavailableError({ store: this.name, op: 'ping' }))
+      : super.sendPing();
+  }
+
+  override docs(collection: string): ReturnType<DocumentMemory['docs']> {
+    if (this.isDropped) {
+      throw new DocumentUnavailableError({ store: this.name, op: 'read' });
+    }
+    return super.docs(collection);
   }
 }
 
