@@ -17,7 +17,12 @@ never as references to them.
 - `@leyyo/core` comes from the registry (leyyo/common-mono publishes it). It is a peer dependency
   of every package, and a dev dependency for its own tests.
 - `@leyyo/document` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
-- The library of a driver is installed by that driver only and re-exported from it.
+- The library of a driver is installed by that driver only and re-exported only from its `/sdk`
+  entry (`@leyyo/document-mongodb/sdk`), never from its main entry: a driver loads its library with
+  `await import(...)` when a store opens (a cached loader per driver, `src/<driver>-sdk.ts`; Cosmos
+  DB imports it in its open; types with `import type`), so importing it loads nothing (the leyyo
+  `dsr.3.8` rule). Error mapping needs no loaded SDK: before the load no error can be one of its
+  classes.
 - Relational databases are not document stores: there is no driver on them here
   (`docs/design.md` section 2).
 - There is no `document-contracts` and no `document-types`.
@@ -36,8 +41,13 @@ standard TC39 decorators, `@leyyo/core` imported first.
   on-demand config class `Document{Driver}Config` (`DOCUMENT_{DRIVER}_*`, the library's own
   variables as aliases, never for secrets) and its FQN. `.configure(...)` takes the options or the
   config, `.native(...)` the library's own options; `.attach()` adds the store to the pool
-  (`documents.get(name)`, `main` without a name), and `DocumentHost` opens and closes them with the
-  lifecycle. The memory store, `DocumentMemory`, has no config.
+  (`documents.get(name)`, `main` without a name), and `DocumentHost` reads every config at
+  bootstrap and registers the stores with `connections` of `@leyyo/core`: a store is `outbound`
+  (`static direction`), so it opens on its first call (`ensureOpen` through `documentCalls`) or on
+  `connect()`, at bootstrap only when eager (`eager` of the options, `DOCUMENT_{DRIVER}_EAGER`, the
+  area's `DOCUMENT_EAGER`, which wins); the memory store is eager by default
+  (`static defaultEager`). Tests that need an open at bootstrap configure `eager: true`. The
+  memory store, `DocumentMemory`, has no config.
 - Hooks (`docs/hooks.md` of leyyo/common-mono): `documents.hook(...)` adds to the
   `HookSet<DocumentHook>` of `src/hooks.ts`. The base's `connect()` calls the driver's `open()` and
   sends `opened` through `sourceHookTool` the first time it is open; `close()` calls the driver's

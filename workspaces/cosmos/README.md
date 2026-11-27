@@ -31,9 +31,17 @@
 # @leyyo/document-cosmos
 
 The Azure Cosmos DB (NoSQL API) driver of the Leyyo document store. It is the only package that
-installs the Cosmos DB SDK; applications import it from here
-(`import { cosmos } from '@leyyo/document-cosmos'`). For Cosmos DB's MongoDB API (RU or vCore)
+installs the Cosmos DB SDK; applications import it from `@leyyo/document-cosmos/sdk`. The main entry
+does not re-export it: importing the driver loads no SDK, and the driver loads it when a store
+opens. For Cosmos DB's MongoDB API (RU or vCore)
 use `@leyyo/document-mongodb` instead.
+
+**Breaking:** `cosmos` no longer comes from `@leyyo/document-cosmos`. A project that imported it
+from there changes the import:
+
+```ts
+import { cosmos } from '@leyyo/document-cosmos/sdk'; // was: from '@leyyo/document-cosmos'
+```
 
 ```bash
 npm install @leyyo/core @leyyo/document @leyyo/document-cosmos
@@ -54,6 +62,11 @@ DocumentCosmos.create('sales')
   .native({ partitioner: (collection, key) => key.split('::')[0] ?? key })
   .attach();
 ```
+
+A store opens on its first call (see "When a store opens" of `@leyyo/document`), and the driver
+loads the Cosmos DB SDK then; its config is still read and checked at start. `DOCUMENT_COSMOS_EAGER=true` (or
+`eager: true`) opens it at bootstrap, and `DOCUMENT_EAGER` wins over both. `.native` before the
+open throws `leyyo.document.not-open`.
 
 - `DocumentCosmosConfig` reads `DOCUMENT_COSMOS_ENDPOINT`, `_KEY` (a secret), `_DATABASE`,
   `_CONTAINER` and `_SCAN_LIMIT`; the SDK reads no variable of its own. `.native(...)` takes the
@@ -132,6 +145,7 @@ DocumentCosmos.create('sales')
 | `DOCUMENT_COSMOS_DATABASE`                    | text                 | (required) |        |         |
 | `DOCUMENT_COSMOS_CONTAINER`                   | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COSMOS_SCAN_LIMIT`                  | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_COSMOS_EAGER`                       | boolean \| undefined | (optional) |        |         |
 | `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`          | integer              | `60000`    |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.

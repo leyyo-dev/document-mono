@@ -31,7 +31,7 @@ keys, values and queries, and turns failures into its own errors.
 import { documents } from '@leyyo/document';
 import { DOCUMENT_COUCHBASE_CONFIG, DocumentCouchbase } from '@leyyo/document-couchbase';
 
-DocumentCouchbase.configure(DOCUMENT_COUCHBASE_CONFIG); // `main`, DOCUMENT_COUCHBASE_*
+DocumentCouchbase.configure(DOCUMENT_COUCHBASE_CONFIG); // `main`, DOCUMENT_COUCHBASE_*, opens on its first call
 
 const products = documents.get('main').collection('products');
 const record = await products.get('p1'); // { key, value, cas } | undefined
@@ -146,7 +146,8 @@ index (`DISTINCT ARRAY v FOR v IN tags END`), MongoDB a multikey index; Firestor
 index the elements by themselves, DynamoDB and the memory store need none, so they make nothing.
 
 `@leyyo/document/testing` has `DocumentMemory` (for tests of code that uses a store:
-`DocumentMemory.create().configure({}).attach()`; with `isNarrow: true` it answers nothing itself,
+`DocumentMemory.create().configure({}).attach()`, open from bootstrap on, or
+`.configure({ eager: false })` to leave it for its first call; with `isNarrow: true` it answers nothing itself,
 so every query takes the scan path and every transaction is buffered) and `documentSuite` (of `@leyyo/document/testing/suite`) and
 `documentUniqueSuite`, the tests every driver passes.
 
@@ -163,15 +164,66 @@ the setup; the name is `main` without one.
 | `.native(options)`   | optional, once: the library's own options                                           |
 | `.hook(h, options?)` | optional, repeatable: a hook of this connection only (see "Hooks")                  |
 | `.optional()`        | optional, once: the application starts without it (see "Optional stores")           |
-| `.attach()`          | adds the store to the pool (`documents.get(name)`); it opens at bootstrap           |
+| `.attach()`          | adds the store to the pool (`documents.get(name)`); see "When a store opens"        |
 
 The config of a driver is an on-demand section: an application that gives options sets none of
 its keys. A store named other than `main` reads `DOCUMENT_{DRIVER}_{NAME}_*`.
 
+## When a store opens
+
+A document store only takes the application's calls (its `direction` is `outbound`; nothing
+inbound mounts on it, `leyyo.core.connections.inbound-on-outbound`), so a store opens on its first
+call (a call of a collection, a transaction, a ping) or on `store.connect()`, not at bootstrap.
+Until then its driver has loaded no SDK (Couchbase, MongoDB, Firestore, DynamoDB, Cosmos DB) and
+made no client; concurrent first calls share one open.
+
+- `DocumentHost` reads and checks the config of every attached store at bootstrap, opened or not:
+  a missing or wrong key stops the start.
+- A wrong secret or a server that is down shows on the first call, which fails with the error of
+  the open (`DocumentUnavailableError` for a server it cannot reach); a required store tries to
+  open again on its next call, an optional one is marked down and opened again in the background
+  (see "Optional stores"). After shutdown no call opens it again.
+- `store.connect()` opens a store left for its first call through its state in `connections` of
+  `@leyyo/core`, so its health check pings it from then on.
+- The health check of a store that has not opened yet is `UP` (`connection: idle`) without a ping,
+  so readiness does not wait for it and the check never opens it.
+- `.native` before the open throws the developer error `leyyo.document.not-open`: await
+  `store.connect()` first, read it after a call, or make the store eager.
+- The memory store (`DocumentMemory`) opens nothing real and loads no library, so it opens at
+  bootstrap by default; `eager: false` leaves it for its first call too. Its `native` throws
+  `leyyo.document.not-open` while it is closed, as a driver's does.
+- The migrations and seeds of `@leyyo/document-migrate` that run at start open only the stores they
+  have steps for.
+
+An eager store opens at bootstrap; a required one that cannot open stops the start. Whether a store
+is eager, the first that is set wins:
+
+| Where                                                                                                  | Reaches                             |
+| ------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| `DOCUMENT_EAGER` (`DocumentConfig`, `DOCUMENT_CONFIG`)                                                 | every document store of the process |
+| `eager` of its options: `.configure({ eager })`, or `DOCUMENT_{DRIVER}_EAGER` when it reads its config | that store                          |
+| the driver's default (`static defaultEager`)                                                           | off; on for the memory store        |
+
+```ts
+DocumentMongodb.configure(DOCUMENT_MONGODB_CONFIG); // checked at start, opened by its first call
+DocumentCouchbase.named('catalog').configure({ ...options, eager: true }); // opened at bootstrap
+```
+
+`DOCUMENT_EAGER=true` makes operations open every store at start without a code change;
+`DOCUMENT_EAGER=false` leaves every one, the memory store too, for its first call. A store named
+other than `main` reads its own key, `DOCUMENT_{DRIVER}_{NAME}_EAGER`
+(`DOCUMENT_MONGODB_AUDIT_EAGER`). `store.$leyyo.isEager()` tells what was decided, once the config
+is loaded. The drivers built on the MongoDB and Couchbase stores (GridFS of bucket-mono, the
+MongoDB and Couchbase drivers of search-mono and vector-mono, the MongoDB driver of
+timeseries-mono) take `eager` too: their own `{FORK}_EAGER` key wins, and
+`DOCUMENT_MONGODB_EAGER` / `DOCUMENT_COUCHBASE_EAGER` reach them through the fallback of their
+config. `DOCUMENT_EAGER` reaches only the document pool.
+
 ## Optional stores
 
-Every store is required: one that cannot open at bootstrap stops the start. A store the
-application can run without says so where it is defined:
+Every store is required: an eager one that cannot open at bootstrap stops the start, and one that
+opens on its first call fails that call. A store the application can run without says so where it
+is defined:
 
 ```ts
 DocumentMongodb.named('audit').configure(DOCUMENT_MONGODB_CONFIG).optional();
@@ -187,7 +239,8 @@ thrown and never marks the store down. Its health check shows `required: false`.
 
 ## Health and metrics
 
-`DocumentHost` registers a non-critical health check per store, `document-<name>` (`ping`), in
+`DocumentHost` registers a non-critical health check per store, `document-<name>` (`ping`; `UP`
+and idle until the store opens), in
 `healthChecks` of `@leyyo/core`, and `documentMetrics` measures the operations of the collections
 and the stores through `metricFactory` of `@leyyo/core`, creating its metrics at their first use:
 
@@ -242,7 +295,11 @@ each call adding a hook. The precedence is in section 1.1 of `docs/hooks.md` of 
 
 ## Environment variables
 
-None: the package reads no environment variable.
+| Key              | Type                 | Default    | Secret | Aliases |
+| ---------------- | -------------------- | ---------- | ------ | ------- |
+| `DOCUMENT_EAGER` | boolean \| undefined | (optional) |        |         |
+
+`DocumentConfig` (`DOCUMENT_CONFIG`): `true` opens every document store at start, `false` leaves every one for its first call; it wins over the `eager` of each store (`DOCUMENT_{DRIVER}_EAGER`, `.configure(...)`).
 
 ## Errors
 
@@ -291,6 +348,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.document.no-transactions`    | The document store "<store>" (<tech>) has no transactions                                                   |
 | `leyyo.document.no-unique-indexes`  | The document store "<store>" (<tech>) enforces no unique indexes                                            |
 | `leyyo.document.not-found`          | No document store named "<name>" is attached                                                                |
+| `leyyo.document.not-open`           | The documents of the memory store "<name>" exist once the store is connected                                |
 | `leyyo.document.not-read`           | A transaction replaces or removes a record of the collection "<collection>" it did not read                 |
 | `leyyo.core.setup.repeated-option`  | .<method>() was called twice on the document setup "<name>"                                                 |
 

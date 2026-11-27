@@ -35,8 +35,15 @@
 # @leyyo/document-dynamodb
 
 The Amazon DynamoDB driver of the Leyyo document store. It is the only package that installs the
-DynamoDB SDK; applications import it from here
-(`import { dynamodb, dynamodbDocument } from '@leyyo/document-dynamodb'`).
+DynamoDB SDK; applications import it from `@leyyo/document-dynamodb/sdk`. The main entry does not
+re-export it: importing the driver loads no SDK, and the driver loads it when a store opens.
+
+**Breaking:** `dynamodb` and `dynamodbDocument` no longer come from `@leyyo/document-dynamodb`. A
+project that imported them from there changes the import:
+
+```ts
+import { dynamodb, dynamodbDocument } from '@leyyo/document-dynamodb/sdk';
+```
 
 ```bash
 npm install @leyyo/core @leyyo/document @leyyo/util-retry @leyyo/document-dynamodb
@@ -51,6 +58,11 @@ DocumentDynamodb.create('archive')
   .native({ maxAttempts: 5 }) // the SDK's client config
   .attach();
 ```
+
+A store opens on its first call (see "When a store opens" of `@leyyo/document`), and the driver
+loads the AWS SDK of DynamoDB then; its config is still read and checked at start. `DOCUMENT_DYNAMODB_EAGER=true` (or
+`eager: true`) opens it at bootstrap, and `DOCUMENT_EAGER` wins over both. `.native` before the
+open throws `leyyo.document.not-open`.
 
 - `DocumentDynamodbConfig` reads `DOCUMENT_DYNAMODB_REGION` (or `AWS_REGION`),
   `_ENDPOINT` (or `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL`), `_TABLE_PREFIX` and
@@ -117,6 +129,7 @@ DocumentDynamodb.create('archive')
 | `DOCUMENT_DYNAMODB_ENDPOINT`                | text \| undefined    | (optional) |        | `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL` |
 | `DOCUMENT_DYNAMODB_TABLE_PREFIX`            | text \| undefined    | (optional) |        |                                                 |
 | `DOCUMENT_DYNAMODB_SCAN_LIMIT`              | integer \| undefined | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_EAGER`                   | boolean \| undefined | (optional) |        |                                                 |
 | `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS`      | integer              | `5000`     |        |                                                 |
 | `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`      | integer              | `30000`    |        |                                                 |
 
@@ -134,6 +147,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | ----------------------------------------------- | ----------------------------------------------------------------------------- |
 | `leyyo.document.dynamodb.no-groups`             | DynamoDB groups nothing; the base does                                        |
 | `leyyo.document.dynamodb.transaction-too-large` | A transaction of the DynamoDB store "<store>" holds more than 100 documents   |
+| `leyyo.document.dynamodb.not-loaded`            | The AWS SDK of DynamoDB is loaded when a DynamoDB store opens                 |
 | `leyyo.document.not-open`                       | The DynamoDB client of the store "<store>" exists once the store is connected |
 
 ## Literals

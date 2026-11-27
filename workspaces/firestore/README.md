@@ -33,8 +33,16 @@
 # @leyyo/document-firestore
 
 The Cloud Firestore (Native mode) driver of the Leyyo document store. It is the only package that
-installs the Firestore SDK; applications import it from here
-(`import { firestore } from '@leyyo/document-firestore'`).
+installs the Firestore SDK; applications import it from `@leyyo/document-firestore/sdk`. The main
+entry does not re-export it: importing the driver loads no SDK, and the driver loads it when a
+store opens.
+
+**Breaking:** `firestore` no longer comes from `@leyyo/document-firestore`. A project that imported
+it from there changes the import:
+
+```ts
+import { firestore } from '@leyyo/document-firestore/sdk'; // was: from '@leyyo/document-firestore'
+```
 
 ```bash
 npm install @leyyo/core @leyyo/document @leyyo/document-firestore
@@ -49,6 +57,11 @@ DocumentFirestore.create('archive')
   .native({ preferRest: true }) // the SDK's settings
   .attach();
 ```
+
+A store opens on its first call (see "When a store opens" of `@leyyo/document`), and the driver
+loads the Firestore SDK then; its config is still read and checked at start. `DOCUMENT_FIRESTORE_EAGER=true` (or
+`eager: true`) opens it at bootstrap, and `DOCUMENT_EAGER` wins over both. `.native` before the
+open throws `leyyo.document.not-open`.
 
 - `DocumentFirestoreConfig` reads `DOCUMENT_FIRESTORE_PROJECT_ID` (or `GOOGLE_CLOUD_PROJECT`),
   `_DATABASE_ID`, `_EMULATOR_HOST` (or `FIRESTORE_EMULATOR_HOST`) and `_SCAN_LIMIT`; every field is
@@ -111,6 +124,7 @@ DocumentFirestore.create('archive')
 | `DOCUMENT_FIRESTORE_PING_TIMEOUT_MS`             | integer \| undefined | (optional) |        |                           |
 | `DOCUMENT_FIRESTORE_REQUEST_TIMEOUT_MS`          | integer              | 60000      |        |                           |
 | `DOCUMENT_FIRESTORE_SCAN_LIMIT`                  | integer \| undefined | (optional) |        |                           |
+| `DOCUMENT_FIRESTORE_EAGER`                       | boolean \| undefined | (optional) |        |                           |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -122,9 +136,10 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                      | Message                                                                        |
-| ------------------------- | ------------------------------------------------------------------------------ |
-| `leyyo.document.not-open` | The Firestore client of the store "<store>" exists once the store is connected |
+| Code                                  | Message                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| `leyyo.document.firestore.not-loaded` | The Firestore SDK is loaded when a Firestore store opens                       |
+| `leyyo.document.not-open`             | The Firestore client of the store "<store>" exists once the store is connected |
 
 ## Literals
 

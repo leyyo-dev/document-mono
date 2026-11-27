@@ -32,15 +32,24 @@
 # @leyyo/document-couchbase
 
 The Couchbase driver of the Leyyo document store: KV operations, SQL++ queries and transactions.
-It is the only package that installs the Couchbase SDK; applications import it from here
-(`import { couchbase } from '@leyyo/document-couchbase'`).
+It is the only package that installs the Couchbase SDK; applications and the packages that build
+on the driver import it from `@leyyo/document-couchbase/sdk`. The main entry does not re-export it:
+importing the driver loads no SDK, and the driver loads it when a store opens.
+
+**Breaking:** `couchbase` no longer comes from `@leyyo/document-couchbase`. A project that imported
+it from there changes the import:
+
+```ts
+import { couchbase } from '@leyyo/document-couchbase/sdk'; // was: from '@leyyo/document-couchbase'
+```
 
 ```bash
 npm install @leyyo/core @leyyo/document @leyyo/document-couchbase
 ```
 
 ```ts
-import { couchbase, DOCUMENT_COUCHBASE_CONFIG, DocumentCouchbase } from '@leyyo/document-couchbase';
+import { DOCUMENT_COUCHBASE_CONFIG, DocumentCouchbase } from '@leyyo/document-couchbase';
+import { couchbase } from '@leyyo/document-couchbase/sdk';
 
 DocumentCouchbase.configure(DOCUMENT_COUCHBASE_CONFIG); // DOCUMENT_COUCHBASE_*
 DocumentCouchbase.create('archive')
@@ -48,6 +57,11 @@ DocumentCouchbase.create('archive')
   .native({ durability: couchbase.DurabilityLevel.Majority }) // the SDK's connect options
   .attach();
 ```
+
+A store opens on its first call (see "When a store opens" of `@leyyo/document`), and the driver
+loads the Couchbase SDK then; its config is still read and checked at start. `DOCUMENT_COUCHBASE_EAGER=true` (or
+`eager: true`) opens it at bootstrap, and `DOCUMENT_EAGER` wins over both. `.native` before the
+open throws `leyyo.document.not-open`.
 
 - `DocumentCouchbaseConfig` reads `DOCUMENT_COUCHBASE_URL`, `_USERNAME`, `_PASSWORD` (a secret),
   `_BUCKET`, `_SCOPE` (`_default`) and `_SCAN_LIMIT`; the SDK reads no variable of its own.
@@ -89,6 +103,7 @@ forms the index serves (an `IndexScan3`of it in`EXPLAIN`); `not-intersects`and`n
 | `DOCUMENT_COUCHBASE_BUCKET`           | text                 | (required) |        |         |
 | `DOCUMENT_COUCHBASE_SCOPE`            | text                 | '_default' |        |         |
 | `DOCUMENT_COUCHBASE_SCAN_LIMIT`       | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_COUCHBASE_EAGER`            | boolean \| undefined | (optional) |        |         |
 | `DOCUMENT_COUCHBASE_KV_TIMEOUT_MS`    | integer              | `10000`    |        |         |
 | `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS` | integer              | `300000`   |        |         |
 
@@ -106,6 +121,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | --------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `leyyo.document.couchbase.bad-settings` | The Couchbase store "<store>" cannot connect with its settings                              |
 | `leyyo.document.couchbase.not-read`     | A transaction replaces or removes a record of the collection "<collection>" it did not read |
+| `leyyo.document.couchbase.not-loaded`   | The Couchbase SDK is loaded when a Couchbase store opens                                    |
 | `leyyo.document.not-open`               | The Couchbase cluster of the store "<store>" exists once the store is connected             |
 
 ## Literals

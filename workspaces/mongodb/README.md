@@ -34,10 +34,19 @@
 # @leyyo/document-mongodb
 
 The MongoDB driver of the Leyyo document store: keys with CAS checks, filters, aggregations and
-transactions. It is the only package that installs the MongoDB driver; applications import it from
-here (`import { mongodb } from '@leyyo/document-mongodb'`). It also works with servers that speak
+transactions. It is the only package that installs the MongoDB driver; applications and the packages
+that build on the store import it from `@leyyo/document-mongodb/sdk`. The main entry does not
+re-export it: importing the store loads no MongoDB driver, and the store loads it when it opens. It
+also works with servers that speak
 the MongoDB protocol: AWS DocumentDB, Azure Cosmos DB (MongoDB API) and FerretDB, as far as they
 support the operators below.
+
+**Breaking:** `mongodb` no longer comes from `@leyyo/document-mongodb`. A project that imported it
+from there changes the import:
+
+```ts
+import { mongodb } from '@leyyo/document-mongodb/sdk'; // was: from '@leyyo/document-mongodb'
+```
 
 ```bash
 npm install @leyyo/core @leyyo/document @leyyo/document-mongodb
@@ -52,6 +61,11 @@ DocumentMongodb.create('archive')
   .native({ maxPoolSize: 20 }) // the driver's client options
   .attach();
 ```
+
+A store opens on its first call (see "When a store opens" of `@leyyo/document`), and the driver
+loads the MongoDB driver then; its config is still read and checked at start. `DOCUMENT_MONGODB_EAGER=true` (or
+`eager: true`) opens it at bootstrap, and `DOCUMENT_EAGER` wins over both. `.native` before the
+open throws `leyyo.document.not-open`.
 
 - `DocumentMongodbConfig` reads `DOCUMENT_MONGODB_URL`, `_DATABASE`, `_USERNAME`, `_PASSWORD` and
   `_SCAN_LIMIT`; the URL and the password are secrets, and the driver reads no variable of its
@@ -110,6 +124,7 @@ DocumentMongodb.create('archive')
 | `DOCUMENT_MONGODB_USERNAME`           | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_MONGODB_PASSWORD`           | text \| undefined    | (optional) | secret |         |
 | `DOCUMENT_MONGODB_SCAN_LIMIT`         | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_MONGODB_EAGER`              | boolean \| undefined | (optional) |        |         |
 | `DOCUMENT_MONGODB_SOCKET_TIMEOUT_MS`  | integer              | `300000`   |        |         |
 | `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS` | integer              | `10000`    |        |         |
 | `DOCUMENT_MONGODB_QUERY_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
@@ -130,6 +145,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.document.mongodb.not-read`         | A transaction replaces or removes a record of the collection "<collection>" it did not read |
 | `leyyo.document.mongodb.reserved-field`   | A document of the MongoDB collection "<collection>" writes _id or _cas                      |
 | `leyyo.document.mongodb.unique-condition` | The unique index "<name>" of MongoDB cannot take the condition <op> on "<path>"             |
+| `leyyo.document.mongodb.not-loaded`       | The MongoDB driver is loaded when a MongoDB store opens                                     |
 | `leyyo.document.not-open`                 | The MongoDB client of the store "<store>" exists once the store is connected                |
 
 ## Literals

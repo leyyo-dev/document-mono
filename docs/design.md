@@ -331,3 +331,33 @@ Every time setting of a store (`*Ms`) is a whole number of milliseconds from 0 (
 (`*Bytes`) a whole number from 0; `scanLimit` keeps its own check. `documentLimits` of
 `@leyyo/document` checks them: options in code at `.attach()`, a config section at its load
 (`validate`), with `leyyo.document.invalid-options`.
+
+## 7. When a store opens (decided 2026-11-27, broker-308)
+
+- `DocumentHost` reads and checks the options of every attached store at bootstrap, so a missing or
+  wrong key stops the start whether the store opens then or not. It registers each with
+  `connections` of `@leyyo/core` (`ConnectionSpec`: `open`, `probe`, `unavailable`, `direction`,
+  `isEager`), hands the store its `Connection` (`$leyyo.setConnection`) and starts them: an eager
+  store opens at bootstrap, any other is idle until its first call. A store is `outbound`
+  (`static direction`): nothing inbound mounts on it (`leyyo.core.connections.inbound-on-outbound`).
+- Every call of a store or a collection runs through `documentCalls`, which opens a store that is
+  not open through `connection.ensureOpen()` (concurrent first calls share one open). `connect()`
+  of an idle store goes through its state too, so its health check pings it from then on. The
+  health check of an idle store is `UP` without a ping.
+- Which store is eager: `DOCUMENT_EAGER` (`DocumentConfig`, `DOCUMENT_CONFIG`, for every store)
+  wins; else the store's own `eager` (option, or `DOCUMENT_{DRIVER}_EAGER`,
+  `DOCUMENT_{DRIVER}_{NAME}_EAGER` for a named one); else the driver's `static defaultEager`
+  (`false` on `DocumentBase`, `true` for the memory store, which opens nothing real).
+  `$leyyo.isEager()` gives the result once the config is loaded.
+- A driver loads its SDK when a store opens (`await import(...)`, types with `import type`) and
+  re-exports it only from `@leyyo/document-{driver}/sdk`; the main entry no longer exports
+  `couchbase`, `mongodb`, `firestore`, `dynamodb`, `dynamodbDocument` or `cosmos` (breaking). Code
+  of a driver that needs the SDK before any store opened throws
+  `leyyo.document.{couchbase,mongodb,firestore,dynamodb}.not-loaded`.
+- A first open that fails fails that call: a required store rethrows its error and tries again on
+  its next call, an optional one is marked down and reopened in the background, as at bootstrap.
+- The forks of the MongoDB and Couchbase configs in other repositories (bucket-mono GridFS,
+  search-mono and vector-mono MongoDB and Couchbase, timeseries-mono MongoDB) read
+  `DOCUMENT_MONGODB_EAGER` / `DOCUMENT_COUCHBASE_EAGER` through their fallback; their own key wins.
+- The migrations and seeds of `@leyyo/document-migrate` that run at start open only the stores they
+  have steps for.

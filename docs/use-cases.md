@@ -21,7 +21,7 @@ providers, each with its own model.
 MongoDB, Firestore, DynamoDB and Cosmos DB.
 
 ```ts
-DocumentCouchbase.create().configure(DOCUMENT_COUCHBASE_CONFIG).attach(); // DOCUMENT_COUCHBASE_*
+DocumentCouchbase.create().configure(DOCUMENT_COUCHBASE_CONFIG).attach(); // DOCUMENT_COUCHBASE_*, opens on first use
 
 const orders = documents.get().collection('orders');
 const found = await orders.get('o-1');
@@ -252,7 +252,8 @@ call `createIndex` at startup in every pod.
 **What Leyyo offers.** `documentMigrations.define({ connection, version, name, up })` and
 `documentSeeds.define(...)` on the engine of `@leyyo/migrate`: the history in a
 `leyyo_migrations` collection of each store, one pod at a time through a lease document, `leyyo
-migrate document --mongodb`, `DOCUMENT_MIGRATE_ON_START` (`leyyo start --migrate`).
+migrate document --mongodb`, `DOCUMENT_MIGRATE_ON_START` (`leyyo start --migrate`). At start
+they open only the stores they have steps for.
 
 **What it brings.**
 
@@ -303,6 +304,49 @@ stores without unique indexes the value is a key of its own, and `insert` fails 
 - The shared suite checks the fields on every store with unique indexes.
 
 **document-u207** document-t206
+
+## A document store that opens on its first call (2026-11-27)
+
+**Situation.** A service attaches a MongoDB store for its orders and a Couchbase store that only an
+archive job reads. Its pods start often (autoscaling, deploys), and every start loads the MongoDB
+driver and the Couchbase SDK, connects to both clusters and waits for them, though most pods never
+touch the archive before they are replaced. A CLI task of the same image pays the same to read one
+document.
+
+**In NestJS.** `MongooseModule.forRoot` connects when the module starts (`lazyConnection` delays
+only the connection; the library is imported with the module either way); Couchbase, Firestore,
+DynamoDB and Cosmos DB clients made in custom providers are loaded and connected by hand, and
+whether one opens early or late is decided per provider in code.
+
+**What Leyyo offers.** A store opens on its first call (a call of a collection, a transaction, a
+ping) or on `store.connect()`; its config is still read and checked at start, so a missing key
+stops the start. The driver loads its SDK only when the store opens, and keeps it out of its main
+entry (`@leyyo/document-mongodb/sdk`, `-couchbase/sdk`, `-firestore/sdk`, `-dynamodb/sdk`,
+`-cosmos/sdk`). `.configure({ eager: true })`, `DOCUMENT_{DRIVER}_EAGER` or the area's
+`DOCUMENT_EAGER` (which wins) open it at bootstrap again where that matters more; the memory store
+is eager by default. The drivers built on the MongoDB and Couchbase stores (GridFS, search, vector,
+time series) read `DOCUMENT_MONGODB_EAGER` / `DOCUMENT_COUCHBASE_EAGER` through their fallback.
+
+```ts
+DocumentMongodb.configure(DOCUMENT_MONGODB_CONFIG); // checked at start, opened by its first call
+DocumentCouchbase.create('archive').configure(DOCUMENT_COUCHBASE_CONFIG).attach(); // DOCUMENT_COUCHBASE_ARCHIVE_EAGER=true to open it at start
+// DOCUMENT_EAGER=true: every store opens at start, without a code change
+```
+
+**What it brings.**
+
+- A pod that never uses a store never connects nor loads its SDK; the start is shorter.
+- The health check is `UP` (idle) without a ping until the store opens, so a store nobody used yet
+  never takes a pod out of traffic.
+- Concurrent first calls share one open.
+- A first open that fails costs one call: a required store fails it and tries again on its next;
+  an optional one is marked down, fails its calls at once and is opened again in the background.
+- The cost moves to the first call: it pays the connect and the load, and a wrong secret or an
+  unreachable server shows there, not at start. `DOCUMENT_EAGER=true` brings the start-time check
+  back without a code change.
+- Migrations and seeds at start open only the stores they have steps for.
+
+**document-u213** document-t208, document-t209, document-t210, document-t211, document-t212
 
 ## At parity with NestJS
 

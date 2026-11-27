@@ -28,7 +28,8 @@
 # @leyyo/document-mono
 
 Document stores of the Leyyo platform for Node.js: the document base and its drivers. A store is
-named, opens at bootstrap and closes at shutdown; its collections read and write by key with CAS
+named, opens on its first call (at bootstrap when it is eager) and closes at shutdown; its
+collections read and write by key with CAS
 checks, run queries written as an AST (the operators of the `pag` rule), counters, indexes and
 transactions. Each workspace versions on its own.
 
