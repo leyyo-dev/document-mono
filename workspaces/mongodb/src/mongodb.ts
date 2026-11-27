@@ -25,23 +25,14 @@ import {
   type DocumentWhere,
   type DocumentWriteOptions,
 } from '@leyyo/document';
-import {
+import type {
+  ClientSession,
+  Collection,
+  Db,
+  Document,
+  Filter,
   MongoClient,
-  MongoClientClosedError,
-  MongoNetworkError,
-  MongoNetworkTimeoutError,
-  MongoNotConnectedError,
-  MongoOperationTimeoutError,
-  MongoServerClosedError,
-  MongoServerError,
-  MongoServerSelectionError,
-  ObjectId,
-  type ClientSession,
-  type Collection,
-  type Db,
-  type Document,
-  type Filter,
-  type MongoClientOptions,
+  MongoClientOptions,
 } from 'mongodb';
 import {
   DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS,
@@ -50,6 +41,7 @@ import {
   type DocumentMongodbOptions,
 } from './config/mongodb.config.ts';
 import { MongoFilter } from './filter.ts';
+import { mongodbSdk } from './mongodb-sdk.ts';
 
 /**
  * The setup of `DocumentMongodb`: `.configure(...)`, `.native(...)` with the driver's client
@@ -90,13 +82,16 @@ const QUERY_MARGIN_MS = 500;
 // driver does not export its class.
 const WAIT_QUEUE_TIMEOUT = 'MongoWaitQueueTimeoutError';
 
-// The errors of a server that cannot be reached; the only ones that mark an optional store down.
-const UNAVAILABLE = [
-  MongoNetworkError,
-  MongoServerSelectionError,
-  MongoNotConnectedError,
-  MongoServerClosedError,
-  MongoClientClosedError,
+/** The MongoDB driver, `mongodb`. */
+type MongodbModule = NonNullable<typeof mongodbSdk.loaded>;
+
+/** The errors of a server that cannot be reached; the only ones that mark an optional store down. */
+const unavailableOf = (m: MongodbModule): readonly (new (...args: never[]) => Error)[] => [
+  m.MongoNetworkError,
+  m.MongoServerSelectionError,
+  m.MongoNotConnectedError,
+  m.MongoServerClosedError,
+  m.MongoClientClosedError,
 ];
 // The codes of node:dns that core's `networkErrors` does not know: the name server timed out or
 // failed. With core's codes (`ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, ...) they are a lookup of a
@@ -115,11 +110,16 @@ function isUnreachable(e: unknown): boolean {
   return typeof code === 'string' && DNS_ONLY_CODES.has(code);
 }
 
-/** Turns a driver error into the error of the document base; unknown ones stay as they are. */
+/**
+ * Turns a driver error into the error of the document base; unknown ones stay as they are, and so
+ * does every error while the driver is not loaded (none of its errors exists then).
+ */
 function mapError(e: unknown, params: Record<string, unknown>): unknown {
-  if (e instanceof BaseError) {
+  const m = mongodbSdk.loaded;
+  if (e instanceof BaseError || m === undefined) {
     return e;
   }
+  const { MongoNetworkTimeoutError, MongoOperationTimeoutError, MongoServerError } = m;
   if (e instanceof MongoServerError && e.code === DUPLICATE_KEY) {
     // A unique index other than the key's names itself in the message, its fields in
     // `keyPattern` (never the values of `keyValue`, which may be personal data).
@@ -149,7 +149,7 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   ) {
     return DocumentTimeoutError.from(e, params);
   }
-  if (UNAVAILABLE.some((cls) => e instanceof cls)) {
+  if (unavailableOf(m).some((cls) => e instanceof cls)) {
     return DocumentUnavailableError.from(e, params);
   }
   return e;
@@ -171,7 +171,7 @@ function maxTimeOf(
 
 /** A new CAS. */
 function newCas(): string {
-  return new ObjectId().toHexString();
+  return new (mongodbSdk.get().ObjectId)().toHexString();
 }
 
 /**
@@ -252,8 +252,8 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
         `The MongoDB client of the store "${this.name}" exists once the store is connected`,
         {
           store: this.name,
-          hint: 'DocumentHost opens the stores at bootstrap; before it, native and connected have nothing to give.',
-          fix: 'Read native in a method that runs after bootstrap (a request handler, a lifecycle hook), not in a constructor or at import.',
+          hint: 'A store opens at bootstrap when it is eager, else on its first call; before that, and after close, native has nothing to give.',
+          fix: `Await connect() of the "${this.name}" store before reading native, read it after a call, check isConnected first, or open it at start with .configure({ ..., eager: true }) (DOCUMENT_EAGER=true).`,
         },
       );
     }
@@ -301,10 +301,12 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
       client.auth === undefined && username !== undefined
         ? { auth: { username, ...(password === undefined ? {} : { password }) } }
         : {};
+    // Loaded on the first open: importing the store loads no driver.
+    const m = await mongodbSdk.load();
     let opened: MongoClient | undefined;
     try {
       // The constructor parses the URL; a wrong one throws here.
-      opened = new MongoClient(url, { ...client, ...auth, ...limits });
+      opened = new m.MongoClient(url, { ...client, ...auth, ...limits });
       await opened.connect();
     } catch (e) {
       await closing.quietly(() => opened?.close(), {
@@ -314,8 +316,8 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
       });
       // At connect a timeout means the server cannot be reached; so does a failed DNS lookup.
       if (
-        UNAVAILABLE.some((cls) => e instanceof cls) ||
-        e instanceof MongoOperationTimeoutError ||
+        unavailableOf(m).some((cls) => e instanceof cls) ||
+        e instanceof m.MongoOperationTimeoutError ||
         isUnreachable(e)
       ) {
         throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
@@ -500,7 +502,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     try {
       await this._store.connected.db.createCollection(this.name);
     } catch (e) {
-      if (!(e instanceof MongoServerError && e.code === NAMESPACE_EXISTS)) {
+      if (!(e instanceof mongodbSdk.get().MongoServerError && e.code === NAMESPACE_EXISTS)) {
         throw mapError(e, {
           store: this._store.name,
           collection: this.name,
@@ -626,11 +628,14 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       } catch (e) {
         // Two first increments race to insert; the loser adds to the winner's counter. When the
         // key meets a document again, that one is not a counter.
-        if (e instanceof MongoServerError && e.code === DUPLICATE_KEY) {
+        if (e instanceof mongodbSdk.get().MongoServerError && e.code === DUPLICATE_KEY) {
           try {
             return await run();
           } catch (again) {
-            if (again instanceof MongoServerError && again.code === DUPLICATE_KEY) {
+            if (
+              again instanceof mongodbSdk.get().MongoServerError &&
+              again.code === DUPLICATE_KEY
+            ) {
               throw new DocumentNotCounterError({ key, collection: this.name });
             }
             throw again;

@@ -13,5 +13,5 @@ export {
   MongoCollection,
   type MongoDocument,
 } from './mongodb.ts';
-// The only MongoDB driver of the process; applications import it from here.
-export * as mongodb from 'mongodb';
+// The MongoDB driver is not re-exported here: importing the store loads none. It comes from
+// `@leyyo/document-mongodb/sdk`.

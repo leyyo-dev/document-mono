@@ -3,7 +3,8 @@ import { strict as assert } from 'node:assert';
 import { config, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { DocumentTimeoutError, documents } from '@leyyo/document';
-import { DocumentMongodb, DocumentMongodbConfig, mongodb } from '@leyyo/document-mongodb';
+import { DocumentMongodb, DocumentMongodbConfig } from '@leyyo/document-mongodb';
+import { mongodb } from '@leyyo/document-mongodb/sdk';
 
 /** Options that are never used to reach a server. */
 const OPTIONS = { url: 'mongodb://127.0.0.1:1', database: 'x' };

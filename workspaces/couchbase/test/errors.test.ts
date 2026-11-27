@@ -1,4 +1,4 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { ServiceUnavailableError } from '@leyyo/core';
 import {
@@ -7,7 +7,15 @@ import {
   DocumentUnavailableError,
   documents,
 } from '@leyyo/document';
-import { couchbase, DocumentCouchbase } from '@leyyo/document-couchbase';
+import { DocumentCouchbase } from '@leyyo/document-couchbase';
+import { couchbase } from '@leyyo/document-couchbase/sdk';
+import { couchbaseSdk } from '../src/couchbase-sdk.ts';
+
+// The driver maps the SDK's errors once it loaded the SDK (on the first open of a store); these
+// tests map errors without opening one.
+beforeAll(async () => {
+  await couchbaseSdk.load();
+});
 
 afterEach(() => {
   documents.$testReset();

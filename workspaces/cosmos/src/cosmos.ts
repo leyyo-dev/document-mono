@@ -29,15 +29,15 @@ import {
   type DocumentWhere,
   type DocumentWriteOptions,
 } from '@leyyo/document';
-import {
+import type {
+  Container,
   CosmosClient,
-  type Container,
-  type CosmosClientOptions,
-  type Database,
-  type Item as CosmosItem,
-  type JSONObject,
-  type OperationInput,
-  type OperationResponse,
+  CosmosClientOptions,
+  Database,
+  Item as CosmosItem,
+  JSONObject,
+  OperationInput,
+  OperationResponse,
 } from '@azure/cosmos';
 import { azureCredentials } from '@leyyo/cloud-azure';
 import { createHash } from 'node:crypto';
@@ -261,8 +261,8 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
         `The Cosmos DB client of the store "${this.name}" exists once the store is connected`,
         {
           store: this.name,
-          hint: 'DocumentHost opens the stores at bootstrap; before it, native and connected have nothing to give.',
-          fix: 'Read native in a method that runs after bootstrap (a request handler, a lifecycle hook), not in a constructor or at import.',
+          hint: 'A store opens at bootstrap when it is eager, else on its first call; before that, and after close, native has nothing to give.',
+          fix: `Await connect() of the "${this.name}" store before reading native, read it after a call, check isConnected first, or open it at start with .configure({ ..., eager: true }) (DOCUMENT_EAGER=true).`,
         },
       );
     }
@@ -315,6 +315,8 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
       requestTimeoutMs ??
       given?.connectionPolicy?.requestTimeout ??
       DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS;
+    // Loaded on the first open (Node keeps it once loaded): importing the driver loads no SDK.
+    const { CosmosClient } = await import('@azure/cosmos');
     const client = new CosmosClient({
       ...given,
       ...(requestTimeout > 0

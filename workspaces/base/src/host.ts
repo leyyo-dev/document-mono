@@ -2,6 +2,7 @@ import {
   connections,
   Injectable,
   type Connection,
+  type ConnectionSpec,
   logger,
   OnBootstrap,
   OnShutdown,
@@ -24,7 +25,8 @@ export const DOCUMENT_CLOSE_TIMEOUT_MS = 8_000;
 // The pool with the methods the package uses itself.
 
 /**
- * Puts the document stores into the lifecycle: they open at bootstrap and close at shutdown.
+ * Puts the document stores into the lifecycle: an eager store opens at bootstrap, any other on its
+ * first call; all close at shutdown.
  * Every store gets a non-critical health check, `document-<name>`, through `healthChecks` of
  * `@leyyo/core`; it runs once the application plugs a health package into the core. Joins the
  * application when the package is imported; never call it yourself.
@@ -32,23 +34,25 @@ export const DOCUMENT_CLOSE_TIMEOUT_MS = 8_000;
 @Injectable()
 export class DocumentHost {
   /**
-   * Opens every attached connection; a required one that fails stops the start, an optional one
-   * (`.optional()`) is tried again in the background.
+   * Attaches the setups left without `.attach()` and reads the config of every store (a wrong
+   * config stops the start, opened or not), then opens the eager stores (`.configure({ eager: true
+   * })`, `DOCUMENT_<DRIVER>_EAGER`, `DOCUMENT_EAGER`, the memory store); a required one that fails
+   * stops the start, an optional one (`.optional()`) is tried again in the background. Any other
+   * store opens on its first call (its driver loads its library then), and its health check is
+   * `UP` (idle) until then.
    */
   @OnBootstrap()
   async connect(): Promise<void> {
     documents.$leyyo.verify();
-    await Promise.all(
-      documents.list().map((c) =>
-        connections.open({
-          area: 'document',
-          name: c.name,
-          open: () => c.connect(),
-          probe: () => connections.probe(c),
-          unavailable: () => new DocumentUnavailableError({ store: c.name, op: 'down' }),
-        }),
-      ),
-    );
+    const list = documents.list();
+    // Read and checked at start, also for a store that opens later.
+    list.forEach((c) => c.$leyyo.options());
+    const specs = list.map((c) => {
+      const spec = this._specOf(c);
+      c.$leyyo.setConnection(connections.register(spec));
+      return spec;
+    });
+    await Promise.all(specs.map((s) => connections.start(s)));
     this._registerChecks();
   }
 
@@ -118,6 +122,19 @@ export class DocumentHost {
     }
   }
 
+  /** How `connections` opens a store, and when (its direction, whether it is eager). */
+  private _specOf(store: DocumentBase): ConnectionSpec {
+    return {
+      area: 'document',
+      name: store.name,
+      open: () => store.connect(),
+      probe: () => connections.probe(store),
+      unavailable: () => new DocumentUnavailableError({ store: store.name, op: 'down' }),
+      direction: store.direction,
+      isEager: store.$leyyo.isEager(),
+    };
+  }
+
   /** A non-critical check per store, `document-<name>`, registered once per process. */
   private _registerChecks(): void {
     for (const connection of documents.list()) {
@@ -133,7 +150,7 @@ export class DocumentHost {
     }
   }
 
-  /** The state of a store for its health check, once it was opened. */
+  /** The state of a store for its health check, once it was registered. */
   private _connectionOf(name: string): { connection?: Connection } {
     const connection = connections.find('document', name);
     return connection === undefined ? {} : { connection };

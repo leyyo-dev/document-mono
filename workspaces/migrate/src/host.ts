@@ -6,7 +6,8 @@ import { DocumentMigrateConfig, DocumentSeedConfig } from './config.ts';
 
 /**
  * Applies the migrations at bootstrap when `DOCUMENT_MIGRATE_ON_START` is on: after `DocumentHost`
- * opened the stores, before the ready stage, where servers start to listen. A run of `leyyo run`
+ * registered the stores (a store left for its first call opens here when it has steps), before
+ * the ready stage, where servers start to listen. A run of `leyyo run`
  * skips it; the task does its own work. Joins the application when the package is imported.
  */
 @Injectable()

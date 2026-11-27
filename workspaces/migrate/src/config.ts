@@ -11,7 +11,8 @@ export const DOCUMENT_SEED_CONFIG = 'leyyo.document.migrate.DocumentSeedConfig';
 export class DocumentMigrateConfig {
   /**
    * `DOCUMENT_MIGRATE_ON_START` (`leyyo start --migrate`): applies the pending migrations of every
-   * attached document store at bootstrap, once its connection is open and before anything serves.
+   * attached document store at bootstrap, before anything serves; a store left for its first call
+   * opens for its steps (one without steps stays closed).
    */
   @Field('boolean') onStart = false;
 }
@@ -21,8 +22,9 @@ export class DocumentMigrateConfig {
 export class DocumentSeedConfig {
   /**
    * `DOCUMENT_SEED_ON_START` (`leyyo start --seed`): applies the pending seeds of `DEPLOY_ENV` on
-   * every attached document store at the end of bootstrap, after the migrations, once every
-   * connection is open and the container is ready, before anything serves.
+   * every attached document store at the end of bootstrap, after the migrations, once the
+   * container is ready, before anything serves; a store left for its first call opens for its
+   * steps.
    */
   @Field('boolean') onStart = false;
 }

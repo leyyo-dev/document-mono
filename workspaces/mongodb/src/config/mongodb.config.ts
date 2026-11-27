@@ -71,6 +71,11 @@ export class DocumentMongodbConfig implements DocumentMongodbOptions {
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `DOCUMENT_MONGODB_SCAN_LIMIT`. */
   @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
+  /**
+   * `DOCUMENT_MONGODB_EAGER`: the store opens at start; off when missing (it opens on its first
+   * call). `DOCUMENT_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
   /** `DOCUMENT_MONGODB_SOCKET_TIMEOUT_MS`: 300000 by default, `0` for none. A tuning field. */
   @Field('leyyo.core.Integer') socketTimeoutMs = DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS;
   /** `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS`: 10000 by default, `0` for none. A tuning field. */

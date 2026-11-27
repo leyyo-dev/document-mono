@@ -1,10 +1,18 @@
-import { afterEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { promises as dnsPromises } from 'node:dns';
 import { networkErrors, ServiceUnavailableError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { DocumentTimeoutError, DocumentUnavailableError, documents } from '@leyyo/document';
-import { DocumentMongodb, mongodb } from '@leyyo/document-mongodb';
+import { DocumentMongodb } from '@leyyo/document-mongodb';
+import { mongodb } from '@leyyo/document-mongodb/sdk';
+import { mongodbSdk } from '../src/mongodb-sdk.ts';
+
+// The store maps the driver's errors once it loaded the driver (on the first open of a store);
+// some of these tests map errors without opening one.
+beforeAll(async () => {
+  await mongodbSdk.load();
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

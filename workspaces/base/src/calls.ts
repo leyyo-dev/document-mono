@@ -5,7 +5,11 @@ import { documentMetrics, type DocumentResult } from './metrics.ts';
 
 /** Where a call goes: a store, and one of its collections when the call is on one. */
 interface DocumentCallTarget {
-  readonly store: { readonly name: string; readonly isConnected: boolean };
+  readonly store: {
+    readonly name: string;
+    readonly isConnected: boolean;
+    readonly $leyyo: { ensureOpen(): Promise<void> };
+  };
   readonly collection?: string;
 }
 
@@ -29,7 +33,9 @@ export interface DocumentCalls {
     options?: DocumentCallOptions<T>,
   ): Promise<T>;
   /**
-   * Runs a call, maps its error and tells the state of an optional store the result. An error that
+   * Runs a call, maps its error and tells the state of an optional store the result. A store left
+   * for its first call opens first (concurrent first calls share one open); one that is closed
+   * fails with `DocumentUnavailableError`. An error that
    * `own` gives is rethrown as it is and is not told to the store's state: only errors of the store
    * itself mark it down.
    */
@@ -81,6 +87,15 @@ class DocumentCallsImpl implements DocumentCalls {
       ...(target.collection === undefined ? {} : { collection: target.collection }),
       op,
     };
+    if (!target.store.isConnected) {
+      // Its open fails as the open of the host would: a required store rethrows, an optional one
+      // is marked down and fails with its unavailable error.
+      try {
+        await target.store.$leyyo.ensureOpen();
+      } catch (e) {
+        throw e instanceof BaseError ? e : DocumentStoreError.from(e, params);
+      }
+    }
     if (!target.store.isConnected) {
       throw new DocumentUnavailableError(params);
     }

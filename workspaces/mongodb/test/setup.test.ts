@@ -3,14 +3,15 @@ import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
+import * as driver from '@leyyo/document-mongodb';
 import {
   DOCUMENT_MONGODB_CONFIG,
   DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS,
   DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS,
   DocumentMongodb,
   DocumentMongodbConfig,
-  mongodb,
 } from '@leyyo/document-mongodb';
+import { mongodb } from '@leyyo/document-mongodb/sdk';
 
 /** Options that are never used to connect. */
 const OPTIONS = { url: 'mongodb://127.0.0.1:1', database: 'x' };
@@ -34,8 +35,9 @@ describe('setup without a server', () => {
     await assert.rejects(store.connect(), ConfigLoadError);
   });
 
-  test('[document-t194] re-exports the driver and reports its capabilities', () => {
+  test('[document-t194] re-exports the driver from /sdk only and reports its capabilities', () => {
     assert.equal(typeof mongodb.MongoClient, 'function');
+    assert.equal('mongodb' in driver, false);
     testMatch.same(DocumentMongodb.create('caps').configure(OPTIONS).attach().capabilities, {
       hasUniqueIndexes: true,
       hasTransactions: true,

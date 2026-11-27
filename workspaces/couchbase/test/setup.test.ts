@@ -3,14 +3,15 @@ import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
+import * as driver from '@leyyo/document-couchbase';
 import {
-  couchbase,
   DOCUMENT_COUCHBASE_CONFIG,
   DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS,
   DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS,
   DocumentCouchbase,
   DocumentCouchbaseConfig,
 } from '@leyyo/document-couchbase';
+import { couchbase } from '@leyyo/document-couchbase/sdk';
 
 /** Options that are never used to connect. */
 const OPTIONS = { url: 'couchbase://127.0.0.1:1', username: 'x', bucket: 'x' };
@@ -34,8 +35,9 @@ describe('setup without a server', () => {
     await assert.rejects(store.connect(), ConfigLoadError);
   });
 
-  test('[document-t134] re-exports the SDK and reports its capabilities', () => {
+  test('[document-t134] re-exports the SDK from /sdk only and reports its capabilities', () => {
     assert.equal(typeof couchbase.connect, 'function');
+    assert.equal('couchbase' in driver, false);
     testMatch.same(DocumentCouchbase.create('caps').configure(OPTIONS).attach().capabilities, {
       hasUniqueIndexes: false,
       hasTransactions: true,

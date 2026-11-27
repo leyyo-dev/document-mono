@@ -63,6 +63,11 @@ export class DocumentCouchbaseConfig implements DocumentCouchbaseOptions {
   @Field('leyyo.core.PlainText') @Sealed() scope = '_default';
   /** `DOCUMENT_COUCHBASE_SCAN_LIMIT`. */
   @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
+  /**
+   * `DOCUMENT_COUCHBASE_EAGER`: the store opens at start; off when missing (it opens on its first
+   * call). `DOCUMENT_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
   /** `DOCUMENT_COUCHBASE_KV_TIMEOUT_MS`: 10000 by default, `0` for the SDK's own. A tuning field. */
   @Field('leyyo.core.Integer') kvTimeoutMs = DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS;
   /** `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS`: 300000 by default, `0` for the SDK's own. A tuning field. */

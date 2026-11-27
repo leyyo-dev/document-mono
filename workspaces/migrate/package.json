@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-migrate",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "Migrations and seeds of the document stores of @leyyo/document: steps in code, a history collection and a lease",
   "keywords": [
     "leyyo",
@@ -56,8 +56,8 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.47",
-    "@leyyo/document": "^2.0.0",
+    "@leyyo/core": "^2.0.112",
+    "@leyyo/document": "^2.0.24",
     "@leyyo/migrate": "^2.0.6"
   },
   "peerDependenciesMeta": {
@@ -66,7 +66,7 @@
     }
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.47",
+    "@leyyo/core": "^2.0.112",
     "@leyyo/document": "*",
     "@leyyo/migrate": "^2.0.6"
   }

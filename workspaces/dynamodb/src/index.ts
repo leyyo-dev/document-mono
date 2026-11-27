@@ -8,6 +8,5 @@ export {
   type DocumentDynamodbOptions,
 } from './config/dynamodb.config.ts';
 export { DocumentDynamodb, DocumentDynamodbSetup, DynamoCollection } from './dynamodb.ts';
-// The only DynamoDB SDK of the process; applications import it from here.
-export * as dynamodb from '@aws-sdk/client-dynamodb';
-export * as dynamodbDocument from '@aws-sdk/lib-dynamodb';
+// The AWS SDK is not re-exported here: importing the driver loads none. It comes from
+// `@leyyo/document-dynamodb/sdk`.

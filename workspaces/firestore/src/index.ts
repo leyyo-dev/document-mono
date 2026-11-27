@@ -8,5 +8,5 @@ export {
   type DocumentFirestoreOptions,
 } from './config/firestore.config.ts';
 export { DocumentFirestore, DocumentFirestoreSetup, FirestoreCollection } from './firestore.ts';
-// The only Firestore SDK of the process; applications import it from here.
-export { default as firestore } from '@google-cloud/firestore';
+// The Firestore SDK is not re-exported here: importing the driver loads none. It comes from
+// `@leyyo/document-firestore/sdk`.

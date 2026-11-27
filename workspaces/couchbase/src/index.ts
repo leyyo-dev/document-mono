@@ -13,5 +13,5 @@ export {
   DocumentCouchbaseSetup,
   type DocumentCouchbaseNative,
 } from './couchbase.ts';
-// The only Couchbase SDK of the process; applications import it from here.
-export { default as couchbase } from 'couchbase';
+// The Couchbase SDK is not re-exported here: importing the driver loads none. It comes from
+// `@leyyo/document-couchbase/sdk`.

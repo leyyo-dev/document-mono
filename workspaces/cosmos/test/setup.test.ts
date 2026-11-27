@@ -4,13 +4,14 @@ import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyy
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
 import { azureCredentials } from '@leyyo/cloud-azure';
+import * as driver from '@leyyo/document-cosmos';
 import {
-  cosmos,
   DOCUMENT_COSMOS_CONFIG,
   DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS,
   DocumentCosmos,
   DocumentCosmosConfig,
 } from '@leyyo/document-cosmos';
+import { cosmos } from '@leyyo/document-cosmos/sdk';
 
 /** Options that are never used to connect. */
 const OPTIONS = { endpoint: 'http://127.0.0.1:1', database: 'x' };
@@ -34,8 +35,9 @@ describe('setup without a server', () => {
     await assert.rejects(store.connect(), ConfigLoadError);
   });
 
-  test('[document-t110] re-exports the SDK; transactions and no unique indexes', () => {
+  test('[document-t110] re-exports the SDK from /sdk only; transactions and no unique indexes', () => {
     assert.equal(typeof cosmos.CosmosClient, 'function');
+    assert.equal('cosmos' in driver, false);
     const store = DocumentCosmos.create('caps').configure(OPTIONS).attach();
     testMatch.same(store.capabilities, {
       hasUniqueIndexes: false,

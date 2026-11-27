@@ -14,5 +14,5 @@ export {
   type CosmosPartitioner,
   type DocumentCosmosNative,
 } from './cosmos.ts';
-// The only Cosmos DB SDK of the process; applications import it from here.
-export * as cosmos from '@azure/cosmos';
+// The Cosmos DB SDK is not re-exported here: importing the driver loads none. It comes from
+// `@leyyo/document-cosmos/sdk`.

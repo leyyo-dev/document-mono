@@ -17,13 +17,14 @@ import {
   DocumentUnavailableError,
 } from '@leyyo/document';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
+import * as driver from '@leyyo/document-firestore';
 import {
   DOCUMENT_FIRESTORE_CONFIG,
   DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS,
   DocumentFirestore,
   DocumentFirestoreConfig,
-  firestore,
 } from '@leyyo/document-firestore';
+import { firestore } from '@leyyo/document-firestore/sdk';
 
 afterEach(() => {
   documents.$testReset();
@@ -40,8 +41,9 @@ describe('setup without a server', () => {
     await assert.rejects(store.collection('items').get('k'), DocumentUnavailableError);
   });
 
-  test('[document-t164] re-exports the SDK and reports its capabilities', () => {
+  test('[document-t164] re-exports the SDK from /sdk only and reports its capabilities', () => {
     assert.equal(typeof firestore.Firestore, 'function');
+    assert.equal('firestore' in driver, false);
     testMatch.same(DocumentFirestore.create('caps').configure({}).attach().capabilities, {
       hasUniqueIndexes: false,
       hasTransactions: true,

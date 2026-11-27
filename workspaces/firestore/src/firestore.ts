@@ -32,17 +32,18 @@ import {
   type DocumentWriteOptions,
   documentPatcher,
 } from '@leyyo/document';
-import firestoreSdk from '@google-cloud/firestore';
 import type {
   CollectionReference,
   DocumentReference,
   DocumentSnapshot,
+  FieldPath,
+  Firestore,
   Query,
   Settings,
+  Timestamp,
   Transaction,
   WhereFilterOp,
 } from '@google-cloud/firestore';
-import firestoreApi from '@google-cloud/firestore-api';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
 import {
   DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS,
@@ -50,14 +51,11 @@ import {
   DocumentFirestoreConfig,
   type DocumentFirestoreOptions,
 } from './config/firestore.config.ts';
+import { firestoreSdk } from './firestore-sdk.ts';
 
 // Both SDK packages are CommonJS: Node loads them only through their default export, never by
-// named imports (the source passes under Vitest, the build would fail at its first import).
-const { AggregateField, FieldPath, FieldValue, Firestore, GrpcStatus, Timestamp } = firestoreSdk;
-const { v1 } = firestoreApi;
-type FieldPath = InstanceType<typeof FieldPath>;
-type Firestore = InstanceType<typeof Firestore>;
-type Timestamp = InstanceType<typeof Timestamp>;
+// named imports (the source passes under Vitest, the build would fail at its first import). They
+// are loaded when a store opens (`firestoreSdk`), so importing the driver loads none.
 
 /**
  * The setup of `DocumentFirestore`: `.configure(...)`, `.native(...)` with the SDK's settings (credentials, ...), `.attach()`.
@@ -81,16 +79,21 @@ const LAST = String.fromCodePoint(0x10ffff);
 // Tries of a write guarded by the update time it read, when the caller gave no CAS.
 const MAX_TRIES = 5;
 
-// The errors of each gRPC status; only UNAVAILABLE marks an optional store down. A busy store
-// (RESOURCE_EXHAUSTED), a slow call (DEADLINE_EXCEEDED), a transaction aborted for contention
-// (ABORTED) and refused credentials (UNAUTHENTICATED) leave it up.
-const BY_STATUS: ReadonlyMap<number, typeof BaseError> = new Map<number, typeof BaseError>([
-  [GrpcStatus.UNAVAILABLE, DocumentUnavailableError],
-  [GrpcStatus.RESOURCE_EXHAUSTED, DocumentQuotaError],
-  [GrpcStatus.DEADLINE_EXCEEDED, DocumentTimeoutError],
-  [GrpcStatus.ABORTED, DocumentConflictError],
-  [GrpcStatus.UNAUTHENTICATED, DocumentAuthenticationError],
-]);
+/**
+ * The errors of each gRPC status; only UNAVAILABLE marks an optional store down. A busy store
+ * (RESOURCE_EXHAUSTED), a slow call (DEADLINE_EXCEEDED), a transaction aborted for contention
+ * (ABORTED) and refused credentials (UNAUTHENTICATED) leave it up.
+ */
+const byStatusOf = (
+  grpcStatus: ReturnType<typeof firestoreSdk.get>['GrpcStatus'],
+): ReadonlyMap<number, typeof BaseError> =>
+  new Map<number, typeof BaseError>([
+    [grpcStatus.UNAVAILABLE, DocumentUnavailableError],
+    [grpcStatus.RESOURCE_EXHAUSTED, DocumentQuotaError],
+    [grpcStatus.DEADLINE_EXCEEDED, DocumentTimeoutError],
+    [grpcStatus.ABORTED, DocumentConflictError],
+    [grpcStatus.UNAUTHENTICATED, DocumentAuthenticationError],
+  ]);
 
 /** The gRPC status of an SDK error, or `undefined`. */
 function statusOf(e: unknown): number | undefined {
@@ -126,16 +129,20 @@ async function bounded<T>(
   }
 }
 
-/** Turns an SDK error into the error of the document base; unknown ones stay as they are. */
+/**
+ * Turns an SDK error into the error of the document base; unknown ones stay as they are, and so
+ * does every error while the SDK is not loaded (none of its errors exists then).
+ */
 function mapError(e: unknown, params: Record<string, unknown>): unknown {
-  if (e instanceof BaseError) {
+  const sdk = firestoreSdk.loaded;
+  if (e instanceof BaseError || sdk === undefined) {
     return e;
   }
   const status = statusOf(e);
-  if (status === GrpcStatus.ALREADY_EXISTS) {
+  if (status === sdk.GrpcStatus.ALREADY_EXISTS) {
     return new DocumentExistsError(params);
   }
-  const cls = status === undefined ? undefined : BY_STATUS.get(status);
+  const cls = status === undefined ? undefined : byStatusOf(sdk.GrpcStatus).get(status);
   if (cls !== undefined) {
     return cls.from(e, params);
   }
@@ -167,6 +174,7 @@ function casOf(time: Timestamp): string {
 /** The update time of a CAS; one that is not a CAS gives a time no document has. */
 function timeOf(cas: string): Timestamp {
   const match = /^(\d+)\.(\d{9})$/.exec(cas);
+  const { Timestamp } = firestoreSdk.get();
   return match === null ? new Timestamp(0, 0) : new Timestamp(Number(match[1]), Number(match[2]));
 }
 
@@ -224,8 +232,8 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
         `The Firestore client of the store "${this.name}" exists once the store is connected`,
         {
           store: this.name,
-          hint: 'DocumentHost opens the stores at bootstrap; before it, native and connected have nothing to give.',
-          fix: 'Read native in a method that runs after bootstrap (a request handler, a lifecycle hook), not in a constructor or at import.',
+          hint: 'A store opens at bootstrap when it is eager, else on its first call; before that, and after close, native has nothing to give.',
+          fix: `Await connect() of the "${this.name}" store before reading native, read it after a call, check isConnected first, or open it at start with .configure({ ..., eager: true }) (DOCUMENT_EAGER=true).`,
         },
       );
     }
@@ -281,6 +289,8 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
       ...(databaseId === undefined ? {} : { databaseId }),
       ...(emulatorHost === undefined ? {} : { host: emulatorHost, ssl: false }),
     };
+    // Loaded on the first open: importing the driver loads no SDK.
+    const { Firestore } = await firestoreSdk.load();
     const db = new Firestore(resolved);
     try {
       await this._timed(db.doc('leyyo_ping/ping').get(), 'connect');
@@ -291,7 +301,10 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
       // Refused credentials or a refused grant are no store that cannot be reached: the store
       // answered, and trying again never helps.
       const status = statusOf(e);
-      if (status === GrpcStatus.UNAUTHENTICATED || status === GrpcStatus.PERMISSION_DENIED) {
+      if (
+        status === firestoreSdk.get().GrpcStatus.UNAUTHENTICATED ||
+        status === firestoreSdk.get().GrpcStatus.PERMISSION_DENIED
+      ) {
         throw DocumentAuthenticationError.from(e, params);
       }
       throw DocumentUnavailableError.from(e, params);
@@ -466,7 +479,10 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
       await this._bounded('remove', key, this._ref(key).delete(precondition), true);
     } catch (e) {
       const status = statusOf(e);
-      if (status === GrpcStatus.NOT_FOUND || status === GrpcStatus.FAILED_PRECONDITION) {
+      if (
+        status === firestoreSdk.get().GrpcStatus.NOT_FOUND ||
+        status === firestoreSdk.get().GrpcStatus.FAILED_PRECONDITION
+      ) {
         await this._failed(key);
       }
       throw mapError(e, { key, collection: this.name });
@@ -674,7 +690,9 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     const fields = Object.fromEntries(
       query.values.map((v, i) => [
         `a${String(i)}`,
-        v.path === undefined ? AggregateField.count() : AggregateField.average(this._path(v.path)),
+        v.path === undefined
+          ? firestoreSdk.get().AggregateField.count()
+          : firestoreSdk.get().AggregateField.average(this._path(v.path)),
       ]),
     );
     const found = await this._call('group', undefined, () =>
@@ -702,6 +720,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
       return;
     }
     const { settings } = this._store;
+    const { v1 } = await firestoreSdk.admin();
     const admin = new v1.FirestoreAdminClient(settings);
     try {
       const project = settings.projectId ?? (await admin.getProjectId());
@@ -714,7 +733,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
         },
       });
     } catch (e) {
-      if (statusOf(e) !== GrpcStatus.ALREADY_EXISTS) {
+      if (statusOf(e) !== firestoreSdk.get().GrpcStatus.ALREADY_EXISTS) {
         throw mapError(e, { store: this._store.name, collection: this.name, op: 'ensureIndex' });
       }
     } finally {
@@ -745,13 +764,16 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
       const current = snap.data() as DocumentValue;
       const value = next(current);
       const fields: unknown[] = [
-        ...Object.entries(value).flatMap(([k, v]) => [new FieldPath(k), v]),
+        ...Object.entries(value).flatMap(([k, v]) => [new (firestoreSdk.get().FieldPath)(k), v]),
         ...Object.keys(current)
           .filter((k) => !Object.hasOwn(value, k))
-          .flatMap((k) => [new FieldPath(k), FieldValue.delete()]),
+          .flatMap((k) => [
+            new (firestoreSdk.get().FieldPath)(k),
+            firestoreSdk.get().FieldValue.delete(),
+          ]),
       ];
       const [first, firstValue, ...more] = fields;
-      if (!(first instanceof FieldPath)) {
+      if (!(first instanceof firestoreSdk.get().FieldPath)) {
         // Nothing before, nothing after: the document stays as it is.
         return cas;
       }
@@ -766,7 +788,8 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
       } catch (e) {
         const status = statusOf(e);
         const isChanged =
-          status === GrpcStatus.FAILED_PRECONDITION || status === GrpcStatus.NOT_FOUND;
+          status === firestoreSdk.get().GrpcStatus.FAILED_PRECONDITION ||
+          status === firestoreSdk.get().GrpcStatus.NOT_FOUND;
         if (!isChanged) {
           throw mapError(e, { key, collection: this.name });
         }
@@ -866,7 +889,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
   }
 
   private _path(path: string): FieldPath {
-    return new FieldPath(...queryCheck.path(path));
+    return new (firestoreSdk.get().FieldPath)(...queryCheck.path(path));
   }
 
   private _ref(key: string): DocumentReference {

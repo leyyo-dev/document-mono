@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, tasks } from '@leyyo/core';
+import { config, connections, tasks } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { documents, type DocumentBase } from '@leyyo/document';
+import { DocumentHost, documents, type DocumentBase } from '@leyyo/document';
 import { DocumentMemory } from '@leyyo/document/testing';
 import {
   DOCUMENT_MIGRATE_COLLECTION,
   documentMigrate,
   documentMigrations,
   documentSeeds,
+  DocumentMigrateHost,
   DocumentMigrateTarget,
+  DocumentSeedHost,
 } from '@leyyo/document-migrate';
 import { MigrateLockTimeoutError, migrateEngine } from '@leyyo/migrate';
 
@@ -147,5 +149,49 @@ describe('migrations of a document store', () => {
     assert.equal(await main.collection(DOCUMENT_MIGRATE_COLLECTION).get('seed:1'), undefined);
     assert.ok(tasks.find('document.migrate') !== undefined);
     assert.ok(tasks.find('document.seed') !== undefined);
+  });
+});
+
+describe('at start', () => {
+  test('[document-t210] with DOCUMENT_MIGRATE_ON_START and DOCUMENT_SEED_ON_START a store left for its first call opens at start when it has steps; one without stays idle', async () => {
+    // Memory stores open at start by default; these wait for their first call.
+    const main = DocumentMemory.create().configure({ eager: false }).attach();
+    const other = DocumentMemory.create('other').configure({ eager: false }).attach();
+    const ran: string[] = [];
+    bikesMigration(ran);
+    documentSeeds.define({
+      connection: 'main',
+      environments: ['test'],
+      version: 1,
+      name: 'demo-bikes',
+      run: async (db) => {
+        await db.collection('bikes').upsert('bike-1', { name: 'Velo Urban 3' });
+      },
+    });
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source(
+          { DEPLOY_ENV: 'test', DOCUMENT_MIGRATE_ON_START: 'true', DOCUMENT_SEED_ON_START: 'true' },
+          'env',
+        ),
+      ],
+    });
+    const lifecycle = testTool.lifecycle([DocumentSeedHost, DocumentMigrateHost, DocumentHost]);
+    await lifecycle.start();
+    try {
+      testMatch.same(ran, ['1']);
+      assert.equal(main.isConnected, true);
+      // Opened through `connections`, so its state and health check are its own.
+      assert.equal(connections.find('document', 'main')?.isIdle, false);
+      assert.equal(other.isConnected, false);
+      assert.equal(connections.find('document', 'other')?.isIdle, true);
+      testMatch.same((await main.collection('bikes').get('bike-1'))?.value, {
+        name: 'Velo Urban 3',
+      });
+    } finally {
+      await lifecycle.stop();
+      connections.$testReset();
+    }
   });
 });

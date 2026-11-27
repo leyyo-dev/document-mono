@@ -1,4 +1,4 @@
-import { afterEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { ServiceUnavailableError } from '@leyyo/core';
 import {
@@ -11,6 +11,13 @@ import {
   documents,
 } from '@leyyo/document';
 import { DocumentDynamodb } from '@leyyo/document-dynamodb';
+import { dynamodbSdk } from '../src/dynamodb-sdk.ts';
+
+// The tests of unprocessed keys stand in for an open store; the SDK it would have loaded is loaded
+// here.
+beforeAll(async () => {
+  await dynamodbSdk.load();
+});
 
 afterEach(() => {
   documents.$testReset();

@@ -30,22 +30,11 @@ import {
   type DocumentWhere,
   type DocumentWriteOptions,
 } from '@leyyo/document';
-import {
-  CreateTableCommand,
-  DynamoDBClient,
-  waitUntilTableExists,
-  type DynamoDBClientConfig,
-} from '@aws-sdk/client-dynamodb';
-import {
-  BatchGetCommand,
-  DeleteCommand,
+import type { DynamoDBClient, DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
+import type {
   DynamoDBDocumentClient,
-  GetCommand,
-  PutCommand,
-  ScanCommand,
+  ScanCommandInput,
   TransactWriteCommand,
-  UpdateCommand,
-  type ScanCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'node:crypto';
 import { awsCredentials } from '@leyyo/cloud-aws';
@@ -56,6 +45,7 @@ import {
   DocumentDynamodbConfig,
   type DocumentDynamodbOptions,
 } from './config/dynamodb.config.ts';
+import { dynamodbSdk } from './dynamodb-sdk.ts';
 import { BODY, DynamoExpression, MAX_IN } from './expression.ts';
 
 /**
@@ -237,8 +227,8 @@ export class DocumentDynamodb extends DocumentBase<
         `The DynamoDB client of the store "${this.name}" exists once the store is connected`,
         {
           store: this.name,
-          hint: 'DocumentHost opens the stores at bootstrap; before it, native and connected have nothing to give.',
-          fix: 'Read native in a method that runs after bootstrap (a request handler, a lifecycle hook), not in a constructor or at import.',
+          hint: 'A store opens at bootstrap when it is eager, else on its first call; before that, and after close, native has nothing to give.',
+          fix: `Await connect() of the "${this.name}" store before reading native, read it after a call, check isConnected first, or open it at start with .configure({ ..., eager: true }) (DOCUMENT_EAGER=true).`,
         },
       );
     }
@@ -268,18 +258,20 @@ export class DocumentDynamodb extends DocumentBase<
     const options = this.resolved();
     const { region, endpoint, tablePrefix } = options;
     const credentials = awsCredentials.sdkProviderOf(options);
-    const raw = new DynamoDBClient({
+    // Loaded on the first open: importing the driver loads no SDK.
+    const { client: sdk, lib } = await dynamodbSdk.load();
+    const raw = new sdk.DynamoDBClient({
       ...this._library,
       ...this._requestHandler(),
       ...(region === undefined ? {} : { region }),
       ...(endpoint === undefined ? {} : { endpoint }),
       ...(credentials === undefined ? {} : { credentials }),
     });
-    const client = DynamoDBDocumentClient.from(raw, {
+    const client = lib.DynamoDBDocumentClient.from(raw, {
       marshallOptions: { removeUndefinedValues: true },
     });
     try {
-      await client.send(new ScanCommand({ TableName: 'leyyo_ping', Limit: 1 }));
+      await client.send(new lib.ScanCommand({ TableName: 'leyyo_ping', Limit: 1 }));
     } catch (e) {
       // A missing table answers too; only an unreachable endpoint fails the connect.
       if (nameOf(e) !== 'ResourceNotFoundException') {
@@ -345,7 +337,9 @@ export class DocumentDynamodb extends DocumentBase<
 
   protected async sendPing(): Promise<void> {
     try {
-      await this.native.send(new ScanCommand({ TableName: 'leyyo_ping', Limit: 1 }));
+      await this.native.send(
+        new (dynamodbSdk.get().lib.ScanCommand)({ TableName: 'leyyo_ping', Limit: 1 }),
+      );
     } catch (e) {
       if (nameOf(e) !== 'ResourceNotFoundException') {
         throw mapError(e, { store: this.name, op: 'ping' });
@@ -385,7 +379,9 @@ export class DocumentDynamodb extends DocumentBase<
       ...reads.map((r) => this._checkItem(r)),
     ];
     try {
-      await this.native.send(new TransactWriteCommand({ TransactItems: items }));
+      await this.native.send(
+        new (dynamodbSdk.get().lib.TransactWriteCommand)({ TransactItems: items }),
+      );
     } catch (e) {
       throw this._cancelled(e, writes, reads);
     }
@@ -490,7 +486,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     const { raw } = this._store.connected;
     try {
       await raw.send(
-        new CreateTableCommand({
+        new (dynamodbSdk.get().client.CreateTableCommand)({
           TableName: this.table,
           AttributeDefinitions: [{ AttributeName: 'pk', AttributeType: 'S' }],
           KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
@@ -506,16 +502,22 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
         });
       }
     }
-    await waitUntilTableExists(
-      { client: raw, minDelay: 1, maxDelay: 5, maxWaitTime: 120 },
-      { TableName: this.table },
-    );
+    await dynamodbSdk
+      .get()
+      .client.waitUntilTableExists(
+        { client: raw, minDelay: 1, maxDelay: 5, maxWaitTime: 120 },
+        { TableName: this.table },
+      );
   }
 
   protected async readOne(key: string): Promise<DocumentRecord | undefined> {
     const found = await this._call(key, () =>
       this.native.send(
-        new GetCommand({ TableName: this.table, Key: { pk: key }, ConsistentRead: true }),
+        new (dynamodbSdk.get().lib.GetCommand)({
+          TableName: this.table,
+          Key: { pk: key },
+          ConsistentRead: true,
+        }),
       ),
     );
     return found.Item === undefined ? undefined : toRecord(found.Item as Item);
@@ -535,7 +537,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
         async () => {
           const found = await this._call(undefined, () =>
             this.native.send(
-              new BatchGetCommand({
+              new (dynamodbSdk.get().lib.BatchGetCommand)({
                 RequestItems: { [this.table]: { Keys: pending, ConsistentRead: true } },
               }),
             ),
@@ -568,7 +570,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     const cas = newCas();
     try {
       await this.native.send(
-        new PutCommand({
+        new (dynamodbSdk.get().lib.PutCommand)({
           TableName: this.table,
           Item: { pk: key, [BODY]: value, cas },
           ConditionExpression: 'attribute_not_exists(pk)',
@@ -594,7 +596,10 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     const cas = newCas();
     await this._call(key, () =>
       this.native.send(
-        new PutCommand({ TableName: this.table, Item: { pk: key, [BODY]: value, cas } }),
+        new (dynamodbSdk.get().lib.PutCommand)({
+          TableName: this.table,
+          Item: { pk: key, [BODY]: value, cas },
+        }),
       ),
     );
     return cas;
@@ -612,7 +617,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
   protected async writeRemove(key: string, options: DocumentWriteOptions): Promise<void> {
     try {
       await this.native.send(
-        new DeleteCommand({
+        new (dynamodbSdk.get().lib.DeleteCommand)({
           TableName: this.table,
           Key: { pk: key },
           ...this._guard(options.cas),
@@ -629,7 +634,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     for (;;) {
       try {
         const updated = await this.native.send(
-          new UpdateCommand({
+          new (dynamodbSdk.get().lib.UpdateCommand)({
             TableName: this.table,
             Key: { pk: key },
             UpdateExpression: 'SET #v.#n = #v.#n + :d, cas = :cas',
@@ -647,7 +652,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
       }
       try {
         await this.native.send(
-          new PutCommand({
+          new (dynamodbSdk.get().lib.PutCommand)({
             TableName: this.table,
             Item: { pk: key, [BODY]: { value: initial }, cas: newCas() },
             ConditionExpression: 'attribute_not_exists(pk)',
@@ -741,7 +746,10 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     do {
       const page = await this._call(undefined, () =>
         this.native.send(
-          new ScanCommand({ ...this._scanInput(where, isConsistent, start), Select: 'COUNT' }),
+          new (dynamodbSdk.get().lib.ScanCommand)({
+            ...this._scanInput(where, isConsistent, start),
+            Select: 'COUNT',
+          }),
         ),
       );
       count += page.Count ?? 0;
@@ -789,7 +797,11 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     let start: Record<string, unknown> | undefined;
     do {
       const page = await this._call(undefined, () =>
-        this.native.send(new ScanCommand(this._scanInput(where, isConsistent, start, select))),
+        this.native.send(
+          new (dynamodbSdk.get().lib.ScanCommand)(
+            this._scanInput(where, isConsistent, start, select),
+          ),
+        ),
       );
       for (const item of (page.Items ?? []) as Item[]) {
         yield item;
@@ -834,7 +846,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     const next = newCas();
     try {
       await this.native.send(
-        new PutCommand({
+        new (dynamodbSdk.get().lib.PutCommand)({
           TableName: this.table,
           Item: { pk: key, [BODY]: value, cas: next },
           ...this._guard(cas),

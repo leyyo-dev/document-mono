@@ -3,12 +3,13 @@ import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import { documents, DocumentUnavailableError } from '@leyyo/document';
+import * as driver from '@leyyo/document-dynamodb';
 import {
   DOCUMENT_DYNAMODB_CONFIG,
   DocumentDynamodb,
   DocumentDynamodbConfig,
-  dynamodb,
 } from '@leyyo/document-dynamodb';
+import { dynamodb, dynamodbDocument } from '@leyyo/document-dynamodb/sdk';
 
 afterEach(() => {
   documents.$testReset();
@@ -23,8 +24,11 @@ describe('setup without a server', () => {
     await assert.rejects(store.collection('items').get('k'), DocumentUnavailableError);
   });
 
-  test('[document-t150] re-exports the SDK and reports its capabilities', () => {
+  test('[document-t150] re-exports the SDK from /sdk only and reports its capabilities', () => {
     assert.equal(typeof dynamodb.DynamoDBClient, 'function');
+    assert.equal(typeof dynamodbDocument.DynamoDBDocumentClient, 'function');
+    assert.equal('dynamodb' in driver, false);
+    assert.equal('dynamodbDocument' in driver, false);
     testMatch.same(DocumentDynamodb.create('caps').configure({}).attach().capabilities, {
       hasUniqueIndexes: false,
       hasTransactions: true,

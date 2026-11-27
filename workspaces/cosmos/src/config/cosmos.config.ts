@@ -62,6 +62,11 @@ export class DocumentCosmosConfig
   @Field('leyyo.core.PlainText | undefined') @Sealed() container: string | undefined;
   /** `DOCUMENT_COSMOS_SCAN_LIMIT`. */
   @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
+  /**
+   * `DOCUMENT_COSMOS_EAGER`: the store opens at start; off when missing (it opens on its first
+   * call). `DOCUMENT_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
   /** `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`: 60000 by default, `0` for the SDK's own. A tuning field. */
   @Field('leyyo.core.Integer') requestTimeoutMs = DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS;
 }

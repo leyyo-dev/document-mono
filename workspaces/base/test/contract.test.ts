@@ -14,7 +14,9 @@ dataSourceContractSuite(13, {
   area: 'document',
   tech: 'memory',
   pool: documents,
-  setup: (name) => FlakyMemory.create(name).configure({}),
+  // The contract opens every store at bootstrap: eager, as before stores opened on their first
+  // call (broker-308); the lazy open is covered by document-t208 and document-t209.
+  setup: (name) => FlakyMemory.create(name).configure({ eager: true }),
   bare: (name) => FlakyMemory.create(name),
   host: () => new DocumentHost(),
   operate: (store) => store.collection('items').get('a'),

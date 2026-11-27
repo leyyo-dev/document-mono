@@ -64,6 +64,11 @@ export class DocumentDynamodbConfig
   @Field('leyyo.core.PlainText | undefined') @Sealed() tablePrefix: string | undefined;
   /** `DOCUMENT_DYNAMODB_SCAN_LIMIT`. */
   @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
+  /**
+   * `DOCUMENT_DYNAMODB_EAGER`: the store opens at start; off when missing (it opens on its first
+   * call). `DOCUMENT_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
   /** `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS`: 5000 by default, `0` for none. A tuning field. */
   @Field('leyyo.core.Integer') connectTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS;
   /** `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`: 30000 by default, `0` for none. A tuning field. */

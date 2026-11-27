@@ -1,4 +1,7 @@
 import {
+  config,
+  type Connection,
+  type ConnectionDirection,
   DeveloperError,
   sourceHookTool,
   sourceSettings,
@@ -6,6 +9,7 @@ import {
   type HookSet,
 } from '@leyyo/core';
 import { documentCalls } from './calls.ts';
+import { DocumentConfig } from './config/document.config.ts';
 import type { DocumentCollection, DocumentRecord, DocumentValue } from './collection.ts';
 import { documentHooks, type DocumentHook } from './hooks.ts';
 import { documentLimits } from './limits.ts';
@@ -49,6 +53,12 @@ export interface DocumentOptions {
    * when missing, `0` refuses every such query.
    */
   readonly scanLimit?: number | undefined;
+  /**
+   * Whether the store opens at start. Off by default (on for the memory store): it opens on its
+   * first call, so its driver loads its library and connects only then, and a wrong secret shows
+   * there. Its config is still read and checked at start. `DOCUMENT_EAGER` wins over it.
+   */
+  readonly eager?: boolean | undefined;
 }
 
 /** The name of a store created without one. */
@@ -75,11 +85,26 @@ export interface DocumentBaseLeyyo<O> {
    * before it opens.
    */
   setHooks(own: HookSet<DocumentHook>): void;
+  /**
+   * Whether the store opens at start: `DOCUMENT_EAGER`, else its own `eager`, else the driver's
+   * default (`defaultEager`). Reads its options (after the config load).
+   */
+  isEager(): boolean;
+  /**
+   * Gives the store its state in `connections` of `@leyyo/core`; `DocumentHost` calls it when it
+   * registers the store, so the first call and `connect()` open it through that state.
+   */
+  setConnection(connection: Connection): void;
+  /**
+   * Opens a store left for its first call (`ensureOpen` of its connection: concurrent first calls
+   * share one open); does nothing when it is open or was never registered by `DocumentHost`.
+   */
+  ensureOpen(): Promise<void>;
 }
 
 /**
- * A named connection to a document store. Drivers extend it; the lifecycle opens it at bootstrap
- * and closes it at shutdown.
+ * A named connection to a document store. Drivers extend it; it opens on its first call (at
+ * bootstrap when it is eager) and the lifecycle closes it at shutdown.
  */
 export abstract class DocumentBase<
   N = unknown,
@@ -107,6 +132,21 @@ export abstract class DocumentBase<
     return { configure: (value) => setup.configure(value) };
   }
 
+  /**
+   * What the driver does with its server: `outbound`, it only makes calls; nothing inbound is
+   * mounted on a document store. Read by `DocumentHost` to decide when the store opens
+   * (`connections.start` of `@leyyo/core`).
+   */
+  static direction: ConnectionDirection = 'outbound';
+
+  /**
+   * Whether a store of the driver opens at start when neither its own `eager` (option or key) nor
+   * `DOCUMENT_EAGER` says: off, so it opens on its first call. The memory store says `true`: it
+   * loads no library and opens nothing real, so its `native` reads right after the start;
+   * `eager: false` still makes it open on its first call.
+   */
+  static defaultEager = false;
+
   /** The name of the store, unique among the document stores of the process. */
   readonly name: string;
   /** The driver, e.g. `couchbase`. */
@@ -118,6 +158,7 @@ export abstract class DocumentBase<
   private _openedAt: number | undefined;
   private _connecting: Promise<void> | undefined;
   private _ownHooks: HookSet<DocumentHook> | undefined;
+  private _connection: Connection | undefined;
 
   /**
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
@@ -163,6 +204,15 @@ export abstract class DocumentBase<
       setHooks: (own) => {
         this._ownHooks = own;
       },
+      isEager: () => this._isEager(),
+      setConnection: (connection) => {
+        this._connection = connection;
+      },
+      ensureOpen: async () => {
+        if (!this.isConnected) {
+          await this._connection?.ensureOpen();
+        }
+      },
     };
     return this._leyyo;
   }
@@ -204,6 +254,19 @@ export abstract class DocumentBase<
     return values as unknown as O;
   }
 
+  /**
+   * Whether the store opens at start: `DOCUMENT_EAGER`, else its own `eager`, else the driver's
+   * `defaultEager`.
+   */
+  private _isEager(): boolean {
+    const area = config.isLoaded ? config.get(DocumentConfig).eager : undefined;
+    return (
+      area ??
+      this.resolved().eager ??
+      (this.constructor as { defaultEager?: boolean }).defaultEager === true
+    );
+  }
+
   private _checkScanLimit(options: O): void {
     const limit = options.scanLimit;
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) {
@@ -221,7 +284,8 @@ export abstract class DocumentBase<
   }
 
   /**
-   * The client of the driver's library, for what Leyyo does not offer.
+   * The client of the driver's library, for what Leyyo does not offer. A store opens at bootstrap
+   * when it is eager, else on its first call; `await connect()` opens it before reading this.
    * @throws {DeveloperError} `leyyo.document.not-open` before the store is connected.
    */
   abstract get native(): N;
@@ -229,18 +293,29 @@ export abstract class DocumentBase<
   /** Whether the connection is open. */
   abstract get isConnected(): boolean;
 
+  /** What the driver does with its server: the `static direction` of its class. */
+  get direction(): ConnectionDirection {
+    return (this.constructor as { direction?: ConnectionDirection }).direction ?? 'outbound';
+  }
+
   /** What the driver supports natively. */
   abstract get capabilities(): DocumentCapabilities;
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap. Once it is open, the hooks are told
-   * (`opened`), without waiting for them: the store's own (`.hook(...)` of its setup) when it has
-   * any, else those of `documents.hook(...)` and of every data source.
+   * Opens the connection: `DocumentHost` calls it at bootstrap for an eager store, else its first
+   * call does, after the config is loaded; a store left for its first call opens through its state
+   * in `connections` of `@leyyo/core`, so its health check pings it from then on. Once it is open,
+   * the hooks are told (`opened`), without waiting for them: the store's own (`.hook(...)` of its
+   * setup) when it has any, else those of `documents.hook(...)` and of every data source.
    * A second call while one is in flight waits for that one, so the driver opens one client.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong, and what the
    * driver's library throws.
    */
   async connect(): Promise<void> {
+    if (this._connection?.isIdle === true) {
+      // Its spec's open calls this again once the open was begun (no longer idle).
+      return this._connection.ensureOpen();
+    }
     if (this._connecting !== undefined) {
       return this._connecting;
     }

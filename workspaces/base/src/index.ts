@@ -37,6 +37,7 @@ export { DocumentTimeoutError } from './errors/document-timeout.error.ts';
 export { DocumentUnavailableError } from './errors/document-unavailable.error.ts';
 export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export type { DocumentHook } from './hooks.ts';
+export { DOCUMENT_CONFIG, DocumentConfig } from './config/document.config.ts';
 export { DOCUMENT_CLOSE_TIMEOUT_MS, DocumentHost } from './host.ts';
 export { DOCUMENT_MAX_TIMER_MS, documentLimits, type DocumentLimits } from './limits.ts';
 export { type DocumentMatcher, documentMatcher, type DocumentSelectTree } from './matcher.ts';

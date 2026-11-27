@@ -139,7 +139,8 @@ export class DocumentSetup<
   }
 
   /**
-   * Creates the store and adds it to the pool; it opens at bootstrap.
+   * Creates the store and adds it to the pool; it opens at bootstrap when it is eager, else on its
+   * first call.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.document.missing-options` without
    * `.configure(...)`, `leyyo.document.no-config`, `leyyo.core.setup.attached`,

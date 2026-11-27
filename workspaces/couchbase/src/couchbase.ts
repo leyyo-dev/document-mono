@@ -24,12 +24,12 @@ import {
   type DocumentValue,
   type DocumentWriteOptions,
 } from '@leyyo/document';
-import couchbase from 'couchbase';
 import type {
   Bucket,
   Cluster,
   Collection,
   ConnectOptions,
+  DurabilityLevel,
   Scope,
   TransactionAttemptContext,
   TransactionGetResult,
@@ -40,6 +40,7 @@ import {
   DocumentCouchbaseConfig,
   type DocumentCouchbaseOptions,
 } from './config/couchbase.config.ts';
+import { couchbaseSdk } from './couchbase-sdk.ts';
 import { CouchbaseSql } from './sql.ts';
 
 /** What `.native(...)` takes: the SDK's connect options and the durability of transactions. */
@@ -48,7 +49,7 @@ export type DocumentCouchbaseNative = ConnectOptions & {
    * Durability of transactions; `none` by default, which suits a single node. Use `majority` on
    * a cluster with replicas.
    */
-  readonly durability?: couchbase.DurabilityLevel;
+  readonly durability?: DurabilityLevel;
 };
 
 /**
@@ -67,16 +68,26 @@ interface Connected {
   readonly scope: Scope;
 }
 
-// The errors of a cluster that cannot be reached; the only ones that mark an optional store down.
-const UNAVAILABLE = [couchbase.ServiceNotAvailableError, couchbase.RequestCanceledError];
-// A busy cluster: a rate limit, a quota, or a server that cannot take the request now (429).
-const QUOTA = [
-  couchbase.RateLimitedError,
-  couchbase.QuotaLimitedError,
-  couchbase.TemporaryFailureError,
+/** The SDK, `couchbase`. */
+type CouchbaseModule = NonNullable<typeof couchbaseSdk.loaded>;
+
+/** The errors of a cluster that cannot be reached; the only ones that mark an optional store down. */
+const unavailableOf = (cb: CouchbaseModule): readonly (new (...args: never[]) => Error)[] => [
+  cb.ServiceNotAvailableError,
+  cb.RequestCanceledError,
 ];
-// At connect, a timeout or a busy server means the cluster cannot be reached.
-const UNREACHABLE = [...UNAVAILABLE, couchbase.TimeoutError, couchbase.TemporaryFailureError];
+/** A busy cluster: a rate limit, a quota, or a server that cannot take the request now (429). */
+const quotaOf = (cb: CouchbaseModule): readonly (new (...args: never[]) => Error)[] => [
+  cb.RateLimitedError,
+  cb.QuotaLimitedError,
+  cb.TemporaryFailureError,
+];
+/** At connect, a timeout or a busy server means the cluster cannot be reached. */
+const unreachableOf = (cb: CouchbaseModule): readonly (new (...args: never[]) => Error)[] => [
+  ...unavailableOf(cb),
+  cb.TimeoutError,
+  cb.TemporaryFailureError,
+];
 
 // How often, and how far apart, a new collection is asked whether it takes requests.
 const READY_TRIES = 40;
@@ -84,8 +95,15 @@ const READY_WAIT_MS = 250;
 /** How often an index another pod builds is read before it counts as there: 60 s. */
 const INDEX_READY_TRIES = 240;
 
-/** Turns an SDK error into the error of the document base; unknown ones stay as they are. */
+/**
+ * Turns an SDK error into the error of the document base; unknown ones stay as they are, and so
+ * does every error while the SDK is not loaded (none of its errors exists then).
+ */
 function mapError(e: unknown, params: Record<string, unknown>): unknown {
+  const couchbase = couchbaseSdk.loaded;
+  if (couchbase === undefined) {
+    return e;
+  }
   if (e instanceof couchbase.DocumentNotFoundError) {
     return new DocumentMissingError(params);
   }
@@ -102,10 +120,10 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
       e instanceof couchbase.AmbiguousTimeoutError ? { ...params, isAmbiguous: true } : params,
     );
   }
-  if (QUOTA.some((cls) => e instanceof cls)) {
+  if (quotaOf(couchbase).some((cls) => e instanceof cls)) {
     return DocumentQuotaError.from(e, params);
   }
-  if (UNAVAILABLE.some((cls) => e instanceof cls)) {
+  if (unavailableOf(couchbase).some((cls) => e instanceof cls)) {
     return DocumentUnavailableError.from(e, params);
   }
   return e;
@@ -158,8 +176,8 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
         `The Couchbase cluster of the store "${this.name}" exists once the store is connected`,
         {
           store: this.name,
-          hint: 'DocumentHost opens the stores at bootstrap; before it, native and connected have nothing to give.',
-          fix: 'Read native in a method that runs after bootstrap (a request handler, a lifecycle hook), not in a constructor or at import.',
+          hint: 'A store opens at bootstrap when it is eager, else on its first call; before that, and after close, native has nothing to give.',
+          fix: `Await connect() of the "${this.name}" store before reading native, read it after a call, check isConnected first, or open it at start with .configure({ ..., eager: true }) (DOCUMENT_EAGER=true).`,
         },
       );
     }
@@ -204,6 +222,8 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
       ...(kvTimeout > 0 ? { kvTimeout } : {}),
       ...(queryTimeout > 0 ? { queryTimeout } : {}),
     };
+    // Loaded on the first open: importing the driver loads no SDK.
+    const couchbase = await couchbaseSdk.load();
     try {
       const cluster = await couchbase.connect(url, {
         ...connect,
@@ -213,7 +233,7 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
       const opened = cluster.bucket(bucket);
       this._connected = { cluster, bucket: opened, scope: opened.scope(scope ?? '_default') };
     } catch (e) {
-      if (UNREACHABLE.some((cls) => e instanceof cls)) {
+      if (unreachableOf(couchbase).some((cls) => e instanceof cls)) {
         throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
       }
       // A wrong connection string, option or credential: trying again never helps.
@@ -266,7 +286,7 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
         async (ctx) => {
           result = await work(new CouchbaseTransaction(ctx));
         },
-        { durabilityLevel: this._library.durability ?? couchbase.DurabilityLevel.None },
+        { durabilityLevel: this._library.durability ?? couchbaseSdk.get().DurabilityLevel.None },
       );
     } catch (e) {
       const cause = (e as { cause?: unknown }).cause;
@@ -292,7 +312,7 @@ class CouchbaseTransaction implements DocumentTransaction {
     try {
       found = await this._ctx.get(this._native(collection), key);
     } catch (e) {
-      if (e instanceof couchbase.DocumentNotFoundError) {
+      if (e instanceof couchbaseSdk.get().DocumentNotFoundError) {
         return undefined;
       }
       throw mapError(e, { key, collection: collection.name });
@@ -374,7 +394,7 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     try {
       await bucket.collections().createCollection(this.name, scope.name);
     } catch (e) {
-      if (!(e instanceof couchbase.CollectionExistsError)) {
+      if (!(e instanceof couchbaseSdk.get().CollectionExistsError)) {
         throw mapError(e, {
           store: this._store.name,
           collection: this.name,
@@ -406,7 +426,7 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
       const found = await this.native.get(key);
       return { key, value: found.content as DocumentValue, cas: found.cas.toString() };
     } catch (e) {
-      if (e instanceof couchbase.DocumentNotFoundError) {
+      if (e instanceof couchbaseSdk.get().DocumentNotFoundError) {
         return undefined;
       }
       throw this._error(e, key);
@@ -450,16 +470,16 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
       // A removed path that is missing fails the whole sub-document call, so only the existing
       // ones are removed, under the CAS of the lookup.
       const looked = await this.native.lookupIn(key, [
-        couchbase.LookupInSpec.get(couchbase.LookupInMacro.Cas),
-        ...unset.map((p) => couchbase.LookupInSpec.exists(p)),
+        couchbaseSdk.get().LookupInSpec.get(couchbaseSdk.get().LookupInMacro.Cas),
+        ...unset.map((p) => couchbaseSdk.get().LookupInSpec.exists(p)),
       ]);
       const specs = [
         ...Object.entries(patch.set ?? {}).map(([p, v]) =>
-          couchbase.MutateInSpec.upsert(p, v, { createPath: true }),
+          couchbaseSdk.get().MutateInSpec.upsert(p, v, { createPath: true }),
         ),
         ...unset
           .filter((_p, i) => looked.content[i + 1]?.value === true)
-          .map((p) => couchbase.MutateInSpec.remove(p)),
+          .map((p) => couchbaseSdk.get().MutateInSpec.remove(p)),
       ];
       const cas = options.cas ?? looked.cas.toString();
       if (specs.length === 0) {
@@ -648,7 +668,9 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     try {
       const result = await this._store.native.query<R>(statement, {
         parameters: sql.parameters,
-        ...(isConsistent ? { scanConsistency: couchbase.QueryScanConsistency.RequestPlus } : {}),
+        ...(isConsistent
+          ? { scanConsistency: couchbaseSdk.get().QueryScanConsistency.RequestPlus }
+          : {}),
       });
       return result.rows;
     } catch (e) {

@@ -1,3 +1,4 @@
+import { DeveloperError } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
@@ -77,6 +78,9 @@ export class DocumentMemorySetup extends DocumentSetup<DocumentMemory, DocumentM
  * writes made meanwhile by others stay.
  */
 export class DocumentMemory extends DocumentBase<Data> {
+  /** Opens at start unless `eager: false` (or `DOCUMENT_EAGER=false`) says otherwise. */
+  static override defaultEager = true;
+
   private readonly _data: Data = new Map();
   private readonly _counters = new Map<string, number>();
   private readonly _uniques = new Map<string, Map<string, DocumentIndex>>();
@@ -103,8 +107,22 @@ export class DocumentMemory extends DocumentBase<Data> {
     this.isNarrow = 'options' in settings && settings.options.isNarrow === true;
   }
 
-  /** The documents of every collection, by collection and key. */
+  /**
+   * The documents of every collection, by collection and key.
+   * @throws {DeveloperError} `leyyo.document.not-open` while the store is closed, as a driver's.
+   */
   get native(): Data {
+    if (!this.isConnected) {
+      throw new DeveloperError(
+        'leyyo.document.not-open',
+        `The documents of the memory store "${this.name}" exist once the store is connected`,
+        {
+          store: this.name,
+          hint: 'A store opens at bootstrap when it is eager (the memory store is, unless eager: false), else on its first call; before that, and after close, native has nothing to give.',
+          fix: `Await connect() of the "${this.name}" store before reading native, read it after a call, or check isConnected first.`,
+        },
+      );
+    }
     return this._data;
   }
 

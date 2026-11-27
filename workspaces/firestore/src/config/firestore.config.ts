@@ -74,4 +74,9 @@ export class DocumentFirestoreConfig
   @Field('leyyo.core.Integer') requestTimeoutMs = DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS;
   /** `DOCUMENT_FIRESTORE_SCAN_LIMIT`. */
   @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
+  /**
+   * `DOCUMENT_FIRESTORE_EAGER`: the store opens at start; off when missing (it opens on its first
+   * call). `DOCUMENT_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }
