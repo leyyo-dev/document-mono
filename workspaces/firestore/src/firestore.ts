@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { backgroundWork, BaseError, DeveloperError } from '@leyyo/core';
 import {
   BufferedTransaction,
   DocumentAuthenticationError,
@@ -296,7 +296,9 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
       await this._timed(db.doc('leyyo_ping/ping').get(), 'connect');
     } catch (e) {
       // Not awaited: terminate waits for the read that ran out of time, which may never answer.
-      void db.terminate().catch(() => undefined);
+      // Deferred work of `@leyyo/core`: the stop waits for it at most a hook's time, so the
+      // client's channels are released before the process ends; a failure is only noise here.
+      backgroundWork.defer(db.terminate().catch(() => undefined));
       const params = { store: this.name, op: 'connect' };
       // Refused credentials or a refused grant are no store that cannot be reached: the store
       // answered, and trying again never helps.

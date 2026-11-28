@@ -3,6 +3,7 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
+  backgroundWork,
   config,
   DeveloperError,
   envSource,
@@ -100,6 +101,37 @@ describe('setup without a server', () => {
           resolve();
         });
       });
+    }
+  });
+
+  test('[document-t219] the terminate of a client whose connect failed is deferred work the stop waits for', async () => {
+    // A terminate an earlier test left (a server that never answered) is not this test's.
+    backgroundWork.$testReset();
+    const refused = Object.assign(new Error('14 unavailable'), { code: 14 });
+    const doc = vi
+      .spyOn(firestore.Firestore.prototype, 'doc')
+      .mockReturnValue({ get: () => Promise.reject(refused) } as never);
+    let release!: () => void;
+    const terminated = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const terminate = vi
+      .spyOn(firestore.Firestore.prototype, 'terminate')
+      .mockReturnValue(terminated);
+    try {
+      const store = DocumentFirestore.create('terminated')
+        .configure({ projectId: 'p', emulatorHost: '127.0.0.1:1' })
+        .attach();
+      await assert.rejects(store.connect(), DocumentUnavailableError);
+      // One client per try of the connect, each terminated in the background.
+      assert.ok(terminate.mock.calls.length > 0);
+      assert.equal(backgroundWork.pending, terminate.mock.calls.length);
+      release();
+      await backgroundWork.settle();
+      assert.equal(backgroundWork.pending, 0);
+    } finally {
+      doc.mockRestore();
+      terminate.mockRestore();
     }
   });
 
