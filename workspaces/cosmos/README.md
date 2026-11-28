@@ -123,7 +123,7 @@ open throws `leyyo.document.not-open`.
 - Tests: the SQL and the ids are checked as text (`test/sql.test.ts`); the shared suite and the
   partition tests run when `DOCUMENT_COSMOS_ENDPOINT` (with `DOCUMENT_COSMOS_KEY` and `DOCUMENT_COSMOS_DATABASE`) names an
   account or the emulator. They pass on the Linux emulator
-  (`mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview`, HTTP on 8081, its
+  (`ly-cosmos` of the leyyo catalog, `vnext-preview`, `DOCUMENT_COSMOS_ENDPOINT=http://localhost:38081`, its
   well-known key); not yet on a real account.
 
 <!-- lists:start -->

@@ -9,8 +9,9 @@ import {
 import { DocumentCouchbase } from '@leyyo/document-couchbase';
 import { CouchbaseSql } from '../src/sql.ts';
 
-// Runs against a real server when DOCUMENT_COUCHBASE_URL is set (e.g. the local docker Couchbase), with
-// DOCUMENT_COUCHBASE_USERNAME, DOCUMENT_COUCHBASE_PASSWORD and DOCUMENT_COUCHBASE_BUCKET; skipped otherwise. Each run creates
+// Runs against a real server when DOCUMENT_COUCHBASE_URL is set (e.g. ly-couchbase:
+// couchbase://127.0.0.1:41210?network=external), with DOCUMENT_COUCHBASE_USERNAME,
+// DOCUMENT_COUCHBASE_PASSWORD and DOCUMENT_COUCHBASE_BUCKET; skipped otherwise. Each run creates
 // a collection of its own and drops it at the end.
 const env = testTool.envOf('DOCUMENT_COUCHBASE');
 const url = env['url'];

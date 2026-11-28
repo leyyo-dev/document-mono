@@ -88,8 +88,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `DOCUMENT_MONGODB_DATABASE` says otherwise; `FIRESTORE_EMULATOR_HOST`, the emulator's
   `host:port`; `DOCUMENT_DYNAMODB_ENDPOINT`, DynamoDB Local's `http://host:port`;
   `DOCUMENT_COSMOS_ENDPOINT` with `DOCUMENT_COSMOS_KEY`, an account or the emulator), and is
-  skipped otherwise. The values of the local containers are in the Env blocks of
-  `~/projects/manage/docker/README.md`.
+  skipped otherwise. The values of the local containers (`ly-couchbase`, `ly-mongo`,
+  `ly-firestore-emulator`, `ly-dynamodb`, `ly-cosmos`) are in the Env blocks of the leyyo catalog,
+  `test-containers/README.md` of leyyo/docker-compose; start one with
+  `docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile <name> up -d`.
 - A store whose server is too heavy for the local Docker host (the Cosmos DB emulator) checks its
   query compiler as text in unit tests; its shared suite runs when an account is at hand.
 - The local Couchbase is shared with other projects: tests use only the `leyyo_test` bucket,

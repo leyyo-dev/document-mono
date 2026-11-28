@@ -135,7 +135,7 @@ describe('the server stops a query the caller gave up on', () => {
   });
 });
 
-// Against the server of DOCUMENT_MONGODB_URL (the catalog's `my-mongo`), skipped without it.
+// Against the server of DOCUMENT_MONGODB_URL (the catalog's `ly-mongo`), skipped without it.
 const env = testTool.envOf('DOCUMENT_MONGODB');
 const url = env['url'];
 const database = env['database'] ?? 'leyyo_test';
