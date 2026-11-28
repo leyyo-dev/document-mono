@@ -33,15 +33,16 @@ collections read and write by key with CAS
 checks, run queries written as an AST (the operators of the `pag` rule), counters, indexes and
 transactions. Each workspace versions on its own.
 
-| Workspace | Folder                 | Package                     | What it is                                                    |
-| --------- | ---------------------- | --------------------------- | ------------------------------------------------------------- |
-| base      | `workspaces/base`      | `@leyyo/document`           | the document base, a memory store and driver tests            |
-| couchbase | `workspaces/couchbase` | `@leyyo/document-couchbase` | the Couchbase driver: KV, SQL++ and transactions              |
-| mongodb   | `workspaces/mongodb`   | `@leyyo/document-mongodb`   | the MongoDB driver: filters, aggregations, transactions       |
-| firestore | `workspaces/firestore` | `@leyyo/document-firestore` | the Firestore driver: native filters, the rest scanned        |
-| dynamodb  | `workspaces/dynamodb`  | `@leyyo/document-dynamodb`  | the DynamoDB driver: filtered scans, conditional transactions |
-| cosmos    | `workspaces/cosmos`    | `@leyyo/document-cosmos`    | the Azure Cosmos DB (NoSQL API) driver                        |
-| migrate   | `workspaces/migrate`   | `@leyyo/document-migrate`   | migrations and seeds of the stores, on `@leyyo/migrate`       |
+| Workspace | Folder                 | Package                     | What it is                                                         |
+| --------- | ---------------------- | --------------------------- | ------------------------------------------------------------------ |
+| base      | `workspaces/base`      | `@leyyo/document`           | the document base and a memory store                               |
+| testing   | `workspaces/testing`   | `@leyyo/document-testing`   | the shared driver tests, on Vitest; a dev dependency of tests only |
+| couchbase | `workspaces/couchbase` | `@leyyo/document-couchbase` | the Couchbase driver: KV, SQL++ and transactions                   |
+| mongodb   | `workspaces/mongodb`   | `@leyyo/document-mongodb`   | the MongoDB driver: filters, aggregations, transactions            |
+| firestore | `workspaces/firestore` | `@leyyo/document-firestore` | the Firestore driver: native filters, the rest scanned             |
+| dynamodb  | `workspaces/dynamodb`  | `@leyyo/document-dynamodb`  | the DynamoDB driver: filtered scans, conditional transactions      |
+| cosmos    | `workspaces/cosmos`    | `@leyyo/document-cosmos`    | the Azure Cosmos DB (NoSQL API) driver                             |
+| migrate   | `workspaces/migrate`   | `@leyyo/document-migrate`   | migrations and seeds of the stores, on `@leyyo/migrate`            |
 
 ## Commands
 
