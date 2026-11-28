@@ -88,7 +88,7 @@ forms the index serves (an `IndexScan3`of it in`EXPLAIN`); `not-intersects`and`n
 - `exists` and `not-exists` compile to `TYPE(x) = "object"` and `ARRAY_INTERSECT`, never
   `IS_OBJECT(x) AND EVERY ... OBJECT_NAMES(x)`: the planner of Couchbase 7.6 overflows its stack on
   that form and the query service dies.
-- Tests: `DOCUMENT_COUCHBASE_URL='couchbase://127.0.0.1:41210?network=external' DOCUMENT_COUCHBASE_USERNAME=yelmer DOCUMENT_COUCHBASE_PASSWORD='Fener77!!' npm test`
+- Tests: `DOCUMENT_COUCHBASE_URL='couchbase://127.0.0.1:41210?network=external' DOCUMENT_COUCHBASE_USERNAME=leyyo DOCUMENT_COUCHBASE_PASSWORD='Foobar123!!' npm test`
   runs the shared suite in a collection of its own in `leyyo_test`, dropped at the end, against
   `ly-couchbase` of the leyyo catalog (leyyo/docker-compose, `test-containers/README.md`;
   `docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile couchbase up -d`).

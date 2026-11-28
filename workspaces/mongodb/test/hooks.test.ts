@@ -51,8 +51,8 @@ describe('hooks', () => {
       .configure({
         url: 'mongodb://localhost:27017',
         database: 'app',
-        username: 'yelmer',
-        password: 'Fener77!!',
+        username: 'leyyo',
+        password: 'Foobar123!!',
       })
       .attach();
     await store.connect();
@@ -62,11 +62,11 @@ describe('hooks', () => {
       tech: 'mongodb',
       name: 'main',
       given: 'options',
-      fields: { database: 'app', username: 'yelmer' },
+      fields: { database: 'app', username: 'leyyo' },
     });
     testMatch.same(got[0]?.fields['url'], sourceHookTool.digest('mongodb://localhost:27017', KEY));
-    testMatch.same(got[0]?.fields['password'], sourceHookTool.digest('Fener77!!', KEY));
-    assert.ok(!JSON.stringify(got[0]).includes('Fener77'));
+    testMatch.same(got[0]?.fields['password'], sourceHookTool.digest('Foobar123!!', KEY));
+    assert.ok(!JSON.stringify(got[0]).includes('Foobar123'));
     await store.close();
   });
 });
