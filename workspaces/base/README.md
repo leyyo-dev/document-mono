@@ -169,6 +169,34 @@ the setup; the name is `main` without one.
 The config of a driver is an on-demand section: an application that gives options sets none of
 its keys. A store named other than `main` reads `DOCUMENT_{DRIVER}_{NAME}_*`.
 
+The options every driver's options extend (`DocumentOptions`):
+
+| Option            | What it does                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------- |
+| `scanLimit`       | the most documents one call reads where the base answers a query (10 000; `0` refuses)    |
+| `eager`           | opens the store at bootstrap instead of on its first call (see "When a store opens")      |
+| `connectionScope` | `process` (the default) or `request`: how long the client lives, in code only (see below) |
+
+### Connection scope
+
+`connectionScope` of the options (`DocumentConnectionScope`) says how long the client lives:
+`process` (the default) opens it once (at bootstrap when the store is eager, else on its first call)
+and shares it with every call until shutdown, so `native` is one object for the process. `request`
+is for runtimes that forbid reusing a socket across requests (Cloudflare Workers): one client per
+request, so `native` belongs to the request that reads it and is never kept in a field or across
+requests. `store.connectionScope` tells the scope, once the config is loaded for a store that reads
+its config.
+
+- It is given in code only (`.configure({ connectionScope })`): no driver config reads it, since it
+  follows the runtime, not the deployment.
+- Every driver runs `process` only today (Couchbase, MongoDB, Firestore, DynamoDB, Cosmos DB and
+  the memory store). `request` on one is the developer error `leyyo.document.unsupported-scope`,
+  never ignored: at `.attach()` for options in code, or at start when a driver turns the values of
+  its config into options that ask for it. A driver that runs per request adds `request` to its
+  `connectionScopes`.
+- The scope does not change when a store opens: a `process` store is still left for its first call
+  unless it is eager.
+
 ## When a store opens
 
 A document store only takes the application's calls (its `direction` is `outbound`; nothing
@@ -350,13 +378,15 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.document.not-found`          | No document store named "<name>" is attached                                                                |
 | `leyyo.document.not-open`           | The documents of the memory store "<name>" exist once the store is connected                                |
 | `leyyo.document.not-read`           | A transaction replaces or removes a record of the collection "<collection>" it did not read                 |
+| `leyyo.document.unsupported-scope`  | <driver> (<store>) does not run with the connection scope <scope>                                           |
 | `leyyo.core.setup.repeated-option`  | .<method>() was called twice on the document setup "<name>"                                                 |
 
 ## Literals
 
-| Type                | List                     | Values                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DocumentAggregate` | `DocumentAggregateItems` | `count`, `sum`, `avg`, `min`, `max`                                                                                                                                                                                                                                                                                                                                           |
-| `DocumentOp`        | `DocumentOpItems`        | `null`, `not-null`, `undefined`, `not-undefined`, `true`, `false`, `empty-array`, `not-empty-array`, `eq`, `not-eq`, `gt`, `gte`, `lt`, `lte`, `starts`, `not-starts`, `ends`, `not-ends`, `matches`, `not-matches`, `contains`, `not-contains`, `between`, `not-between`, `in`, `not-in`, `includes`, `not-includes`, `intersects`, `not-intersects`, `exists`, `not-exists` |
+| Type                      | List                           | Values                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DocumentAggregate`       | `DocumentAggregateItems`       | `count`, `sum`, `avg`, `min`, `max`                                                                                                                                                                                                                                                                                                                                           |
+| `DocumentConnectionScope` | `DocumentConnectionScopeItems` | `process`, `request`                                                                                                                                                                                                                                                                                                                                                          |
+| `DocumentOp`              | `DocumentOpItems`              | `null`, `not-null`, `undefined`, `not-undefined`, `true`, `false`, `empty-array`, `not-empty-array`, `eq`, `not-eq`, `gt`, `gte`, `lt`, `lte`, `starts`, `not-starts`, `ends`, `not-ends`, `matches`, `not-matches`, `contains`, `not-contains`, `between`, `not-between`, `in`, `not-in`, `includes`, `not-includes`, `intersects`, `not-intersects`, `exists`, `not-exists` |
 
 <!-- lists:end -->

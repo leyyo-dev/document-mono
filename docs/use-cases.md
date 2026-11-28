@@ -40,8 +40,16 @@ const late = await orders.find({
   query without translation.
 - Optimistic writes everywhere: a changed document is `DocumentChangedError`, whatever the store
   calls its CAS (`_etag`, a version attribute, an update time).
+- `connectionScope` (`process`, `request`) is in the options already, so a driver that opens a
+  client per request on an edge runtime comes later without changing the API.
 
 **document-u7**
+
+**document-d216** document-t214 — `connectionScope: 'request'` on a driver that runs `process` only:
+refused at attach, never ignored.
+
+**document-e217** document-t215 — A driver that lists `request` in its `connectionScopes` runs per
+request.
 
 ## One query AST, run natively, the rest over a bounded scan (2026-11-07)
 
