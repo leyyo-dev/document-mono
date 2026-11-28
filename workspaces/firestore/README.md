@@ -64,7 +64,10 @@ DocumentFirestore.create('archive')
 A store opens on its first call (see "When a store opens" of `@leyyo/document`), and the driver
 loads the Firestore SDK then; its config is still read and checked at start. `DOCUMENT_FIRESTORE_EAGER=true` (or
 `eager: true`) opens it at bootstrap, and `DOCUMENT_EAGER` wins over both. `.native` before the
-open throws `leyyo.document.not-open`.
+open throws `leyyo.document.not-open`. When the first read of an open fails, the client it made is
+terminated in the background, without waiting for a read that may never answer; the terminate is
+deferred work of `backgroundWork` (`@leyyo/core`), so the stop of the application waits for it (at
+most a hook's time) and the client's channels are released before the process ends.
 
 - `DocumentFirestoreConfig` reads `DOCUMENT_FIRESTORE_PROJECT_ID` (or `GOOGLE_CLOUD_PROJECT`),
   `_DATABASE_ID`, `_EMULATOR_HOST` (or `FIRESTORE_EMULATOR_HOST`) and `_SCAN_LIMIT`; every field is
