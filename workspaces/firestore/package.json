@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/document-firestore",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "description": "The Firestore driver of the Leyyo document store: native filters, the rest scanned, buffered transactions",
   "keywords": [
     "leyyo",
     "document",
     "firestore",
     "firebase",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

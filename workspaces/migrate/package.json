@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-migrate",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "description": "Migrations and seeds of the document stores of @leyyo/document: steps in code, a history collection and a lease",
   "keywords": [
     "leyyo",
@@ -8,6 +8,7 @@
     "database",
     "migration",
     "seed",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"

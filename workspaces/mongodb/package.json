@@ -1,11 +1,12 @@
 {
   "name": "@leyyo/document-mongodb",
-  "version": "2.0.15",
+  "version": "2.0.16",
   "description": "The MongoDB driver of the Leyyo document store: keys, filters, aggregations and transactions",
   "keywords": [
     "leyyo",
     "document",
     "mongodb",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

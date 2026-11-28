@@ -1,11 +1,12 @@
 {
   "name": "@leyyo/document-couchbase",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "description": "The Couchbase driver of the Leyyo document store: KV, SQL++ queries and transactions",
   "keywords": [
     "leyyo",
     "document",
     "couchbase",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"
