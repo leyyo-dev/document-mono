@@ -196,6 +196,10 @@ its config.
   `connectionScopes`.
 - The scope does not change when a store opens: a `process` store is still left for its first call
   unless it is eager.
+- A store of the `request` scope never opens at start, also on a driver that opens at start by
+  default: `eager: true` in its options, or `DOCUMENT_{DRIVER}_EAGER` in its driver's config, is the
+  developer error `leyyo.document.eager-request`, at `.attach()` for options in code or at start for
+  a config, and `DOCUMENT_EAGER=true` fails the start with it too while such a store is attached.
 
 ## When a store opens
 
@@ -207,6 +211,13 @@ made no client; concurrent first calls share one open.
 
 - `DocumentHost` reads and checks the config of every attached store at bootstrap, opened or not:
   a missing or wrong key stops the start.
+- A config reference the driver cannot read is a developer error with core's keys, the same in every
+  area: `leyyo.core.config.no-config` when the setup is built (`.attach()`, or the start for a setup
+  that is not attached) and the driver has no config, so it takes options only, or its config is not
+  a `@Config` class (for a name other than `main`); `leyyo.core.config.wrong-config` when the
+  options are read at start and the reference names another driver's config. Both carry `area`
+  (`document`) and `name` (the store) in their params; `wrong-config` adds `expected` and `actual`,
+  the two config classes.
 - A wrong secret or a server that is down shows on the first call, which fails with the error of
   the open (`DocumentUnavailableError` for a server it cannot reach); a required store tries to
   open again on its next call, an optional one is marked down and opened again in the background
@@ -359,6 +370,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `leyyo.core.setup.attached`         | The document setup "<name>" is already attached; create a new one                                           |
 | `leyyo.document.duplicate-name`     | A document store named "<name>" is already attached                                                         |
+| `leyyo.document.eager-request`      | <driver> (<store>) opens a client per request and cannot open at start (<given>)                            |
 | `leyyo.document.invalid-collection` | The collection name "<name>" of the document store "<store>" is not valid                                   |
 | `leyyo.document.invalid-condition`  | <reason> (e.g. unknown operator, any needs a condition)                                                     |
 | `leyyo.document.invalid-group`      | <reason> (e.g. unknown function, a HAVING names a value)                                                    |

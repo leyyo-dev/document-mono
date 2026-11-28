@@ -51,6 +51,10 @@ refused at attach, never ignored.
 **document-e217** document-t215 — A driver that lists `request` in its `connectionScopes` runs per
 request.
 
+**document-d218** document-t215 — `eager` with `connectionScope: 'request'`: refused
+(`leyyo.document.eager-request`), the option at attach, or `DOCUMENT_EAGER=true` at start; never
+ignored.
+
 ## One query AST, run natively, the rest over a bounded scan (2026-11-07)
 
 **Situation.** Firestore cannot do `ends`, `contains` or most sorts; DynamoDB cannot sort or group

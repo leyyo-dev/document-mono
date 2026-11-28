@@ -369,7 +369,9 @@ Every time setting of a store (`*Ms`) is a whole number of milliseconds from 0 (
   reserves the shape of a client per request for edge runtimes before 1.0. `process` is what every
   driver does today; a driver lists the scopes it runs in `connectionScopes` (a getter, as it is
   asked while the store is built), and a scope it does not run is `leyyo.document.unsupported-scope`
-  at attach (options) or when the options of a config are read at start, never ignored. No driver
+  at attach (options) or when the options of a config are read at start, never ignored. A store
+  of the `request` scope never opens at start, whatever the driver's default: `eager: true`,
+  `DOCUMENT_{DRIVER}_EAGER` or `DOCUMENT_EAGER=true` with it is `leyyo.document.eager-request`. No driver
   config reads it: it follows the runtime, not the deployment.
 - Every driver runs `process` only, the memory store included. DynamoDB and Cosmos DB talk HTTP and
   are the candidates for `request`; they list it once the base opens and closes a client per
