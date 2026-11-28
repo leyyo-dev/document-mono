@@ -20,6 +20,10 @@ export {
 } from './collection.ts';
 export { DocumentAggregateItems, type DocumentAggregate } from './document-aggregate.ts';
 export { DocumentOpItems, type DocumentOp } from './document-op.ts';
+export {
+  DocumentConnectionScopeItems,
+  type DocumentConnectionScope,
+} from './document-connection-scope.ts';
 export { DocumentAuthenticationError } from './errors/document-authentication.error.ts';
 export { DocumentChangedError } from './errors/document-changed.error.ts';
 export { DocumentConflictError } from './errors/document-conflict.error.ts';
