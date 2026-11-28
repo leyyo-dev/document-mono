@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-mongodb",
-  "version": "2.0.16",
+  "version": "2.0.17",
   "description": "The MongoDB driver of the Leyyo document store: keys, filters, aggregations and transactions",
   "keywords": [
     "leyyo",
@@ -65,7 +65,8 @@
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.112",
-    "@leyyo/document": "*"
+    "@leyyo/document": "*",
+    "@leyyo/document-testing": "*"
   },
   "dependencies": {
     "mongodb": "^7.8.0"

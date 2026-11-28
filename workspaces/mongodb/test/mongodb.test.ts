@@ -4,7 +4,7 @@ import {
   documentSuite,
   documentUniqueSuite,
   type DocumentSuiteFactory,
-} from '@leyyo/document/testing/suite';
+} from '@leyyo/document-testing';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
 
 // Runs against a real server when DOCUMENT_MONGODB_URL is set (a replica set, for transactions), with

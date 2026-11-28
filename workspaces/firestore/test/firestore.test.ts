@@ -4,7 +4,7 @@ import {
   documentSuite,
   documentUniqueSuite,
   type DocumentSuiteFactory,
-} from '@leyyo/document/testing/suite';
+} from '@leyyo/document-testing';
 import { DocumentFirestore } from '@leyyo/document-firestore';
 
 // Runs against the Firestore emulator when FIRESTORE_EMULATOR_HOST is set (`host:port`), skipped

@@ -1,5 +1,5 @@
 import { DocumentMemory } from '@leyyo/document/testing';
-import { documentSuite, documentUniqueSuite } from '@leyyo/document/testing/suite';
+import { documentSuite, documentUniqueSuite } from '@leyyo/document-testing';
 
 const create = async (name: string) => {
   const store = DocumentMemory.create(name.replaceAll('_', '-')).configure({}).attach();

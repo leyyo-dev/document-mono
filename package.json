@@ -23,6 +23,7 @@
   "type": "module",
   "workspaces": [
     "workspaces/base",
+    "workspaces/testing",
     "workspaces/couchbase",
     "workspaces/mongodb",
     "workspaces/firestore",

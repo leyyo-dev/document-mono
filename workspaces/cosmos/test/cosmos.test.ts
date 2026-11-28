@@ -7,7 +7,7 @@ import {
   documentSuite,
   documentUniqueSuite,
   type DocumentSuiteFactory,
-} from '@leyyo/document/testing/suite';
+} from '@leyyo/document-testing';
 import { DocumentCosmos, type DocumentCosmosOptions } from '@leyyo/document-cosmos';
 
 // Runs against an account or the emulator when DOCUMENT_COSMOS_ENDPOINT is set, with DOCUMENT_COSMOS_KEY and

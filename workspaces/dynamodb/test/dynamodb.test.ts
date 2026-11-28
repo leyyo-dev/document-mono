@@ -5,7 +5,7 @@ import {
   documentSuite,
   documentUniqueSuite,
   type DocumentSuiteFactory,
-} from '@leyyo/document/testing/suite';
+} from '@leyyo/document-testing';
 import { DocumentDynamodb } from '@leyyo/document-dynamodb';
 
 // Runs against DynamoDB Local when DOCUMENT_DYNAMODB_ENDPOINT is set (`http://host:port`), skipped

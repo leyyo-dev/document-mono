@@ -224,7 +224,7 @@ one, and five drivers must not drift apart.
 emulators or nothing.
 
 **What Leyyo offers.** `DocumentMemory` of `@leyyo/document/testing` is a full store on the same
-evaluator; `documentSuite` (of `@leyyo/document/testing/suite`) and `documentUniqueSuite` are the tests every driver passes, run on the
+evaluator; `documentSuite` (of `@leyyo/document-testing`) and `documentUniqueSuite` are the tests every driver passes, run on the
 memory store always and on the real servers when their keys are set.
 
 **What it brings.**

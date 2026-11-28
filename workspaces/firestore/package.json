@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-firestore",
-  "version": "2.0.16",
+  "version": "2.0.17",
   "description": "The Firestore driver of the Leyyo document store: native filters, the rest scanned, buffered transactions",
   "keywords": [
     "leyyo",
@@ -68,7 +68,8 @@
   "devDependencies": {
     "@leyyo/cloud-gcp": "^0.1.0",
     "@leyyo/core": "^2.0.126",
-    "@leyyo/document": "*"
+    "@leyyo/document": "*",
+    "@leyyo/document-testing": "*"
   },
   "dependencies": {
     "@google-cloud/firestore": "^9.4.0",

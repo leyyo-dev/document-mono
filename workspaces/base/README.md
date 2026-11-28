@@ -151,7 +151,7 @@ index the elements by themselves, DynamoDB and the memory store need none, so th
 `@leyyo/document/testing` has `DocumentMemory` (for tests of code that uses a store:
 `DocumentMemory.create().configure({}).attach()`, open from bootstrap on, or
 `.configure({ eager: false })` to leave it for its first call; with `isNarrow: true` it answers nothing itself,
-so every query takes the scan path and every transaction is buffered) and `documentSuite` (of `@leyyo/document/testing/suite`) and
+so every query takes the scan path and every transaction is buffered) and `documentSuite` (of `@leyyo/document-testing`) and
 `documentUniqueSuite`, the tests every driver passes.
 
 ## Setup

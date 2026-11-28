@@ -1,0 +1,57 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+       ░██                                                                   ░██
+       ░██                                                                   ░██
+ ░████████ ░███████  ░███████ ░██    ░██░█████████████  ░███████ ░████████░████████
+░██    ░██░██    ░██░██    ░██░██    ░██░██   ░██   ░██░██    ░██░██    ░██  ░██
+░██    ░██░██    ░██░██       ░██    ░██░██   ░██   ░██░█████████░██    ░██  ░██
+░██   ░███░██    ░██░██    ░██░██   ░███░██   ░██   ░██░██       ░██    ░██  ░██
+ ░█████░██ ░███████  ░███████  ░█████░██░██   ░██   ░██ ░███████ ░██    ░██   ░████
+
+   ░██                        ░██   ░██
+   ░██                        ░██
+░████████░███████  ░███████░████████░██░████████  ░████████
+   ░██  ░██    ░██░██         ░██   ░██░██    ░██░██    ░██
+   ░██  ░█████████ ░███████   ░██   ░██░██    ░██░██    ░██
+   ░██  ░██              ░██  ░██   ░██░██    ░██░██   ░███
+    ░████░███████  ░███████    ░████░██░██    ░██ ░█████░██
+                                                        ░██
+                                                  ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 document
+🟩 testing
+🟩 stable
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+Stability: stable — follows semantic versioning from 1.0.
+
+# @leyyo/document-testing
+
+The shared tests of the document packages, on Vitest: every package built on `@leyyo/document` runs
+them from its own test file against its own connection, so all of them keep the same behaviour.
+
+```bash
+npm install --save-dev vitest @leyyo/document-testing
+```
+
+```ts
+import { documentSuite } from '@leyyo/document-testing';
+```
+
+It is a test package: a dev dependency of tests only, never a dependency of production code, so
+an application installed with `npm ci --omit=dev` carries neither it nor Vitest. The fakes that
+need no Vitest (memory drivers and helpers) stay in `@leyyo/document/testing`.
+
+## Exports
+
+- `documentSuite`
+- `documentUniqueSuite`
