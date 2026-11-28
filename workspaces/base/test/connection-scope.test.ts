@@ -55,14 +55,30 @@ describe('connection scope', () => {
 
   test('[document-t215] a driver that runs per request takes the request scope; every scope has a text', async () => {
     config.load({ sources: [testTool.source()] });
-    const edge = EdgeMemory.create('edge')
-      .configure({ connectionScope: 'request', eager: false })
-      .attach();
+    const edge = EdgeMemory.create('edge').configure({ connectionScope: 'request' }).attach();
     assert.equal(edge.connectionScope, 'request');
     await start();
     assert.equal(edge.isConnected, false);
     assert.equal(await edge.collection('items').get('a'), undefined);
     assert.equal(edge.isConnected, true);
+
+    // Never eager with the request scope, not even on a driver that is by default: `eager: true`
+    // is refused at attach, `DOCUMENT_EAGER` at start.
+    assert.equal(
+      testTool.codeOf(() =>
+        EdgeMemory.create('eager').configure({ connectionScope: 'request', eager: true }).attach(),
+      ),
+      'leyyo.document.eager-request',
+    );
+    connections.$testReset();
+    documents.$testReset();
+    config.$testReset();
+    EdgeMemory.create('edge').configure({ connectionScope: 'request' }).attach();
+    config.load({ sources: [testTool.source({ DOCUMENT_EAGER: 'true' }, 'env')] });
+    assert.equal(
+      await testTool.rejectionCodeOf(new DocumentHost().connect()),
+      'leyyo.document.eager-request',
+    );
 
     const texts = (en as Record<string, Record<string, string> | undefined>)[
       'leyyo.document.DocumentConnectionScope'

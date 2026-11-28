@@ -31,7 +31,7 @@ export interface DocumentSetupLeyyo<D extends DocumentBase> {
   /**
    * Creates the store without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `documents`; the package opens and closes it.
-   * @throws {DeveloperError} `leyyo.document.missing-options`, `leyyo.document.no-config`,
+   * @throws {DeveloperError} `leyyo.document.missing-options`, `leyyo.core.config.no-config`,
    * `leyyo.core.setup.attached`.
    */
   build(): D;
@@ -143,7 +143,7 @@ export class DocumentSetup<
    * first call.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.document.missing-options` without
-   * `.configure(...)`, `leyyo.document.no-config`, `leyyo.core.setup.attached`,
+   * `.configure(...)`, `leyyo.core.config.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.document.duplicate-name` and the checks of the store.
    */
   attach(): D {

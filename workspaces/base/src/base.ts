@@ -68,6 +68,8 @@ export interface DocumentOptions {
    * `request`, one client per request, only on a driver that runs per request
    * (`connectionScopes`), else a developer error (`leyyo.document.unsupported-scope`). Given in
    * code only: no driver config reads it, as it follows the runtime, not the deployment.
+   * It never opens at start: with `eager: true` or `DOCUMENT_EAGER=true` the request scope is a
+   * developer error (`leyyo.document.eager-request`).
    */
   readonly connectionScope?: DocumentConnectionScope | undefined;
 }
@@ -175,7 +177,8 @@ export abstract class DocumentBase<
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
    * given in code are checked here; a config when it is read.
    * @throws {DeveloperError} `leyyo.document.invalid-name`, `leyyo.document.invalid-scan-limit`,
-   * `leyyo.document.unsupported-scope`.
+   * `leyyo.document.unsupported-scope`,
+   * `leyyo.document.eager-request`.
    */
   protected constructor(
     tech: string,
@@ -242,8 +245,9 @@ export abstract class DocumentBase<
   /**
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they connect.
-   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.document.wrong-config`,
-   * `leyyo.document.invalid-scan-limit`, `leyyo.document.unsupported-scope`.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`,
+   * `leyyo.document.invalid-scan-limit`, `leyyo.document.unsupported-scope`,
+   * `leyyo.document.eager-request`.
    */
   protected resolved(): O {
     if (this._resolved === undefined) {
@@ -274,6 +278,9 @@ export abstract class DocumentBase<
    */
   private _isEager(): boolean {
     const area = config.isLoaded ? config.get(DocumentConfig).eager : undefined;
+    if (this._isPerRequest(area)) {
+      return false;
+    }
     return (
       area ??
       this.resolved().eager ??
@@ -282,12 +289,15 @@ export abstract class DocumentBase<
   }
 
   /**
-   * Refuses a `connectionScope` the driver does not run.
-   * @throws {DeveloperError} `leyyo.document.unsupported-scope`.
+   * Refuses a `connectionScope` the driver does not run, and `eager: true` with the request scope.
+   * @throws {DeveloperError} `leyyo.document.unsupported-scope`, `leyyo.document.eager-request`.
    */
   private _checkScope(options: O): void {
     const scope = this._scopeOf(options);
     if (this.connectionScopes.includes(scope)) {
+      if (scope === 'request' && (options as { readonly eager?: boolean }).eager === true) {
+        this._refuseEagerRequest('eager: true');
+      }
       return;
     }
     const driver = this.constructor.name;
@@ -308,6 +318,41 @@ export abstract class DocumentBase<
   /** The `connectionScope` of the options; `process` without it. */
   private _scopeOf(options: O): DocumentConnectionScope {
     return options.connectionScope ?? 'process';
+  }
+
+  /**
+   * Whether the store has the request scope, so nothing opens it at start: its client opens per
+   * request.
+   * @throws {DeveloperError} `leyyo.document.eager-request` when `DOCUMENT_EAGER` (`area`) turns it
+   * on.
+   */
+  private _isPerRequest(area: boolean | undefined): boolean {
+    if (this._scopeOf(this.resolved()) !== 'request') {
+      return false;
+    }
+    if (area === true) {
+      this._refuseEagerRequest('DOCUMENT_EAGER=true');
+    }
+    return true;
+  }
+
+  /**
+   * Refuses to open a store with the request scope at start.
+   * @throws {DeveloperError} `leyyo.document.eager-request`.
+   */
+  private _refuseEagerRequest(given: string): never {
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.document.eager-request',
+      `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
+      {
+        store: this.name,
+        driver,
+        given,
+        hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the store cannot be eager.',
+        fix: `Leave eager out of the options of the "${this.name}" store (or set it false) and unset DOCUMENT_EAGER and DOCUMENT_<DRIVER>_EAGER, or use connectionScope process.`,
+      },
+    );
   }
 
   private _checkScanLimit(options: O): void {
