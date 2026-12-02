@@ -267,16 +267,16 @@ call `createIndex` at startup in every pod.
 
 **What Leyyo offers.** `documentMigrations.define({ connection, version, name, up })` and
 `documentSeeds.define(...)` on the engine of `@leyyo/migrate`: the history in a
-`leyyo_migrations` collection of each store, one pod at a time through a lease document, `leyyo
+`leyyo_migrations` collection of each store, one pod at a time through `migrateLock` on `@leyyo/lock`, `leyyo
 migrate document --mongodb`, `DOCUMENT_MIGRATE_ON_START` (`leyyo start --migrate`). At start
 they open only the stores they have steps for.
 
 **What it brings.**
 
 - The same rules as the SQL migrations: by version, once, a step gone is a warning.
-- The same API on MongoDB, Couchbase, Firestore, DynamoDB and Cosmos DB: the lease uses only an
-  insert that fails when the key is taken and a replace guarded by the CAS.
-- A pod that died while it held the lease does not block the next start: its lease runs out.
+- The same API on MongoDB, Couchbase, Firestore, DynamoDB and Cosmos DB: the lock lives in the lock
+  store of the application, judged by its clock and fenced (2026-12-02; a lease document before).
+- A pod that died while it held the lock does not block the next start: its lease runs out.
 
 **Why it is shaped this way.** Steps are TypeScript only (the user, 2026-11-20): an index or a
 collection is one call of the store's API, and a common file format for five stores would be a

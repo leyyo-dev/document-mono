@@ -24,7 +24,8 @@ export const documentSeeds = books.seeds;
 
 /**
  * The document area of `@leyyo/migrate`: the attached stores of `@leyyo/document` and their steps
- * in code (no files: a step of a document store is TypeScript), under a lease per store.
+ * in code (no files: a step of a document store is TypeScript), under the lock of
+ * `migrateLock` per store.
  */
 export const documentArea: MigrateArea<DocumentBase, DocumentBase> = {
   area: 'document',
@@ -41,9 +42,9 @@ export interface DocumentMigrate {
   /**
    * Applies the pending migrations: of the stores `args` names (`--<tech> [name]`, repeated; the
    * name `main` when it is left out), or of every attached store that has migrations. The stores
-   * run one after another; each holds its lease while it runs.
+   * run one after another; each holds its lock while it runs.
    * @throws {DeveloperError} the developer errors of `migrateRunner.run` of `@leyyo/migrate`.
-   * @throws {MigrateLockTimeoutError} when another process held a store's lease too long.
+   * @throws {MigrateLockTimeoutError} when another process held a store's lock too long.
    * @throws {BaseError} the error of a failing step; the steps before it stay applied.
    */
   migrate(args?: readonly string[]): Promise<readonly MigrateReport[]>;

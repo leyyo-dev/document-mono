@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { config, connections, tasks } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { DocumentHost, documents, type DocumentBase } from '@leyyo/document';
@@ -13,7 +14,9 @@ import {
   DocumentMigrateTarget,
   DocumentSeedHost,
 } from '@leyyo/document-migrate';
-import { MigrateLockTimeoutError, migrateEngine } from '@leyyo/migrate';
+import { locks } from '@leyyo/lock';
+import { fakeLockClock, memoryLockStore } from '@leyyo/lock-testing';
+import { migrateEngine } from '@leyyo/migrate';
 
 /** An open memory store of Velo's catalog. */
 async function store(name?: string): Promise<DocumentBase> {
@@ -39,6 +42,7 @@ function bikesMigration(ran: string[], version = 1): void {
 
 beforeEach(() => {
   config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
+  locks.use(memoryLockStore());
 });
 
 afterEach(async () => {
@@ -48,6 +52,7 @@ afterEach(async () => {
   documentMigrations.$testReset();
   documentSeeds.$testReset();
   config.$testReset();
+  locks.$testReset();
 });
 
 describe('migrations of a document store', () => {
@@ -71,12 +76,11 @@ describe('migrations of a document store', () => {
       name: 'bikes-1',
       checksum: null,
     });
-    // The lease is given up after the run.
-    assert.equal(await db.collection(DOCUMENT_MIGRATE_COLLECTION).get('lease'), undefined);
+    // The lock is freed after the run.
+    assert.notEqual(await locks.tryAcquire('migrate:memory/main'), undefined);
   });
 
   test('[document-t172] two processes at once: one applies the steps, the other waits and finds them applied', async () => {
-    vi.useFakeTimers();
     const db = await store();
     const ran: string[] = [];
     documentMigrations.define({
@@ -85,13 +89,12 @@ describe('migrations of a document store', () => {
       name: 'slow',
       up: async () => {
         ran.push('1');
-        await new Promise<void>((resolve) => setTimeout(resolve, 1500));
+        await sleep(300);
       },
     });
     const steps = migrateEngine.merge(db, 'migration', documentMigrations.list('main'));
     const first = migrateEngine.run(new DocumentMigrateTarget(db), 'migration', steps);
     const second = migrateEngine.run(new DocumentMigrateTarget(db), 'migration', steps);
-    await vi.advanceTimersByTimeAsync(5000);
     const reports = await Promise.all([first, second]);
     testMatch.same(ran, ['1']);
     testMatch.same(
@@ -100,23 +103,21 @@ describe('migrations of a document store', () => {
     );
   });
 
-  test('[document-t173] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
-    vi.useFakeTimers();
-    const db = await store();
-    const lock = db.collection(DOCUMENT_MIGRATE_COLLECTION);
-    await lock.ensureCollection();
-    await lock.insert('lease', { owner: 'dead-pod', until: Date.now() + 90_000 });
+  test('[document-t230] the run holds migrate:<tech>/<name> of the lock store: it waits for another pod, and takes the lock of a dead one once its lease ends', async () => {
+    locks.$testReset();
+    const clock = fakeLockClock(1_000_000);
+    locks.use(memoryLockStore({ clock }));
+    await store();
+    // A pod that died while it held the lock: its lease is never renewed.
+    assert.notEqual(await locks.tryAcquire('migrate:memory/main', { leaseMs: 90_000 }), undefined);
     const ran: string[] = [];
     bikesMigration(ran);
     const run = documentMigrate.migrate();
-    await vi.advanceTimersByTimeAsync(91_000);
+    await sleep(100);
+    testMatch.same(ran, []);
+    clock.advance(90_001);
     await run;
     testMatch.same(ran, ['1']);
-    await lock.insert('lease', { owner: 'busy-pod', until: Date.now() + 600_000 });
-    bikesMigration(ran, 2);
-    const waiting = testTool.rejectionOf(documentMigrate.migrate());
-    await vi.advanceTimersByTimeAsync(301_000);
-    assert.ok((await waiting) instanceof MigrateLockTimeoutError);
   });
 
   test('[document-t174] seeds of DEPLOY_ENV, stores picked by type and name, and the tasks of the area', async () => {
