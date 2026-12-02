@@ -1,4 +1,11 @@
-import { BaseError, callDeadline, closing, DeveloperError, networkErrors } from '@leyyo/core';
+import {
+  BaseError,
+  callDeadline,
+  closing,
+  DeveloperError,
+  networkErrors,
+  transportPolicy,
+} from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
@@ -241,6 +248,72 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
   ) {
     super('mongodb', name, settings, library);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: DocumentMongodbOptions): DocumentMongodbOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * goes with TLS and the certificate verified, unless it has an exception (`insecure`). The URL is
+   * read as it is: `mongodb+srv://` and `tls=true` (or `tls` of `.native(...)`) turn TLS on,
+   * `tlsAllowInvalidCertificates`, `tlsAllowInvalidHostnames` and `tlsInsecure` leave it
+   * unverified. The first host off loopback is reported.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: DocumentMongodbOptions): void {
+    const { url } = options;
+    const query = new Map(
+      [...new URLSearchParams(url.split('?')[1]?.split('#')[0] ?? '')].map(([k, v]) => [
+        k.toLowerCase(),
+        v.toLowerCase(),
+      ]),
+    );
+    const flag = (key: string, own: boolean | undefined): boolean | undefined =>
+      own ?? (query.has(key.toLowerCase()) ? query.get(key.toLowerCase()) === 'true' : undefined);
+    const own = this._library;
+    const isTls = flag('tls', own.tls) ?? flag('ssl', own.ssl) ?? /^mongodb\+srv:/i.test(url);
+    const isUnverified = [
+      flag('tlsAllowInvalidCertificates', own.tlsAllowInvalidCertificates),
+      flag('tlsAllowInvalidHostnames', own.tlsAllowInvalidHostnames),
+      flag('tlsInsecure', own.tlsInsecure),
+    ].includes(true);
+    const hosts = this._hostsOf(url).filter((h) => h !== '');
+    if (hosts.length === 0) {
+      // No host: the library refuses the connection string when the store opens.
+      return;
+    }
+    transportPolicy.check({
+      kind: 'mongodb',
+      name: this.name,
+      address: hosts.find((h) => !transportPolicy.isLoopback(h)) ?? hosts[0] ?? url,
+      tls: !isTls ? 'none' : isUnverified ? 'unverified' : 'verified',
+      hasCredentials:
+        /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i.test(url) ||
+        options.username !== undefined ||
+        own.auth !== undefined,
+      insecure: options.insecure,
+      setting:
+        'DOCUMENT_MONGODB_URL (mongodb+srv:// or tls=true; a private CA: .native({ tlsCAFile })), or DOCUMENT_MONGODB_INSECURE_REASON',
+    });
+  }
+  /** The hosts of a connection string (`scheme://[user@]h1[:p],h2[:p]/...`), without credentials. */
+  private _hostsOf(url: string): string[] {
+    const authority = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0] ?? '';
+    const at = authority.lastIndexOf('@');
+    return (at < 0 ? authority : authority.slice(at + 1))
+      .split(',')
+      .map((h) => decodeURIComponent(h));
   }
 
   /**

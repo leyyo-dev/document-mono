@@ -1,4 +1,11 @@
-import { Alias, Config, Field, Sealed } from '@leyyo/core';
+import {
+  Alias,
+  Config,
+  Field,
+  Sealed,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
 import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
 
@@ -26,6 +33,12 @@ export interface DocumentDynamodbOptions extends DocumentOptions, AwsCredentials
    * `DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS` (30000) when missing.
    */
   readonly requestTimeoutMs?: number | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback an `http://` `endpoint` is refused unless the store has
+   * `insecure: { reason }`.
+   * The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /** The default of `connectTimeoutMs`: 5 seconds. */
@@ -73,4 +86,6 @@ export class DocumentDynamodbConfig
   @Field('leyyo.core.Integer') connectTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS;
   /** `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`: 30000 by default, `0` for none. A tuning field. */
   @Field('leyyo.core.Integer') requestTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS;
+  /** `DOCUMENT_DYNAMODB_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
 }

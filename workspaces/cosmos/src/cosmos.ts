@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError, networkErrors } from '@leyyo/core';
+import { BaseError, DeveloperError, networkErrors, transportPolicy } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
@@ -217,6 +217,49 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
     super('cosmos', name, settings, library);
     this._library = library ?? {};
     this._partitioner = this._library.partitioner ?? (() => COSMOS_DEFAULT_PARTITION);
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: DocumentCosmosOptions): DocumentCosmosOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * endpoint is `https://` with the certificate verified (an `agent` of `.native({ client })` with
+   * `rejectUnauthorized: false` leaves it unverified), unless it has an exception (`insecure`). The
+   * key or the Entra ID token goes with every request.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: DocumentCosmosOptions): void {
+    const agent = this._library.client?.agent as
+      { readonly options?: { readonly rejectUnauthorized?: boolean } } | undefined;
+    if (options.endpoint.trim() === '') {
+      // No endpoint: the SDK refuses it when the store opens.
+      return;
+    }
+    const isTls = /^https:/i.test(options.endpoint);
+    transportPolicy.check({
+      kind: 'cosmos',
+      name: this.name,
+      address: options.endpoint,
+      tls: !isTls
+        ? 'none'
+        : agent?.options?.rejectUnauthorized === false
+          ? 'unverified'
+          : 'verified',
+      hasCredentials: true,
+      insecure: options.insecure,
+      setting: 'DOCUMENT_COSMOS_ENDPOINT (https://), or DOCUMENT_COSMOS_INSECURE_REASON',
+    });
   }
 
   /**

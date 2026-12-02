@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError, networkErrors } from '@leyyo/core';
+import { BaseError, DeveloperError, networkErrors, transportPolicy } from '@leyyo/core';
 import {
   BufferedTransaction,
   DocumentAuthenticationError,
@@ -206,6 +206,43 @@ export class DocumentDynamodb extends DocumentBase<
   ) {
     super('dynamodb', name, settings, library);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: DocumentDynamodbOptions): DocumentDynamodbOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): an `endpoint`
+   * (of the options or `.native(...)`) off loopback is `https://`, unless the store has an
+   * exception (`insecure`). Requests are signed (SigV4), so the secret never travels; the data
+   * would. Without an endpoint the SDK goes to AWS over https.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: DocumentDynamodbOptions): void {
+    const own = this._library.endpoint;
+    const endpoint = options.endpoint ?? (typeof own === 'string' ? own : undefined);
+    if (endpoint === undefined || endpoint.trim() === '') {
+      return;
+    }
+    transportPolicy.check({
+      kind: 'dynamodb',
+      name: this.name,
+      address: endpoint,
+      tls: /^https:/i.test(endpoint) ? 'verified' : 'none',
+      hasCredentials: false,
+      insecure: options.insecure,
+      setting: 'DOCUMENT_DYNAMODB_ENDPOINT (https://), or DOCUMENT_DYNAMODB_INSECURE_REASON',
+    });
   }
 
   /**

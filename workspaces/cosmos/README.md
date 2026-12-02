@@ -131,6 +131,19 @@ open throws `leyyo.document.not-open`.
 
 <!-- lists:start -->
 
+**Behaviour change (2026-12-02, common-1660):** off loopback the store goes with TLS and the
+server's certificate verified, in every environment, through the transport policy of
+`@leyyo/core` (`transportPolicy`). Before, an `http://` endpoint passed, the key signing every request in plain text.
+
+- Off loopback, an `http://` endpoint, or an `agent` of `.native({ client })` with `rejectUnauthorized: false`, is refused at attach (or when the config is read, at start) with
+  `leyyo.core.transport.refused`. On loopback (`localhost`, `127.0.0.1`, `::1`) nothing changes.
+- Fix: use the `https://` endpoint of the account; the emulator runs on loopback (`ly-cosmos`, `http://localhost:38081`) and needs nothing. Only when something else protects the path (a service mesh doing mTLS, a server on
+  a closed network), give the store an exception with its reason,
+  `.configure({ ..., insecure: { reason: 'mTLS by the mesh' } })` or `DOCUMENT_COSMOS_INSECURE_REASON`, or
+  trust the network of the deployment (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in
+  `staging` and `production`; every exception is warned about once and listed in the health output
+  (`transport-exceptions`).
+
 ## Environment variables
 
 | Key                                           | Type                 | Default    | Secret | Aliases |
@@ -149,6 +162,7 @@ open throws `leyyo.document.not-open`.
 | `DOCUMENT_COSMOS_CONTAINER`                   | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COSMOS_SCAN_LIMIT`                  | integer \| undefined | (optional) |        |         |
 | `DOCUMENT_COSMOS_EAGER`                       | boolean \| undefined | (optional) |        |         |
+| `DOCUMENT_COSMOS_INSECURE_REASON`             | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`          | integer              | `60000`    |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.

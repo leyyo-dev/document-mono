@@ -1,4 +1,4 @@
-import { backgroundWork, BaseError, DeveloperError } from '@leyyo/core';
+import { backgroundWork, BaseError, DeveloperError, transportPolicy } from '@leyyo/core';
 import {
   BufferedTransaction,
   DocumentAuthenticationError,
@@ -219,6 +219,47 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
   ) {
     super('firestore', name, settings, library);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: DocumentFirestoreOptions): DocumentFirestoreOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): the emulator
+   * (`emulatorHost`, or `host` with `ssl: false` of `.native(...)`) speaks plain text, so it goes on
+   * loopback only, unless the store has an exception (`insecure`). Google's own endpoint is TLS.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: DocumentFirestoreOptions): void {
+    const host =
+      options.emulatorHost ??
+      (this._library.ssl === false && typeof this._library.host === 'string'
+        ? this._library.host
+        : undefined);
+    if (host === undefined || host.trim() === '') {
+      return;
+    }
+    transportPolicy.check({
+      kind: 'firestore',
+      name: this.name,
+      address: host,
+      tls: 'none',
+      // The emulator takes no credentials; the client sends none to it.
+      hasCredentials: false,
+      insecure: options.insecure,
+      setting:
+        'DOCUMENT_FIRESTORE_EMULATOR_HOST (FIRESTORE_EMULATOR_HOST) on loopback, or DOCUMENT_FIRESTORE_INSECURE_REASON',
+    });
   }
 
   /**

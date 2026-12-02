@@ -57,7 +57,7 @@ describe('setup without a server', () => {
       registry
         .decoratorsOf(DocumentFirestoreConfig, { member: field })
         .some((e) => e.def.isA(registry.get(Sealed)));
-    for (const field of ['projectId', 'databaseId', 'emulatorHost']) {
+    for (const field of ['projectId', 'databaseId', 'emulatorHost', 'insecure']) {
       assert.equal(isSealed(field), true, field);
     }
     assert.equal(isSealed('credentialsJson'), true);

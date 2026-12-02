@@ -98,6 +98,19 @@ forms the index serves (an `IndexScan3`of it in`EXPLAIN`); `not-intersects`and`n
 
 <!-- lists:start -->
 
+**Behaviour change (2026-12-02, common-1660):** off loopback the store goes with TLS and the
+server's certificate verified, in every environment, through the transport policy of
+`@leyyo/core` (`transportPolicy`). Before, `couchbase://` went in plain text.
+
+- Off loopback, a `couchbase://` URL, or `couchbases://` with `tls_verify=none`, is refused at attach (or when the config is read, at start) with
+  `leyyo.core.transport.refused`. On loopback (`localhost`, `127.0.0.1`, `::1`) nothing changes.
+- Fix: use `couchbases://` and give a private CA as `.native({ security: { trustStorePath } })`. Only when something else protects the path (a service mesh doing mTLS, a server on
+  a closed network), give the store an exception with its reason,
+  `.configure({ ..., insecure: { reason: 'mTLS by the mesh' } })` or `DOCUMENT_COUCHBASE_INSECURE_REASON`, or
+  trust the network of the deployment (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in
+  `staging` and `production`; every exception is warned about once and listed in the health output
+  (`transport-exceptions`).
+
 ## Environment variables
 
 | Key                                   | Type                 | Default    | Secret | Aliases |
@@ -109,6 +122,7 @@ forms the index serves (an `IndexScan3`of it in`EXPLAIN`); `not-intersects`and`n
 | `DOCUMENT_COUCHBASE_SCOPE`            | text                 | '_default' |        |         |
 | `DOCUMENT_COUCHBASE_SCAN_LIMIT`       | integer \| undefined | (optional) |        |         |
 | `DOCUMENT_COUCHBASE_EAGER`            | boolean \| undefined | (optional) |        |         |
+| `DOCUMENT_COUCHBASE_INSECURE_REASON`  | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COUCHBASE_KV_TIMEOUT_MS`    | integer              | `10000`    |        |         |
 | `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS` | integer              | `300000`   |        |         |
 

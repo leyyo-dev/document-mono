@@ -119,6 +119,19 @@ most a hook's time) and the client's channels are released before the process en
 
 <!-- lists:start -->
 
+**Behaviour change (2026-12-02, common-1660):** off loopback the store goes with TLS and the
+server's certificate verified, in every environment, through the transport policy of
+`@leyyo/core` (`transportPolicy`). Before, the emulator (`emulatorHost`, plain text) went to any host.
+
+- Off loopback, the emulator (`emulatorHost`, `FIRESTORE_EMULATOR_HOST`, or `host` with `ssl: false` of `.native(...)`) is refused at attach (or when the config is read, at start) with
+  `leyyo.core.transport.refused`. On loopback (`localhost`, `127.0.0.1`, `::1`) nothing changes.
+- Fix: run the emulator on loopback, or leave `emulatorHost` out to reach Firestore itself. Only when something else protects the path (a service mesh doing mTLS, a server on
+  a closed network), give the store an exception with its reason,
+  `.configure({ ..., insecure: { reason: 'mTLS by the mesh' } })` or `DOCUMENT_FIRESTORE_INSECURE_REASON`, or
+  trust the network of the deployment (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in
+  `staging` and `production`; every exception is warned about once and listed in the health output
+  (`transport-exceptions`).
+
 ## Environment variables
 
 | Key                                              | Type                 | Default    | Secret | Aliases                   |
@@ -132,6 +145,7 @@ most a hook's time) and the client's channels are released before the process en
 | `DOCUMENT_FIRESTORE_REQUEST_TIMEOUT_MS`          | integer              | 60000      |        |                           |
 | `DOCUMENT_FIRESTORE_SCAN_LIMIT`                  | integer \| undefined | (optional) |        |                           |
 | `DOCUMENT_FIRESTORE_EAGER`                       | boolean \| undefined | (optional) |        |                           |
+| `DOCUMENT_FIRESTORE_INSECURE_REASON`             | text \| undefined    | (optional) |        |                           |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

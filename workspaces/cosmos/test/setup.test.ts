@@ -74,6 +74,7 @@ describe('setup without a server', () => {
       'federatedTokenFile',
       'managedIdentityClientId',
       'authorityHost',
+      'insecure',
     ]) {
       assert.equal(isSealed(field), true, field);
     }

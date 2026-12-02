@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentMongodbConfig`, its token in `.configure(...)`. */
@@ -38,6 +45,13 @@ export interface DocumentMongodbOptions extends DocumentOptions {
    * out of it is `DocumentTimeoutError` (504).
    */
   readonly queryTimeoutMs?: number | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the `url` must ask for TLS (`mongodb+srv://`, or `tls=true`) with the
+   * certificate verified unless the store has `insecure: { reason }`, which lets a plain URL or
+   * `tlsAllowInvalidCertificates` through.
+   * The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -85,4 +99,6 @@ export class DocumentMongodbConfig implements DocumentMongodbOptions {
    * tuning field.
    */
   @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  /** `DOCUMENT_MONGODB_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
 }

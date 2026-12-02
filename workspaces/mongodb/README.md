@@ -128,6 +128,19 @@ open throws `leyyo.document.not-open`.
 
 <!-- lists:start -->
 
+**Behaviour change (2026-12-02, common-1660):** off loopback the store goes with TLS and the
+server's certificate verified, in every environment, through the transport policy of
+`@leyyo/core` (`transportPolicy`). Before, a `mongodb://` URL without `tls=true` went in plain text, credentials included, and `tlsAllowInvalidCertificates` passed.
+
+- Off loopback, a URL without TLS (`mongodb://` without `tls=true` and without `tls` of `.native(...)`), or with `tlsAllowInvalidCertificates`, `tlsAllowInvalidHostnames` or `tlsInsecure` (in the URL or `.native(...)`), is refused at attach (or when the config is read, at start) with
+  `leyyo.core.transport.refused`. On loopback (`localhost`, `127.0.0.1`, `::1`) nothing changes.
+- Fix: use `mongodb+srv://` or `tls=true`, and give a private CA as `.native({ tlsCAFile })`. The URL is read as it is, never rewritten; of several hosts, any host off loopback counts. Only when something else protects the path (a service mesh doing mTLS, a server on
+  a closed network), give the store an exception with its reason,
+  `.configure({ ..., insecure: { reason: 'mTLS by the mesh' } })` or `DOCUMENT_MONGODB_INSECURE_REASON`, or
+  trust the network of the deployment (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in
+  `staging` and `production`; every exception is warned about once and listed in the health output
+  (`transport-exceptions`).
+
 ## Environment variables
 
 | Key                                   | Type                 | Default    | Secret | Aliases |
@@ -138,6 +151,7 @@ open throws `leyyo.document.not-open`.
 | `DOCUMENT_MONGODB_PASSWORD`           | text \| undefined    | (optional) | secret |         |
 | `DOCUMENT_MONGODB_SCAN_LIMIT`         | integer \| undefined | (optional) |        |         |
 | `DOCUMENT_MONGODB_EAGER`              | boolean \| undefined | (optional) |        |         |
+| `DOCUMENT_MONGODB_INSECURE_REASON`    | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_MONGODB_SOCKET_TIMEOUT_MS`  | integer              | `300000`   |        |         |
 | `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS` | integer              | `10000`    |        |         |
 | `DOCUMENT_MONGODB_QUERY_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |

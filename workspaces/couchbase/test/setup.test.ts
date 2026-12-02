@@ -61,7 +61,7 @@ describe('setup without a server', () => {
       registry
         .decoratorsOf(DocumentCouchbaseConfig, { member: field })
         .some((e) => e.def.isA(registry.get(Sealed)));
-    for (const field of ['url', 'username', 'password', 'bucket', 'scope']) {
+    for (const field of ['url', 'username', 'password', 'bucket', 'scope', 'insecure']) {
       assert.equal(isSealed(field), true, field);
     }
     assert.equal(isSealed('scanLimit'), false);

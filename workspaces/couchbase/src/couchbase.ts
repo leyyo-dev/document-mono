@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError, transportPolicy } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
@@ -155,6 +155,54 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
   ) {
     super('couchbase', name, settings, library);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: DocumentCouchbaseOptions): DocumentCouchbaseOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * goes over `couchbases://` with the certificate verified (`tls_verify=none` leaves it
+   * unverified), unless it has an exception (`insecure`). The first host off loopback is reported.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: DocumentCouchbaseOptions): void {
+    const { url } = options;
+    const isTls = /^couchbases:/i.test(url);
+    const isUnverified = /[?&]tls_verify=none(&|#|$)/i.test(url);
+    const hosts = this._hostsOf(url).filter((h) => h !== '');
+    if (hosts.length === 0) {
+      // No host: the library refuses the connection string when the store opens.
+      return;
+    }
+    transportPolicy.check({
+      kind: 'couchbase',
+      name: this.name,
+      address: hosts.find((h) => !transportPolicy.isLoopback(h)) ?? hosts[0] ?? url,
+      tls: !isTls ? 'none' : isUnverified ? 'unverified' : 'verified',
+      hasCredentials: options.password !== undefined,
+      insecure: options.insecure,
+      setting:
+        'DOCUMENT_COUCHBASE_URL (couchbases://; a private CA: .native({ security: { trustStorePath } })), or DOCUMENT_COUCHBASE_INSECURE_REASON',
+    });
+  }
+  /** The hosts of a connection string (`scheme://[user@]h1[:p],h2[:p]/...`), without credentials. */
+  private _hostsOf(url: string): string[] {
+    const authority = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0] ?? '';
+    const at = authority.lastIndexOf('@');
+    return (at < 0 ? authority : authority.slice(at + 1))
+      .split(',')
+      .map((h) => decodeURIComponent(h));
   }
 
   /**

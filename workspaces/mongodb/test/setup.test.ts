@@ -70,7 +70,7 @@ describe('setup without a server', () => {
       registry
         .decoratorsOf(DocumentMongodbConfig, { member: field })
         .some((e) => e.def.isA(registry.get(Sealed)));
-    for (const field of ['url', 'database', 'username', 'password']) {
+    for (const field of ['url', 'database', 'username', 'password', 'insecure']) {
       assert.equal(isSealed(field), true, field);
     }
     assert.equal(isSealed('scanLimit'), false);

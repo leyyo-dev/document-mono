@@ -1,4 +1,11 @@
-import { Alias, Config, Field, Sealed } from '@leyyo/core';
+import {
+  Alias,
+  Config,
+  Field,
+  Sealed,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
 import { gcpCredentials, type GcpCredentialsOptions } from '@leyyo/cloud-gcp';
 
@@ -30,6 +37,12 @@ export interface DocumentFirestoreOptions extends DocumentOptions, GcpCredential
    * scan are not bounded by it.
    */
   readonly requestTimeoutMs?: number | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the emulator (`emulatorHost`, plain text) is refused unless the store has
+   * `insecure: { reason }`.
+   * The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -79,4 +92,6 @@ export class DocumentFirestoreConfig
    * call). `DOCUMENT_EAGER` wins over it.
    */
   @Field('boolean | undefined') eager: boolean | undefined;
+  /** `DOCUMENT_FIRESTORE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
 }

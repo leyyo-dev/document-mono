@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
 import { azureCredentials, type AzureCredentialsOptions } from '@leyyo/cloud-azure';
 
@@ -27,6 +34,13 @@ export interface DocumentCosmosOptions extends DocumentOptions, AzureCredentials
    * `DocumentTimeoutError` (504).
    */
   readonly requestTimeoutMs?: number | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the `endpoint` must be `https://` with the certificate verified unless
+   * the store has `insecure: { reason }`, which lets `http://` or an agent with
+   * `rejectUnauthorized: false` through.
+   * The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -69,4 +83,6 @@ export class DocumentCosmosConfig
   @Field('boolean | undefined') eager: boolean | undefined;
   /** `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`: 60000 by default, `0` for the SDK's own. A tuning field. */
   @Field('leyyo.core.Integer') requestTimeoutMs = DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS;
+  /** `DOCUMENT_COSMOS_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
 }

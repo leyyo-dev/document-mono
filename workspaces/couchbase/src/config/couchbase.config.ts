@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
 
 /** The FQN of `DocumentCouchbaseConfig`, its token in `.configure(...)`. */
@@ -29,6 +36,12 @@ export interface DocumentCouchbaseOptions extends DocumentOptions {
    * else `DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS` (300000).
    */
   readonly queryTimeoutMs?: number | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the `url` must be `couchbases://` with the certificate verified unless
+   * the store has `insecure: { reason }`, which lets `couchbase://` or `tls_verify=none` through.
+   * The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -72,4 +85,6 @@ export class DocumentCouchbaseConfig implements DocumentCouchbaseOptions {
   @Field('leyyo.core.Integer') kvTimeoutMs = DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS;
   /** `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS`: 300000 by default, `0` for the SDK's own. A tuning field. */
   @Field('leyyo.core.Integer') queryTimeoutMs = DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS;
+  /** `DOCUMENT_COUCHBASE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
 }

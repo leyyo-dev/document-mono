@@ -49,7 +49,7 @@ describe('setup without a server', () => {
       registry
         .decoratorsOf(DocumentDynamodbConfig, { member: field })
         .some((e) => e.def.isA(registry.get(Sealed)));
-    for (const field of ['region', 'endpoint', 'tablePrefix']) {
+    for (const field of ['region', 'endpoint', 'tablePrefix', 'insecure']) {
       assert.equal(isSealed(field), true, field);
     }
     assert.equal(isSealed('scanLimit'), false);
