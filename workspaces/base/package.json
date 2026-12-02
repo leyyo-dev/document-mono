@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document",
-  "version": "2.0.31",
+  "version": "2.0.32",
   "description": "The document store base of the Leyyo platform for Node.js: named stores, collections, a query AST and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -60,10 +60,10 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.128"
+    "@leyyo/core": "^2.0.141"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.128",
+    "@leyyo/core": "^2.0.141",
     "@leyyo/document-testing": "*"
   }
 }
