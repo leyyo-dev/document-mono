@@ -249,6 +249,7 @@ lookup, a server or a service that is down. A busy moment never takes the store 
 | --------------------------------------------------- | ----------------------------- | ------ |
 | throttling, a rate limit, a quota, a busy server    | `DocumentQuotaError`          | 429    |
 | a call ran out of time on a connection that answers | `DocumentTimeoutError`        | 504    |
+| the engine stopped a regular expression (MongoDB)   | `DocumentRegexLimitError`     | 422    |
 | another write or transaction got in the way         | `DocumentConflictError`       | 409    |
 | refused credentials                                 | `DocumentAuthenticationError` | 500    |
 
@@ -320,9 +321,43 @@ A store that has not closed within `DOCUMENT_CLOSE_TIMEOUT_MS` (8 s, below the 1
 shutdown hook) is named once in a warning and goes on closing in the background (2026-11-16).
 
 A `matches` regular expression the code allows (`isRegexAllowed`) is checked before it runs: one
-that does not compile is `DocumentRegexInvalidError`, one that repeats a group which repeats or has
-alternatives (`(a+)+`, `(a|aa)*`) `DocumentRegexUnsafeError`, both 422, since the value comes from a
-user (2026-11-16; before, an expression that did not compile was a developer error, 500).
+that does not compile is `DocumentRegexInvalidError`, one outside the linear subset
+`DocumentRegexUnsafeError`, both 422, since the value comes from a user (2026-11-16; before, an
+expression that did not compile was a developer error, 500).
+
+**Behaviour change: the linear subset and the state machine** (2026-12-02, document-220; the same
+subset leyyo/entity-mono took for its callers on that day, now kept here once). The check of
+2026-11-16 refused only a repeated group that repeats or has alternatives, a structural guess that
+let `/a*a*a*a*a*a*a*b/` and `/(a?){28}a{28}/` through: minutes of a blocked event loop on the scan
+path, which ran the expression on `RegExp`, and PCRE kept busy on MongoDB and Cosmos DB; a service
+that handed a caller's expression to `@leyyo/document` itself was not bounded at all.
+`linearPattern` (`src/linear-pattern.ts`, exported) is a list of what is allowed, not of what is
+dangerous: literals, `.`, `\d` `\w` `\s` and their opposites, escaped punctuation, classes, one
+repeat per atom (counts up to 100), `^` only first and `$` only last; at most one unbounded repeat,
+only after `^` (one start, at most text-length ways to share the text); the varying repeats vary
+in at most 16 ways together; a match takes at most 100 characters besides the unbounded repeat. So
+any engine tries at most 16 × 100 steps per place of the text, and the subset means the same on
+V8, PCRE and RE2. `queryCheck.pattern` refuses everything else (`DocumentRegexUnsafeError` with a
+`reason`), so no driver ever gets another expression: MongoDB's `$regexMatch` and Cosmos DB's
+`RegexMatch` get `atomicSource`, Couchbase's `REGEXP_CONTAINS` `source`. In the process
+`DocumentPattern.test` runs it as a state machine, every state at once, in text × 100 steps; it
+never reaches `RegExp` (compiled only to tell an expression that does not compile apart). For PCRE,
+`atomicSource` writes `.` as `[^\n\r\u2028\u2029]` and a last `$` as `(?![\s\S])`, the forms the
+wildcard patterns already use, so the stores answer as the process does. The trusted code of a
+service loses the expressions outside the subset too: `isRegexAllowed` says a field may take an
+expression, not that its value is trusted, and `@leyyo/document` cannot tell a value the code wrote
+from one a caller sent. Tests: document-t222 to document-t226.
+
+**Behaviour change: a regular expression query on MongoDB is bounded by the call** (2026-12-02,
+document-221). A find, count or group with an expression sends as `maxTimeMS` the smaller of
+`queryTimeoutMs` (or its default) and `callDeadline.remainingMs` (at least 1 ms, since 0 means
+none); PCRE's own per-document stop (code 51156, `match limit exceeded`), which a subset expression
+still reaches on a text of some 100 000 characters, is `DocumentRegexLimitError` (422) instead of
+the driver's error as it was (500). The other stores: Couchbase runs RE2, linear, with
+`queryTimeoutMs` per query (the time left of the call could go into the SDK's per-query `timeout`
+the same way); Cosmos DB has no server-side limit of one query besides its 5 s per page (the SDK's
+`abortSignal` only stops the client); DynamoDB and Firestore run the expression in the process, on
+the state machine. Tests: document-t227 to document-t229.
 
 ## Range checks of the settings (2026-11-16)
 

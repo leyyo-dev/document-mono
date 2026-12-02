@@ -5,6 +5,7 @@ import { DocumentPatternLengthError } from './errors/document-pattern-length.err
 import { DocumentRegexInvalidError } from './errors/document-regex-invalid.error.ts';
 import { DocumentRegexRefusedError } from './errors/document-regex-refused.error.ts';
 import { DocumentRegexUnsafeError } from './errors/document-regex-unsafe.error.ts';
+import { linearPattern } from './linear-pattern.ts';
 
 /** A plain value a condition compares with. */
 export type DocumentScalar = string | number | boolean;
@@ -31,8 +32,9 @@ export interface DocumentCondition {
    * Whether a `matches` value may be a regular expression (`/.../`); set by the code that builds
    * the condition for a field it trusts, never from what a client sent. Without it a regular
    * expression is refused with `DocumentRegexRefusedError`. An allowed one that does not compile
-   * is refused with `DocumentRegexInvalidError`, one that repeats a group which repeats or has
-   * alternatives (`(a+)+`) with `DocumentRegexUnsafeError`; both are client errors (422).
+   * is refused with `DocumentRegexInvalidError`, one outside the linear subset (`linearPattern`:
+   * no groups or alternatives, one unbounded repeat and only after `^`, ...) with
+   * `DocumentRegexUnsafeError` and the reason; all are client errors (422).
    */
   readonly isRegexAllowed?: boolean;
 }
@@ -55,10 +57,14 @@ export interface DocumentPattern {
    * `*` takes the last place (`(?>G*abc)`), and the end of the text follows. `G` is one character
    * that is not a line break, as for `?`; a run of `*` is one. The first place is the best one
    * for the rest of the pattern, so the matches are those of `test`. A regular expression
-   * (`/.../`) is as written: only code that trusts the field allows one.
+   * (`/.../`) is one of the linear subset, which no backtracking engine can keep busy, with `.`
+   * and a last `$` written as `test` reads them (`linearPattern.pcreOf`).
    */
   readonly atomicSource: string;
-  /** Whether a text matches: in linear time for a wildcard pattern. */
+  /**
+   * Whether a text matches, in linear time: a wildcard pattern with two pointers, a regular
+   * expression as a state machine (`linearPattern.test`), never on the engine of JavaScript.
+   */
   test(text: string): boolean;
 }
 
@@ -326,14 +332,19 @@ export interface QueryCheck {
    */
   condition(condition: DocumentCondition): void;
   /**
+   * Whether a condition of the parts, also inside an `any` or an `or`, is a `matches` with a
+   * regular expression (`/.../`): a query whose time a driver bounds by the time left of the call.
+   */
+  hasRegex(where: readonly DocumentWhere[] | undefined): boolean;
+  /**
    * The pattern of a `matches` condition: `*` and `?` as wildcards of the whole string, or the
    * expression between slashes when the condition allows one (`isRegexAllowed`). Callers that
    * test many texts compile it once per condition.
    * @throws {DocumentPatternLengthError} for a value over `DOCUMENT_PATTERN_MAX_LENGTH` characters.
    * @throws {DocumentRegexRefusedError} for a regular expression the condition does not allow.
    * @throws {DocumentRegexInvalidError} for an allowed expression that does not compile.
-   * @throws {DocumentRegexUnsafeError} for an allowed expression whose backtracking can grow
-   * exponentially (a repeated group that repeats or has alternatives).
+   * @throws {DocumentRegexUnsafeError} for an allowed expression outside the linear subset
+   * (`linearPattern`), with the reason in `reason`.
    */
   pattern(
     condition: Pick<DocumentCondition, 'values' | 'isRegexAllowed'> &
@@ -561,6 +572,25 @@ class QueryCheckImpl implements QueryCheck {
     }
   }
 
+  hasRegex(where: readonly DocumentWhere[] | undefined): boolean {
+    return (where ?? []).some((part) => {
+      if ('or' in part) {
+        return part.or.some((branch) => this.hasRegex(branch));
+      }
+      if ('any' in part) {
+        return this.hasRegex(part.where);
+      }
+      const value = part.values?.[0];
+      return (
+        part.op.endsWith('matches') &&
+        typeof value === 'string' &&
+        value.length > 1 &&
+        value.startsWith('/') &&
+        value.endsWith('/')
+      );
+    });
+  }
+
   pattern(
     condition: Pick<DocumentCondition, 'values' | 'isRegexAllowed'> &
       Partial<Pick<DocumentCondition, 'path' | 'op'>>,
@@ -582,9 +612,10 @@ class QueryCheckImpl implements QueryCheck {
         });
       }
       const source = value.slice(1, -1);
-      let regex: RegExp;
       try {
-        regex = new RegExp(source);
+        // Only to tell an expression that does not compile from one outside the subset; it never
+        // runs on this engine.
+        new RegExp(source);
       } catch {
         throw new DocumentRegexInvalidError({
           path: condition.path,
@@ -592,13 +623,20 @@ class QueryCheckImpl implements QueryCheck {
           $sensitive: { pattern: value },
         });
       }
-      if (this._isNested(source)) {
+      const reason = linearPattern.problemOf(source);
+      const pcre = linearPattern.pcreOf(source);
+      if (reason !== undefined || pcre === undefined) {
         throw new DocumentRegexUnsafeError({
           path: condition.path,
+          reason: reason ?? 'outside the linear subset',
           $sensitive: { pattern: value },
         });
       }
-      return { source, atomicSource: source, test: (text) => regex.test(text) };
+      return {
+        source,
+        atomicSource: pcre,
+        test: (text) => linearPattern.test(source, text) === true,
+      };
     }
     const escaped = value
       .replace(/[.+^${}()|[\]\\]/g, '\\$&')
@@ -609,61 +647,6 @@ class QueryCheckImpl implements QueryCheck {
       atomicSource: this._atomic(value),
       test: (text) => wildcardLines(value, text),
     };
-  }
-
-  /**
-   * Whether an expression repeats (`*`, `+`, `{n,}`) a group that holds a repeat or alternatives:
-   * `(a+)+`, `(a*)*`, `(a|aa)+`, the shapes whose backtracking grows exponentially. A cheap
-   * structural check, not a proof; together with `DOCUMENT_PATTERN_MAX_LENGTH` it keeps the scan
-   * path's `RegExp` and the stores' engines from running without end on what a user typed.
-   */
-  private _isNested(source: string): boolean {
-    // Per open group: whether it holds a repeat or alternatives so far.
-    const open: boolean[] = [];
-    // The group that just closed: whether it holds one.
-    let hasClosedRepeat: boolean | undefined;
-    for (let index = 0; index < source.length; index++) {
-      const char = source[index];
-      if (char === '\\') {
-        index++;
-        hasClosedRepeat = undefined;
-        continue;
-      }
-      if (char === '[') {
-        // A class matches one character: skip to its end.
-        for (index++; index < source.length && source[index] !== ']'; index++) {
-          if (source[index] === '\\') {
-            index++;
-          }
-        }
-        hasClosedRepeat = undefined;
-        continue;
-      }
-      if (char === '(') {
-        open.push(false);
-        hasClosedRepeat = undefined;
-        continue;
-      }
-      if (char === ')') {
-        hasClosedRepeat = open.pop() ?? false;
-        if (hasClosedRepeat && open.length > 0) {
-          open[open.length - 1] = true;
-        }
-        continue;
-      }
-      const isRepeat =
-        char === '*' || char === '+' || (char === '{' && /^\{\d*,?\d*\}/.test(source.slice(index)));
-      if (isRepeat || char === '|') {
-        if (isRepeat && hasClosedRepeat === true) {
-          return true;
-        }
-        if (open.length > 0) {
-          open[open.length - 1] = true;
-        }
-      }
-      hasClosedRepeat = undefined;
-    }
-    return false;
   }
 
   /** The `atomicSource` of a wildcard pattern. */

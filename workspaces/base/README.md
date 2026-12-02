@@ -89,15 +89,37 @@ whole query then). Unlike `%` and `_` of SQL `LIKE`, `*` and `?` never match a l
 `\r`, U+2028, U+2029): the line breaks of the pattern and the text must be the same. A regular expression written as `/.../` is refused with `DocumentRegexRefusedError`
 unless the code that builds the condition allows one for that field (`isRegexAllowed: true`);
 never set it from what a client sent. An allowed expression that does not compile is refused with
-`DocumentRegexInvalidError`, and one that repeats a group which repeats or has alternatives
-(`(a+)+`, `(a|aa)*`, the shapes whose backtracking grows exponentially) with
-`DocumentRegexUnsafeError`; with the length limit this keeps a user's expression from blocking the
-scan path or a backtracking store.
+`DocumentRegexInvalidError`, and one outside the linear subset with `DocumentRegexUnsafeError`,
+whose `reason` says what keeps it out.
+
+**Behaviour change (2026-12-02, document-220): an allowed regular expression stays in a linear
+subset, and the process runs it on a state machine.** Before, `queryCheck.pattern` refused only a
+repeated group that repeats or has alternatives, so `/a*a*a*a*a*a*a*b/` and `/(a?){28}a{28}/`
+passed: minutes of a blocked event loop on the scan path (DynamoDB, Firestore, the in-process rest
+of every driver, the memory store) and PCRE kept busy on MongoDB and Cosmos DB. `linearPattern`
+(exported) is a list of what is allowed: literal characters, `.`, `\d` `\w` `\s` and their
+opposites, punctuation after a backslash, classes (`[a-z0-9_]`, `[^,;]`, no `[` inside), one repeat
+after an atom (`?`, `*`, `+`, `{n}`, `{n,}`, `{n,m}`, numbers up to 100), `^` only first and `$`
+only last; no groups, alternatives, backreferences, lookarounds, lazy or possessive repeats, `\b`,
+`\x`, `\u`, `\p`. At most one unbounded repeat, and only after a leading `^`; the repeats of a
+varying count (`?`, `{n,m}`) vary in at most 16 ways together; a match takes at most 100 characters
+besides the unbounded repeat. So a backtracking engine tries at most 16 × 100 steps per place of the
+text. What it refuses that passed before: alternatives (`/^(al|ga)/`: use `in`, or `/^[ag][la]/`),
+groups (`/(ab)+/`), two unbounded repeats (`/^a+b*$/`), an unbounded repeat without `^` (`/err.*/`
+is `/err/`; `/foo.*bar/` is the wildcard pattern `*foo*bar*`). `DocumentPattern.test` runs an
+accepted expression as a state machine, every state at once, in text × 100 steps, never on
+`RegExp` (200 000 characters against the worst accepted expressions in well under a second).
+`atomicSource` of an expression (MongoDB, Cosmos DB) writes `.` as a class without line ends and a
+last `$` as the end of the text, so PCRE reads them as `test` does (PCRE's `.` takes `\r`, U+2028
+and U+2029, and its `$` matches before a final line break); `source` (Couchbase, RE2, linear
+anyway) stays as written. Tests: document-t222 (refused and accepted), document-t223 (time),
+document-t224 (the same answers as `RegExp`, also of `atomicSource`), document-t225
+(`queryCheck.hasRegex`), document-t226 (every driver, the shared suite).
 
 Errors: `DocumentExistsError`, `DocumentChangedError`, `DocumentNotCounterError` and
 `DocumentConflictError` (409), `DocumentMissingError` (404), `DocumentScanLimitError`,
-`DocumentPatternLengthError`, `DocumentRegexRefusedError`, `DocumentRegexInvalidError` and
-`DocumentRegexUnsafeError` (422), `DocumentQuotaError` (429),
+`DocumentPatternLengthError`, `DocumentRegexRefusedError`, `DocumentRegexInvalidError`,
+`DocumentRegexUnsafeError` and `DocumentRegexLimitError` (422), `DocumentQuotaError` (429),
 `DocumentUnavailableError` (503), `DocumentTimeoutError` (504), `DocumentAuthenticationError` and
 `DocumentStoreError` for anything else (500). Only `DocumentUnavailableError` means the store cannot
 be reached (refused or broken connection, DNS, server down); a busy store (throttling, a quota) is
@@ -347,23 +369,24 @@ each call adding a hook. The precedence is in section 1.1 of `docs/hooks.md` of 
 
 The error classes the package defines.
 
-| Error                         | Extends                     | Message                                                                    |
-| ----------------------------- | --------------------------- | -------------------------------------------------------------------------- |
-| `DocumentAuthenticationError` | `BaseError`                 | Document store {{store}} refused the credentials ({{op}})                  |
-| `DocumentChangedError`        | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read               |
-| `DocumentConflictError`       | `ConflictError`             | Document store {{store}} stopped the call for a conflicting write ({{op}}) |
-| `DocumentExistsError`         | `ConflictError`             | Document {{key}} already exists in {{collection}}                          |
-| `DocumentMissingError`        | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                          |
-| `DocumentNotCounterError`     | `ConflictError`             | Document {{key}} in {{collection}} is not a counter                        |
-| `DocumentQuotaError`          | `TooManyRequestsError`      | Document store {{store}} refused the call: a limit was reached ({{op}})    |
-| `DocumentPatternLengthError`  | `UnprocessableContentError` | The pattern of {{path}} is longer than {{limit}} characters                |
-| `DocumentRegexInvalidError`   | `UnprocessableContentError` | The regular expression of {{path}} does not compile                        |
-| `DocumentRegexRefusedError`   | `UnprocessableContentError` | The pattern of {{path}} may not be a regular expression                    |
-| `DocumentRegexUnsafeError`    | `UnprocessableContentError` | The regular expression of {{path}} may backtrack without end               |
-| `DocumentScanLimitError`      | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}})   |
-| `DocumentStoreError`          | `BaseError`                 | Document store {{store}} failed ({{op}})                                   |
-| `DocumentTimeoutError`        | `GatewayTimeoutError`       | Document store {{store}} did not finish the call in time ({{op}})          |
-| `DocumentUnavailableError`    | `ServiceUnavailableError`   | Document store {{store}} is unavailable ({{op}})                           |
+| Error                         | Extends                     | Message                                                                                         |
+| ----------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------- |
+| `DocumentAuthenticationError` | `BaseError`                 | Document store {{store}} refused the credentials ({{op}})                                       |
+| `DocumentChangedError`        | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read                                    |
+| `DocumentConflictError`       | `ConflictError`             | Document store {{store}} stopped the call for a conflicting write ({{op}})                      |
+| `DocumentExistsError`         | `ConflictError`             | Document {{key}} already exists in {{collection}}                                               |
+| `DocumentMissingError`        | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                                               |
+| `DocumentNotCounterError`     | `ConflictError`             | Document {{key}} in {{collection}} is not a counter                                             |
+| `DocumentQuotaError`          | `TooManyRequestsError`      | Document store {{store}} refused the call: a limit was reached ({{op}})                         |
+| `DocumentPatternLengthError`  | `UnprocessableContentError` | The pattern of {{path}} is longer than {{limit}} characters                                     |
+| `DocumentRegexInvalidError`   | `UnprocessableContentError` | The regular expression of {{path}} does not compile                                             |
+| `DocumentRegexLimitError`     | `UnprocessableContentError` | Document store {{store}} stopped a regular expression at the match limit of its engine ({{op}}) |
+| `DocumentRegexRefusedError`   | `UnprocessableContentError` | The pattern of {{path}} may not be a regular expression                                         |
+| `DocumentRegexUnsafeError`    | `UnprocessableContentError` | The regular expression of {{path}} is outside the linear subset: {{reason}}                     |
+| `DocumentScanLimitError`      | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}})                        |
+| `DocumentStoreError`          | `BaseError`                 | Document store {{store}} failed ({{op}})                                                        |
+| `DocumentTimeoutError`        | `GatewayTimeoutError`       | Document store {{store}} did not finish the call in time ({{op}})                               |
+| `DocumentUnavailableError`    | `ServiceUnavailableError`   | Document store {{store}} is unavailable ({{op}})                                                |
 
 ## Developer error codes
 

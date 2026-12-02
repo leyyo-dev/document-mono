@@ -2,11 +2,13 @@ import { ErrorDef, UnprocessableContentError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
 
 /**
- * A `matches` value is a regular expression (`/.../`) the condition allows, and it repeats a group
- * that repeats or has alternatives (`(a+)+`, `(a|aa)*`), a shape whose backtracking grows
- * exponentially; the pattern itself is kept only in the sensitive params.
+ * A `matches` value is a regular expression (`/.../`) the condition allows, and it is outside the
+ * linear subset (`linearPattern`): groups, alternatives, two unbounded repeats, an unbounded repeat
+ * without `^`, more than 16 ways of `?` and `{n,m}` together, ... Such an expression could keep a
+ * backtracking engine busy for minutes. `reason` says what keeps it out, for the caller; the pattern
+ * itself is kept only in the sensitive params.
  */
 @ErrorDef(FQN, {
-  message: 'The regular expression of {{path}} may backtrack without end',
+  message: 'The regular expression of {{path}} is outside the linear subset: {{reason}}',
 })
 export class DocumentRegexUnsafeError extends UnprocessableContentError {}

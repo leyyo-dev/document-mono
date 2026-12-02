@@ -32,7 +32,7 @@
 🟥 x-be-component
 🟥 x-mr-child
 
-Stability: experimental — 0.x, no stability promise yet.
+Stability: experimental, no stability promise yet.
 
 # @leyyo/document-mongodb
 
@@ -87,6 +87,16 @@ open throws `leyyo.document.not-open`.
   query the server stopped is `DocumentTimeoutError` (504). The later batches of a cursor count
   against the same limit. Writes by key are single-document and need none; a transaction the
   client left is aborted by the server (`transactionLifetimeLimitSeconds`, 60 s by default).
+- **Behaviour change (2026-12-02, document-221): a query with a regular expression is bounded by
+  the call.** A find, a count or a group with a `matches` of `/.../` (`queryCheck.hasRegex`, also
+  inside an `any` or an `or`) sends as `maxTimeMS` the smaller of the limit above and the time left
+  of the call (`callDeadline.remainingMs` of `@leyyo/core`, at least 1 ms), so the server stops a
+  caller's expression once nobody waits for it (`DocumentTimeoutError`, 504); without a deadline
+  nothing changes (document-t227). PCRE stops an expression at its match limit on its own, per
+  document: an accepted expression against a very long text (`/^a*.?.?.?.?b/` against 200 000
+  characters). That error (code 51156, `match limit exceeded`) was passed on as it was, a 500; it is
+  `DocumentRegexLimitError` now, a client error (422) (document-t228, and document-t229 on a
+  server).
 - A document is kept as `{ _id: key, _cas, ...body }`. A body or a patch never writes `_id` or
   `_cas` (`leyyo.document.mongodb.reserved-field`). A document written by another program without
   `_cas` reads without a CAS and gets one on its next write. Keys are strings; documents with an

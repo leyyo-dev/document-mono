@@ -1,6 +1,7 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { UnprocessableContentError } from '@leyyo/core';
+import { testMatch } from '@leyyo/core/testing';
 import {
   DOCUMENT_PATTERN_MAX_LENGTH,
   DocumentPatternLengthError,
@@ -8,9 +9,12 @@ import {
   DocumentRegexRefusedError,
   DocumentRegexUnsafeError,
   documentMatcher,
+  documents,
+  linearPattern,
   queryCheck,
   type DocumentCondition,
 } from '@leyyo/document';
+import { DocumentMemory } from '@leyyo/document/testing';
 
 const matches = (value: string): DocumentCondition => ({
   path: 's',
@@ -49,9 +53,9 @@ describe('matches patterns', () => {
   });
 
   test('[document-t81] a regular expression only where the condition allows one', () => {
-    assert.throws(() => queryCheck.pattern(matches('/a|b/')), DocumentRegexRefusedError);
-    const allowed = queryCheck.pattern({ ...matches('/a|b/'), isRegexAllowed: true });
-    assert.equal(allowed.source, 'a|b');
+    assert.throws(() => queryCheck.pattern(matches('/[ab]/')), DocumentRegexRefusedError);
+    const allowed = queryCheck.pattern({ ...matches('/[ab]/'), isRegexAllowed: true });
+    assert.equal(allowed.source, '[ab]');
     assert.equal(allowed.test('xb'), true);
   });
 
@@ -166,21 +170,199 @@ describe('matches patterns', () => {
     assert.equal(JSON.stringify(error.params).includes('a(b'), false);
   });
 
-  test('[document-t87] an allowed regular expression that repeats a repeating group is refused', () => {
-    for (const unsafe of ['/(a+)+$/', '/(a*)*b/', '/(a|aa)+/', '/((ab)*c)+/', '/(x+){2,}/']) {
-      assert.throws(
-        () => queryCheck.pattern({ ...matches(unsafe), isRegexAllowed: true }),
-        DocumentRegexUnsafeError,
-        unsafe,
-      );
+  test('[document-t222] an allowed regular expression outside the linear subset is refused with its reason, whatever it would cost', () => {
+    const refused = [
+      // Repeats side by side and optional repeats: polynomial and exponential on a backtracking engine.
+      '/a*a*a*a*a*a*a*b/',
+      '/(a?){28}a{28}/',
+      `/${'a?'.repeat(28)}a{28}/`,
+      '/^a+b*$/',
+      '/^a{0,50}a{0,50}b/',
+      // An unbounded repeat without ^ starts again at every place of the text.
+      '/a+b/',
+      '/err.*/',
+      // Groups, alternatives, backreferences, lookarounds, lazy and possessive repeats.
+      '/(a+)+$/',
+      '/(a*)*b/',
+      '/(a|aa)+/',
+      '/^(al|ga)/',
+      '/al|ga/',
+      '/(a)\\1/',
+      '/^a(?=b)/',
+      '/^a(?!b)/',
+      '/^a*?b/',
+      '/^a*+b/',
+      '/^a??b/',
+      // What does not mean the same on every engine, or nothing at all.
+      '/a\\b/',
+      '/\\x41/',
+      '/\\p{L}/',
+      '/[[:alpha:]]/',
+      '/a{2/',
+      '/a{200}/',
+      '/a{3,2}/',
+      '/a^b/',
+      '/a$b/',
+      '/[z-a]/',
+      '/[]/',
+      '/[a/',
+      '/*a/',
+      '/a\\/',
+      `/${'.{100}'.repeat(3)}/`,
+    ];
+    for (const pattern of refused) {
+      let error: unknown;
+      try {
+        queryCheck.pattern({ ...matches(pattern), isRegexAllowed: true });
+      } catch (e) {
+        error = e;
+      }
+      // Both are client errors (422); one that compiles says why it is outside the subset.
+      assert.ok(error instanceof UnprocessableContentError, pattern);
+      if (error instanceof DocumentRegexUnsafeError) {
+        assert.equal(typeof error.params['reason'], 'string', pattern);
+        assert.equal(error.sensitive['pattern'], pattern);
+        assert.ok(!('pattern' in error.params));
+      } else {
+        assert.ok(error instanceof DocumentRegexInvalidError, pattern);
+      }
     }
-    for (const safe of ['/a+b*/', '/(ab)+/', '/[(a+)]+/', '/\\(a+\\)+/', '/(a|b)c/']) {
-      assert.equal(
-        typeof queryCheck.pattern({ ...matches(safe), isRegexAllowed: true }).test,
-        'function',
-        safe,
-      );
+    // The ones that compile on the engine of JavaScript are refused for the subset, not for that.
+    assert.throws(
+      () => queryCheck.pattern({ ...matches('/a*a*a*b/'), isRegexAllowed: true }),
+      DocumentRegexUnsafeError,
+    );
+    // The subset: literals, classes, \d \w \s, one repeat per atom, ^ first and $ last.
+    const accepted: [string, string, boolean][] = [
+      ['/^al.*$/', 'alpha', true],
+      ['/^al/', 'gamma', false],
+      ['/mm/', 'gamma', true],
+      ['/a$/', 'beta', true],
+      ['/^[a-g]+$/', 'beta', false],
+      ['/^[a-z]{4,5}$/', 'gamma', true],
+      ['/^\\w{4}$/', 'beta', true],
+      ['/^[^b]/', 'beta', false],
+      ['/^b?e?ta?$/', 'beta', true],
+      ['/^b?e?t$/', 'beta', false],
+      ['/l\\.?p/', 'alpha', true],
+      ['/^.{5}$/', 'alpha', true],
+      ['/^[A-Z]{2}-\\d{1,3}$/', 'AB-12', true],
+      ['/[\\d_]/', 'a_b', true],
+      ['//', 'anything', true],
+    ];
+    for (const [pattern, text, expected] of accepted) {
+      const checked = queryCheck.pattern({ ...matches(pattern), isRegexAllowed: true });
+      assert.equal(checked.test(text), expected, `${pattern} ~ ${text}`);
+      assert.equal(linearPattern.problemOf(pattern.slice(1, -1)), undefined, pattern);
     }
+  });
+
+  test('[document-t223] an accepted expression at its worst runs in a time linear in the text on the in-process scan', async () => {
+    // The most the bounds allow: an unbounded repeat and 16 ways to share the rest, never matching.
+    const worst = ['/^a*a?a?a?a?b$/', `/a{0,15}${'a'.repeat(60)}b/`, '/^[^b]*a{0,7}a?b$/'];
+    const long = 'a'.repeat(200_000);
+    const started = performance.now();
+    for (const pattern of worst) {
+      const where = { ...matches(pattern), isRegexAllowed: true };
+      assert.equal(documentMatcher.matches({ s: long }, [where]), false, pattern);
+      assert.equal(documentMatcher.matches({ s: `${long}b` }, [where]), true, pattern);
+    }
+    const store = DocumentMemory.create('worst').configure({}).attach();
+    await store.connect();
+    try {
+      const col = store.collection('texts');
+      await col.insert('long', { s: long });
+      for (const pattern of worst) {
+        const where = [{ ...matches(pattern), isRegexAllowed: true }];
+        testMatch.same(await col.find({ where }), [], pattern);
+      }
+    } finally {
+      await store.close();
+      documents.$testReset();
+    }
+    assert.ok(performance.now() - started < 5000, 'nine runs over 200 000 characters');
+  });
+
+  test('[document-t224] an accepted expression answers as the engine of JavaScript, in process and in the source of the backtracking stores', () => {
+    const texts = [
+      '',
+      'a',
+      'ab',
+      'alpha',
+      'a.b',
+      'a-b_c 12',
+      'x\ny',
+      'x\ry',
+      'x y',
+      'ab\n',
+      'AB-12',
+      'aaaa',
+      'b',
+      ' 7 ',
+    ];
+    for (const source of [
+      '',
+      'a',
+      '^a',
+      'a$',
+      'b$',
+      '^a$',
+      '^$',
+      '^a*$',
+      '^a+b?$',
+      '^.+$',
+      '.',
+      'x.y',
+      '\\.',
+      '\\d',
+      '^\\D+$',
+      '\\s\\d\\s',
+      '^\\w+$',
+      '\\W',
+      '^\\S*$',
+      '[a-c]{2}',
+      '^[^a]',
+      '[-a]',
+      '[a\\-z]b',
+      '[\\d_]',
+      '[.]',
+      '^[A-Z]{2}-\\d{1,3}$',
+      'a{0}b',
+      '^a{2,}',
+      'a?a?a',
+      'l.?h',
+      '\\$',
+      'a\\+',
+      'b\\$',
+    ]) {
+      assert.equal(linearPattern.problemOf(source), undefined, source);
+      const checked = queryCheck.pattern({ ...matches(`/${source}/`), isRegexAllowed: true });
+      const expression = new RegExp(source);
+      // The source of MongoDB and Cosmos DB (PCRE), here on the engine of JavaScript: `.` and a
+      // last `$` are written so that they mean there what they mean here.
+      const pcre = new RegExp(checked.atomicSource);
+      for (const text of texts) {
+        const label = `${source} on ${JSON.stringify(text)}`;
+        assert.equal(checked.test(text), expression.test(text), label);
+        assert.equal(pcre.test(text), expression.test(text), label);
+      }
+    }
+    assert.equal(
+      queryCheck.pattern({ ...matches('/^a.c$/'), isRegexAllowed: true }).atomicSource,
+      '^a[^\n\r  ]c(?![\\s\\S])',
+    );
+  });
+
+  test('[document-t225] a query with a regular expression is told apart, also inside an any or an or', () => {
+    const regex = { ...matches('/^a/'), isRegexAllowed: true };
+    const wildcard = matches('a*');
+    assert.equal(queryCheck.hasRegex(undefined), false);
+    assert.equal(queryCheck.hasRegex([wildcard, { path: 'n', op: 'eq', values: ['/a/'] }]), false);
+    assert.equal(queryCheck.hasRegex([wildcard, regex]), true);
+    assert.equal(queryCheck.hasRegex([{ ...regex, op: 'not-matches' }]), true);
+    assert.equal(queryCheck.hasRegex([{ any: 'lines', where: [regex] }]), true);
+    assert.equal(queryCheck.hasRegex([{ or: [[wildcard], [{ any: 'l', where: [regex] }]] }]), true);
+    assert.equal(queryCheck.hasRegex([{ or: [[wildcard], [wildcard]] }]), false);
   });
 });
 

@@ -1,16 +1,18 @@
-import { BaseError, closing, DeveloperError, networkErrors } from '@leyyo/core';
+import { BaseError, callDeadline, closing, DeveloperError, networkErrors } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
   DocumentExistsError,
   DocumentMissingError,
   DocumentNotCounterError,
+  DocumentRegexLimitError,
   DocumentSetup,
   type DocumentSettings,
   DocumentBase,
   DocumentTimeoutError,
   DocumentUnavailableError,
   documentMatcher,
+  queryCheck,
   type DocumentCapabilities,
   type DocumentGroup,
   type DocumentGroupQuery,
@@ -74,6 +76,10 @@ const DUPLICATE_KEY = 11000;
 const NAMESPACE_EXISTS = 48;
 // The server stopped an operation that ran out of its `maxTimeMS` (MaxTimeMSExpired).
 const MAX_TIME_EXPIRED = 50;
+// `$regexMatch` stopped by PCRE (`Error occurred while executing the regular expression in
+// $regexMatch. Result code: match limit exceeded`): a regular expression of the linear subset
+// against a very long text, about 10 000 000 steps for one document.
+const REGEX_EXECUTION_FAILED = 51156;
 // A socket limit above this leaves the server 500 ms less for a query, so the server ends it before
 // the socket gives up (the Couchbase SDK does the same with the timeout of a query).
 const QUERY_MARGIN_ABOVE_MS = 5000;
@@ -148,6 +154,10 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
     (e instanceof Error && e.name === WAIT_QUEUE_TIMEOUT)
   ) {
     return DocumentTimeoutError.from(e, params);
+  }
+  // The engine's own limit on a caller's expression: the query, not the store, is at fault (422).
+  if (e instanceof MongoServerError && e.code === REGEX_EXECUTION_FAILED) {
+    return DocumentRegexLimitError.from(e, params);
   }
   if (unavailableOf(m).some((cls) => e instanceof cls)) {
     return DocumentUnavailableError.from(e, params);
@@ -663,7 +673,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     const found = await this._call(undefined, () =>
       this.native
         .find(filter, {
-          ...this._limit,
+          ...this._limitOf(query.where),
           sort,
           ...(query.select === undefined
             ? {}
@@ -684,7 +694,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
 
   protected async readCount(where: readonly DocumentWhere[]): Promise<number> {
     const filter = new MongoFilter().filter(where);
-    return this._call(undefined, () => this.native.countDocuments(filter, this._limit));
+    return this._call(undefined, () => this.native.countDocuments(filter, this._limitOf(where)));
   }
 
   protected async readGroups(query: DocumentGroupQuery): Promise<DocumentGroupResult> {
@@ -758,7 +768,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
               },
             },
           ],
-          this._limit,
+          this._limitOf(query.where),
         )
         .toArray(),
     );
@@ -795,7 +805,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     toGroup: (r: Document) => DocumentGroup,
   ): Promise<DocumentGroupResult> {
     const rows = await this._call(undefined, () =>
-      this.native.aggregate(grouped, this._limit).toArray(),
+      this.native.aggregate(grouped, this._limitOf(query.where)).toArray(),
     );
     const group =
       rows[0] === undefined
@@ -893,6 +903,22 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
   private get _limit(): { maxTimeMS?: number } {
     const { maxTimeMs } = this._store.connected;
     return maxTimeMs === undefined ? {} : { maxTimeMS: maxTimeMs };
+  }
+
+  /**
+   * The server's limit of a query with conditions: `_limit`, and for a query with a regular
+   * expression (`queryCheck.hasRegex`) no more than the time left of the call
+   * (`callDeadline.remainingMs`, at least 1 ms, as `0` means none): the server stops a caller's
+   * expression once nobody waits for its answer (`DocumentTimeoutError`, 504), not only at the
+   * match limit of PCRE, which counts per document (`DocumentRegexLimitError`, 422).
+   */
+  private _limitOf(where: readonly DocumentWhere[] | undefined): { maxTimeMS?: number } {
+    const limit = this._limit;
+    const left = callDeadline.remainingMs;
+    if (left === undefined || !queryCheck.hasRegex(where)) {
+      return limit;
+    }
+    return { maxTimeMS: Math.max(1, Math.ceil(Math.min(left, limit.maxTimeMS ?? left))) };
   }
 
   private async _call<T>(key: string | undefined, call: () => Promise<T>): Promise<T> {

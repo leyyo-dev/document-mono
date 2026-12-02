@@ -1,8 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, registry, Sealed } from '@leyyo/core';
+import {
+  asl,
+  callDeadline,
+  config,
+  registry,
+  Sealed,
+  UnprocessableContentError,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { DocumentTimeoutError, documents } from '@leyyo/document';
+import {
+  DocumentRegexLimitError,
+  DocumentTimeoutError,
+  documents,
+  type DocumentCondition,
+} from '@leyyo/document';
 import { DocumentMongodb, DocumentMongodbConfig } from '@leyyo/document-mongodb';
 import { mongodb } from '@leyyo/document-mongodb/sdk';
 
@@ -133,6 +145,58 @@ describe('the server stops a query the caller gave up on', () => {
     });
     assert.ok(store.mapError(stopped, 'query') instanceof DocumentTimeoutError);
   });
+
+  test('[document-t227] a query with a regular expression is stopped by the server once the call has no time left', async () => {
+    const { store, sent } = await fakeStore('deadline', { queryTimeoutMs: 60_000 });
+    const col = store.collection('items');
+    const regex: DocumentCondition = {
+      path: 's',
+      op: 'matches',
+      values: ['/^a/'],
+      isRegexAllowed: true,
+    };
+    const plain: DocumentCondition = { path: 's', op: 'matches', values: ['a*'] };
+    const run = async (where: DocumentCondition[]): Promise<void> => {
+      await col.find({ where });
+      await col.count(where);
+      await col.aggregate({ where, groupBy: [], values: [{ fn: 'count', as: 'n' }] });
+      await col.aggregate({ where, groupBy: ['s'], values: [{ fn: 'count', as: 'n' }] });
+    };
+    // Without a deadline, and for a query without an expression, the store's limit.
+    await run([regex]);
+    await asl.$test({}, async () => {
+      callDeadline.set(2000);
+      await run([plain]);
+      await run([regex]);
+      callDeadline.set(0);
+      await run([regex]);
+    });
+    await store.close();
+    const left = sent.find[2] ?? 0;
+    assert.ok(left > 1000 && left <= 2000, String(left));
+    testMatch.same(sent, {
+      find: [60_000, 60_000, left, 1],
+      countDocuments: [60_000, 60_000, sent.countDocuments[2], 1],
+      aggregate: [60_000, 60_000, 60_000, 60_000, sent.aggregate[4], sent.aggregate[5], 1, 1],
+    });
+    for (const ms of [sent.countDocuments[2], sent.aggregate[4], sent.aggregate[5]]) {
+      assert.ok(ms !== undefined && ms > 1000 && ms <= 2000, String(ms));
+    }
+  });
+
+  test('[document-t228] a regular expression PCRE stopped at its match limit is DocumentRegexLimitError, a client error', () => {
+    const store = DocumentMongodb.create('regex-limit').configure(OPTIONS).attach();
+    const stopped = new mongodb.MongoServerError({
+      code: 51156,
+      codeName: 'Location51156',
+      errmsg:
+        'Error occurred while executing the regular expression in $regexMatch. Result code: match limit exceeded',
+    });
+    const error = store.mapError(stopped, 'query');
+    assert.ok(error instanceof DocumentRegexLimitError);
+    assert.ok(error instanceof UnprocessableContentError);
+    assert.ok(!(error instanceof DocumentTimeoutError));
+  });
 });
 
 // Against the server of DOCUMENT_MONGODB_URL (the catalog's `ly-mongo`), skipped without it.
@@ -196,6 +260,31 @@ describe.skipIf(url === undefined)('the server stops a query on a real server', 
       assert.match(error.stack ?? '', /Caused by: MongoServerError.*exceeded time limit/);
       testMatch.same(await running(), []);
     } finally {
+      await store.close();
+    }
+  });
+
+  test('[document-t229] an accepted expression against a very long text ends at the match limit of PCRE as DocumentRegexLimitError', async () => {
+    const store = DocumentMongodb.create('limits-regex')
+      .configure({ url: url ?? '', database })
+      .attach();
+    await store.connect();
+    const col = store.collection(`${name}_regex`);
+    try {
+      await col.insert('long', { s: 'a'.repeat(200_000) });
+      const error = await testTool.rejectionOf(
+        col.find({
+          where: [{ path: 's', op: 'matches', values: ['/^a*.?.?.?.?b/'], isRegexAllowed: true }],
+        }),
+      );
+      assert.ok(error instanceof DocumentRegexLimitError, String(error));
+      // An expression the engine settles in a few steps passes on the same text.
+      testMatch.same(
+        await col.count([{ path: 's', op: 'matches', values: ['/^a+$/'], isRegexAllowed: true }]),
+        1,
+      );
+    } finally {
+      await col.native.drop().catch(() => undefined);
       await store.close();
     }
   });

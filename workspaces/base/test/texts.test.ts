@@ -12,6 +12,7 @@ import {
   DocumentQuotaError,
   DocumentRegexInvalidError,
   DocumentRegexUnsafeError,
+  DocumentRegexLimitError,
   DocumentScanLimitError,
   DocumentStoreError,
   DocumentTimeoutError,
@@ -46,6 +47,7 @@ describe('en texts', () => {
       DocumentAuthenticationError,
       DocumentRegexInvalidError,
       DocumentRegexUnsafeError,
+      DocumentRegexLimitError,
     ]) {
       assert.equal(typeof errors[cls.name], 'string', cls.name);
     }

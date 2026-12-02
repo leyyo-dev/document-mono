@@ -187,14 +187,18 @@ a store that backtracks.
 **In NestJS.** Usually passed to `$regex` as it is.
 
 **What Leyyo offers.** A regular expression runs only on a condition the calling code marked
-`isRegexAllowed`; one that does not compile is `DocumentRegexInvalidError`, one with a repeated
-group that repeats or alternates `DocumentRegexUnsafeError`, both 422.
+`isRegexAllowed`; one that does not compile is `DocumentRegexInvalidError`, one outside the linear
+subset (`linearPattern`, 2026-12-02) `DocumentRegexUnsafeError` with the reason, both 422. The
+process runs an accepted one on a state machine, never on `RegExp`; MongoDB bounds it by the time
+left of the call, and PCRE's match limit is `DocumentRegexLimitError` (422).
 
 **What it brings.**
 
-- A cheap structural guard against catastrophic backtracking, on every store.
+- No caller's expression costs more than 16 × 100 steps per character on any engine, and none
+  blocks the event loop of the scan path.
+- The same answers in the process and on the stores.
 
-**document-u13**
+**document-u13** document-t222, document-t223, document-t224, document-t226, document-t229
 
 ## Unique and list indexes where the store has them (2026-11-07, 2026-11-13)
 

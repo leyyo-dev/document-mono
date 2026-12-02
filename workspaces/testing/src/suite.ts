@@ -8,6 +8,7 @@ import {
   DocumentMissingError,
   DocumentPatternLengthError,
   DocumentRegexRefusedError,
+  DocumentRegexUnsafeError,
   DocumentUnavailableError,
   type DocumentCollection,
   type DocumentWhere,
@@ -710,6 +711,15 @@ export function documentSuite(_file: number, create: DocumentSuiteFactory): void
       await assert.rejects(matches('a'.repeat(101)), DocumentPatternLengthError);
       await assert.rejects(matches(`/${'a'.repeat(99)}/`, true), DocumentPatternLengthError);
       testMatch.same(await matches('a'.repeat(100)), []);
+    });
+
+    test(`[document-t226] refuses an allowed regular expression outside the linear subset, runs one inside it`, async () => {
+      const matches = (value: string) =>
+        col.find({ where: [{ path: 's', op: 'matches', values: [value], isRegexAllowed: true }] });
+      for (const unsafe of ['/a|b/', '/(a+)+$/', '/a*a*a*b/', '/^(a?){28}a{28}$/', '/err.*/']) {
+        await assert.rejects(matches(unsafe), DocumentRegexUnsafeError, unsafe);
+      }
+      testMatch.same(await matches('/^no such text \\d$/'), []);
     });
 
     test(`[document-t55] answers a ping while connected`, async () => {
