@@ -14,7 +14,8 @@ export class DocumentMigrateConfig {
    * attached document store at bootstrap, before anything serves; a store left for its first call
    * opens for its steps (one without steps stays closed).
    */
-  @Field('boolean') onStart = false;
+  @Field('boolean')
+  onStart = false;
 }
 
 /** Whether the seeds of the document stores run when the application starts, `DOCUMENT_SEED_*`. */
@@ -26,5 +27,6 @@ export class DocumentSeedConfig {
    * container is ready, before anything serves; a store left for its first call opens for its
    * steps.
    */
-  @Field('boolean') onStart = false;
+  @Field('boolean')
+  onStart = false;
 }

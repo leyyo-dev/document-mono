@@ -15,5 +15,6 @@ export class DocumentConfig {
    * first call (the memory store too); when unset each store's own `eager` decides (off by
    * default, on for the memory store).
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

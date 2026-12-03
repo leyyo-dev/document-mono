@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-cosmos",
-  "version": "2.0.19",
+  "version": "2.0.20",
   "description": "The Azure Cosmos DB (NoSQL API) driver of the Leyyo document store: one container per store, transactions inside a partition, SQL queries, ETag CAS",
   "keywords": [
     "leyyo",

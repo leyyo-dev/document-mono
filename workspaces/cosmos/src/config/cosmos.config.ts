@@ -67,22 +67,36 @@ export class DocumentCosmosConfig
   implements DocumentCosmosOptions
 {
   /** `DOCUMENT_COSMOS_ENDPOINT`. */
-  @Field('leyyo.core.PlainText') @Sealed() endpoint!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  endpoint!: string;
   /** `DOCUMENT_COSMOS_KEY`. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() key: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  key: string | undefined;
   /** `DOCUMENT_COSMOS_DATABASE`. */
-  @Field('leyyo.core.PlainText') @Sealed() database!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  database!: string;
   /** `DOCUMENT_COSMOS_CONTAINER`. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() container: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  container: string | undefined;
   /** `DOCUMENT_COSMOS_SCAN_LIMIT`. */
-  @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  scanLimit: number | undefined;
   /**
    * `DOCUMENT_COSMOS_EAGER`: the store opens at start; off when missing (it opens on its first
    * call). `DOCUMENT_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
   /** `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`: 60000 by default, `0` for the SDK's own. A tuning field. */
-  @Field('leyyo.core.Integer') requestTimeoutMs = DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS;
+  @Field('leyyo.core.Integer')
+  requestTimeoutMs = DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS;
   /** `DOCUMENT_COSMOS_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
 }

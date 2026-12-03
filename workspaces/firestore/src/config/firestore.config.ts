@@ -75,23 +75,31 @@ export class DocumentFirestoreConfig
   implements DocumentFirestoreOptions
 {
   /** `DOCUMENT_FIRESTORE_DATABASE_ID`. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() databaseId: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  databaseId: string | undefined;
   /** `DOCUMENT_FIRESTORE_EMULATOR_HOST`, or `FIRESTORE_EMULATOR_HOST`. */
   @Field('leyyo.core.PlainText | undefined')
   @Alias('FIRESTORE_EMULATOR_HOST')
   @Sealed()
   emulatorHost: string | undefined;
   /** `DOCUMENT_FIRESTORE_PING_TIMEOUT_MS`. */
-  @Field('leyyo.core.Integer | undefined') pingTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  pingTimeoutMs: number | undefined;
   /** `DOCUMENT_FIRESTORE_REQUEST_TIMEOUT_MS`: 60000 by default, `0` for none. A tuning field. */
-  @Field('leyyo.core.Integer') requestTimeoutMs = DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS;
+  @Field('leyyo.core.Integer')
+  requestTimeoutMs = DOCUMENT_FIRESTORE_DEFAULT_REQUEST_TIMEOUT_MS;
   /** `DOCUMENT_FIRESTORE_SCAN_LIMIT`. */
-  @Field('leyyo.core.Integer | undefined') scanLimit: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  scanLimit: number | undefined;
   /**
    * `DOCUMENT_FIRESTORE_EAGER`: the store opens at start; off when missing (it opens on its first
    * call). `DOCUMENT_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
   /** `DOCUMENT_FIRESTORE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
 }
