@@ -39,4 +39,23 @@ describe('list operators as SQL++', () => {
       'ANY v0 IN d.`lines` SATISFIES (IS_ARRAY(v0.`tags`) AND ANY v1 IN v0.`tags` SATISFIES v1 IN $p0 END) END',
     );
   });
+
+  test('[document-t246] exists and not-exists compile to TYPE and ARRAY_INTERSECT, never IS_OBJECT and EVERY', () => {
+    const sql = new CouchbaseSql('d');
+    const exists = sql.condition({ path: 'o', op: 'exists', values: ['k', 'j'] });
+    const missing = sql.condition({ path: 'o', op: 'not-exists', values: ['k'] });
+    assert.equal(
+      exists,
+      'TYPE(d.`o`) = "object" AND ARRAY_LENGTH(ARRAY_INTERSECT(OBJECT_NAMES(d.`o`), $p0)) = ARRAY_LENGTH($p0)',
+    );
+    assert.equal(
+      missing,
+      'TYPE(d.`o`) = "object" AND NOT (ARRAY_LENGTH(ARRAY_INTERSECT(OBJECT_NAMES(d.`o`), $p1)) = ARRAY_LENGTH($p1))',
+    );
+    // The form the planner of Couchbase 7.6 overflows its stack on.
+    for (const text of [exists, missing]) {
+      assert.doesNotMatch(text, /IS_OBJECT|EVERY/);
+    }
+    testMatch.same(sql.parameters, { p0: ['k', 'j'], p1: ['k'] });
+  });
 });

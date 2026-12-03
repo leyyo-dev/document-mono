@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 describe('metrics', () => {
-  test('[document-t74] operations are counted by name and how they ended, and timed', async () => {
+  test('[document-t74] operations are counted by name and how they ended, and timed; keys never become labels', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const store = DocumentMemory.create('main').configure({}).attach();
@@ -43,6 +43,11 @@ describe('metrics', () => {
     const duration = 'document_operation_duration_seconds';
     assert.equal(recordedCount(infra, duration, { connection: 'main', op: 'get' }), 2);
     assert.ok(!recordedLabelValues(infra).includes('ping'));
+    await orders.find({ where: [{ path: 'n', op: 'eq', values: [1] }] });
+    const labels = recordedLabelValues(infra);
+    for (const value of ['a', 'b', 'n']) {
+      assert.ok(!labels.includes(value), value);
+    }
     await store.close();
   });
 });

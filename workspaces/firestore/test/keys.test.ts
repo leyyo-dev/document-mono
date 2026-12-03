@@ -80,4 +80,14 @@ describe.skipIf(emulatorHost === undefined)('keys and native queries', () => {
       { message: /reads more than 5/ },
     );
   });
+
+  test('[document-t248] patches of one document at once each write under the update time they read, so none is lost', async () => {
+    await col.insert('p', { t: 'p' });
+    await Promise.all([
+      col.patch('p', { set: { a: 1 } }),
+      col.patch('p', { set: { b: 2 } }),
+      col.patch('p', { set: { c: 3 } }),
+    ]);
+    testMatch.same((await col.get('p'))?.value, { t: 'p', a: 1, b: 2, c: 3 });
+  });
 });

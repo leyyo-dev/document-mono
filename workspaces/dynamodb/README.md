@@ -92,7 +92,7 @@ open throws `leyyo.document.not-open`.
 - Every query is a scan with a filter. DynamoDB filters every operator except `ends`, `matches`
   (and their `not-`), `any` and an `in` of more than 100 values; those run on the scan path of the
   base. Its `<>` and `NOT` are true for a missing or null attribute, so the filters check the type
-  first, and a comparison never matches another type.
+  first, and a comparison never matches another type (document-t34).
 - A scan has no order and no groups: a sorted query and every `aggregate` run on the scan path of
   the base, within the store's scan limit. `count` counts on the server, but still reads the whole
   table; an unsorted `find` stops reading at the end of its window.
