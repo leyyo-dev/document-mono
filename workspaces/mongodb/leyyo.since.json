@@ -1,0 +1,13 @@
+{
+  "leyyo.document.mongodb.DocumentMongodbConfig": "2.0.0",
+  "leyyo.document.mongodb.DocumentMongodbConfig.acquireTimeoutMs": "2.0.0",
+  "leyyo.document.mongodb.DocumentMongodbConfig.database": "2.0.0",
+  "leyyo.document.mongodb.DocumentMongodbConfig.eager": "2.0.0",
+  "leyyo.document.mongodb.DocumentMongodbConfig.insecure": "2.0.0",
+  "leyyo.document.mongodb.DocumentMongodbConfig.password": "2.0.0",
+  "leyyo.document.mongodb.DocumentMongodbConfig.queryTimeoutMs": "2.0.0",
+  "leyyo.document.mongodb.DocumentMongodbConfig.scanLimit": "2.0.0",
+  "leyyo.document.mongodb.DocumentMongodbConfig.socketTimeoutMs": "2.0.0",
+  "leyyo.document.mongodb.DocumentMongodbConfig.url": "2.0.0",
+  "leyyo.document.mongodb.DocumentMongodbConfig.username": "2.0.0"
+}
