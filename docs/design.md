@@ -214,7 +214,7 @@ Closed on 2026-11-12 (todo [1]): no command of its own here. `ensureCollection` 
 are called for what a caller defines, and the caller knows which: leyyo/entity-mono's task
 `entity.schema` (`leyyo run entity.schema [--dry-run] [--store <name>]`, a task of `@leyyo/core`
 run by the application) plans every collection and index of its repositories and calls them on
-each store, the document stores of `@leyyo/entity-document` among them. A project that uses
+each store, the document stores of `@leyyo/record-document` (leyyo/record-mono) among them. A project that uses
 `@leyyo/document` without entities defines its own task the same way (`tasks.define(...)`, calling
 `ensureCollection` and `ensureIndex` of its connections).
 
