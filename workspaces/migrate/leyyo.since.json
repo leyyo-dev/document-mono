@@ -1,0 +1,6 @@
+{
+  "leyyo.document.migrate.DocumentMigrateConfig": "2.0.0",
+  "leyyo.document.migrate.DocumentMigrateConfig.onStart": "2.0.0",
+  "leyyo.document.migrate.DocumentSeedConfig": "2.0.0",
+  "leyyo.document.migrate.DocumentSeedConfig.onStart": "2.0.0"
+}
