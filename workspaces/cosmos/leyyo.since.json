@@ -1,0 +1,11 @@
+{
+  "leyyo.document.cosmos.DocumentCosmosConfig": "2.0.0",
+  "leyyo.document.cosmos.DocumentCosmosConfig.container": "2.0.0",
+  "leyyo.document.cosmos.DocumentCosmosConfig.database": "2.0.0",
+  "leyyo.document.cosmos.DocumentCosmosConfig.eager": "2.0.0",
+  "leyyo.document.cosmos.DocumentCosmosConfig.endpoint": "2.0.0",
+  "leyyo.document.cosmos.DocumentCosmosConfig.insecure": "2.0.0",
+  "leyyo.document.cosmos.DocumentCosmosConfig.key": "2.0.0",
+  "leyyo.document.cosmos.DocumentCosmosConfig.requestTimeoutMs": "2.0.0",
+  "leyyo.document.cosmos.DocumentCosmosConfig.scanLimit": "2.0.0"
+}

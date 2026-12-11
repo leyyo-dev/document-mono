@@ -127,7 +127,7 @@ export class DocumentHost {
     return {
       area: 'document',
       name: store.name,
-      open: () => store.connect(),
+      open: (signal?: AbortSignal) => store.connect(signal),
       probe: () => connections.probe(store),
       unavailable: () => new DocumentUnavailableError({ store: store.name, op: 'down' }),
       direction: store.direction,

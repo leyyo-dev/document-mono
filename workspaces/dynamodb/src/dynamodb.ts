@@ -288,7 +288,7 @@ export class DocumentDynamodb extends DocumentBase<
    * @throws {ConfigLoadError} when the config of the store is wrong.
    * @throws {DeveloperError} `leyyo.cloud.aws.*` when the credential options don't fit together.
    */
-  protected async open(): Promise<void> {
+  protected async open(signal?: AbortSignal): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
@@ -308,7 +308,11 @@ export class DocumentDynamodb extends DocumentBase<
       marshallOptions: { removeUndefinedValues: true },
     });
     try {
-      await client.send(new lib.ScanCommand({ TableName: 'leyyo_ping', Limit: 1 }));
+      // The signal of a shared first open stops the probe when the open is given up.
+      await client.send(
+        new lib.ScanCommand({ TableName: 'leyyo_ping', Limit: 1 }),
+        signal === undefined ? undefined : { abortSignal: signal },
+      );
     } catch (e) {
       // A missing table answers too; only an unreachable endpoint fails the connect.
       if (nameOf(e) !== 'ResourceNotFoundException') {

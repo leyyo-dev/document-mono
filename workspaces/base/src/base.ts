@@ -1,4 +1,5 @@
 import {
+  closing,
   config,
   type Connection,
   type ConnectionDirection,
@@ -418,10 +419,13 @@ export abstract class DocumentBase<
    * the hooks are told (`opened`), without waiting for them: the store's own (`.hook(...)` of its
    * setup) when it has any, else those of `documents.hook(...)` and of every data source.
    * A second call while one is in flight waits for that one, so the driver opens one client.
+   * @param signal aborts the open (the deadline of a shared first open, `CONNECTIONS_OPEN_TIMEOUT_MS`
+   * of `@leyyo/core`): a driver whose library takes a signal passes it on, and a client that opens
+   * anyway is closed.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong, and what the
    * driver's library throws.
    */
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal): Promise<void> {
     if (this._connection?.isIdle === true) {
       // Its spec's open calls this again once the open was begun (no longer idle).
       return this._connection.ensureOpen();
@@ -429,7 +433,8 @@ export abstract class DocumentBase<
     if (this._connecting !== undefined) {
       return this._connecting;
     }
-    const connecting = this._open();
+    signal?.throwIfAborted();
+    const connecting = this._open(signal);
     this._connecting = connecting;
     try {
       await connecting;
@@ -441,8 +446,17 @@ export abstract class DocumentBase<
   }
 
   /** Opens the driver's client, then tells the hooks; `connect` keeps it in flight. */
-  private async _open(): Promise<void> {
-    await this.open();
+  private async _open(signal: AbortSignal | undefined): Promise<void> {
+    await this.open(signal);
+    if (signal?.aborted === true) {
+      // The open was given up; most libraries take no signal, so what they opened is closed here.
+      await closing.quietly(() => this.shut(), {
+        area: 'document',
+        connection: this.name,
+        what: 'client of an open given up',
+      });
+      signal.throwIfAborted();
+    }
     if (this._openedAt !== undefined) {
       return;
     }
@@ -487,8 +501,12 @@ export abstract class DocumentBase<
     }
   }
 
-  /** Opens the connection of the driver's library; does nothing when it is open. */
-  protected abstract open(): Promise<void>;
+  /**
+   * Opens the connection of the driver's library; does nothing when it is open. `signal` is
+   * aborted when the open is given up; a library that takes a signal gets it, and the base closes
+   * what opened anyway.
+   */
+  protected abstract open(signal?: AbortSignal): Promise<void>;
 
   /** Closes the connection of the driver's library; does nothing when it is closed. */
   protected abstract shut(): Promise<void>;

@@ -334,7 +334,7 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
    * @throws {DeveloperError} `leyyo.document.cosmos.repeated-credential` with a key and an Entra ID
    * source; `leyyo.cloud.azure.*` when the Entra ID options don't fit together.
    */
-  protected async open(): Promise<void> {
+  protected async open(signal?: AbortSignal): Promise<void> {
     if (this._connected !== undefined) {
       return;
     }
@@ -373,7 +373,8 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
           : { aadCredentials: azureCredentials.credentialOf(options) }),
     });
     try {
-      await client.getDatabaseAccount();
+      // The signal of a shared first open stops the probe when the open is given up.
+      await client.getDatabaseAccount(signal === undefined ? undefined : { abortSignal: signal });
     } catch (e) {
       client.dispose();
       throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });

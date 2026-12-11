@@ -15,7 +15,7 @@ import {
   DocumentSeedHost,
 } from '@leyyo/document-migrate';
 import { locks } from '@leyyo/lock';
-import { fakeLockClock, memoryLockStore } from '@leyyo/lock-testing';
+import { fakeLockClock } from '@leyyo/lock-testing';
 import { migrateEngine } from '@leyyo/migrate';
 
 /** An open memory store of Velo's catalog. */
@@ -42,7 +42,7 @@ function bikesMigration(ran: string[], version = 1): void {
 
 beforeEach(() => {
   config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
-  locks.use(memoryLockStore());
+  locks.attachMemory();
 });
 
 afterEach(async () => {
@@ -106,7 +106,7 @@ describe('migrations of a document store', () => {
   test('[document-t230] the run holds migrate:<tech>/<name> of the lock store: it waits for another pod, and takes the lock of a dead one once its lease ends', async () => {
     locks.$testReset();
     const clock = fakeLockClock(1_000_000);
-    locks.use(memoryLockStore({ clock }));
+    locks.attachMemory('main', { clock });
     await store();
     // A pod that died while it held the lock: its lease is never renewed.
     assert.notEqual(await locks.tryAcquire('migrate:memory/main', { leaseMs: 90_000 }), undefined);

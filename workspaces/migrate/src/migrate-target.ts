@@ -33,7 +33,7 @@ export class DocumentMigrateTarget implements MigrateTarget<DocumentBase> {
 
   /**
    * Holds the lock of the connection while `work` runs, with the history created when it is missing.
-   * @throws {DeveloperError} when the application attached no lock store (`locks.use(...)`).
+   * @throws {DeveloperError} when the application attached no lock store (`LockRecords`, `LockCache` or `locks.attach`).
    */
   async locked<T>(work: (session: MigrateSession<DocumentBase>) => Promise<T>): Promise<T> {
     const collection = this._store.collection(DOCUMENT_MIGRATE_COLLECTION);

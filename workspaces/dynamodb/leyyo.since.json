@@ -1,0 +1,12 @@
+{
+  "leyyo.document.dynamodb.DocumentDynamodbConfig": "2.0.0",
+  "leyyo.document.dynamodb.DocumentDynamodbConfig.connectTimeoutMs": "2.0.0",
+  "leyyo.document.dynamodb.DocumentDynamodbConfig.eager": "2.0.0",
+  "leyyo.document.dynamodb.DocumentDynamodbConfig.endpoint": "2.0.0",
+  "leyyo.document.dynamodb.DocumentDynamodbConfig.endpoint#AWS_ENDPOINT_URL": "2.0.0",
+  "leyyo.document.dynamodb.DocumentDynamodbConfig.endpoint#AWS_ENDPOINT_URL_DYNAMODB": "2.0.0",
+  "leyyo.document.dynamodb.DocumentDynamodbConfig.insecure": "2.0.0",
+  "leyyo.document.dynamodb.DocumentDynamodbConfig.requestTimeoutMs": "2.0.0",
+  "leyyo.document.dynamodb.DocumentDynamodbConfig.scanLimit": "2.0.0",
+  "leyyo.document.dynamodb.DocumentDynamodbConfig.tablePrefix": "2.0.0"
+}

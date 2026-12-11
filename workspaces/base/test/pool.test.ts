@@ -59,6 +59,22 @@ describe('connect in flight', () => {
     assert.equal(store.clients[0]?.isClosed, true);
     assert.equal(store.isConnected, false);
   });
+
+  test('[document-t249] the signal of connect aborts the open: a client that opens anyway is closed, and the next connect opens anew', async () => {
+    const store = GatedMemory.create().configure({}).attach() as GatedMemory;
+    const controller = new AbortController();
+    const connecting = store.connect(controller.signal);
+    controller.abort(new Error('open timed out'));
+    store.release();
+    await assert.rejects(connecting, { message: 'open timed out' });
+    assert.equal(store.clients.length, 1);
+    assert.equal(store.clients[0]?.isClosed, true);
+    assert.equal(store.isConnected, false);
+    await store.connect();
+    assert.equal(store.clients.length, 2);
+    assert.equal(store.isConnected, true);
+    await store.close();
+  });
 });
 
 describe('host', () => {
