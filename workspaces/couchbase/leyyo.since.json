@@ -1,0 +1,13 @@
+{
+  "leyyo.document.couchbase.DocumentCouchbaseConfig": "2.0.0",
+  "leyyo.document.couchbase.DocumentCouchbaseConfig.bucket": "2.0.0",
+  "leyyo.document.couchbase.DocumentCouchbaseConfig.eager": "2.0.0",
+  "leyyo.document.couchbase.DocumentCouchbaseConfig.insecure": "2.0.0",
+  "leyyo.document.couchbase.DocumentCouchbaseConfig.kvTimeoutMs": "2.0.0",
+  "leyyo.document.couchbase.DocumentCouchbaseConfig.password": "2.0.0",
+  "leyyo.document.couchbase.DocumentCouchbaseConfig.queryTimeoutMs": "2.0.0",
+  "leyyo.document.couchbase.DocumentCouchbaseConfig.scanLimit": "2.0.0",
+  "leyyo.document.couchbase.DocumentCouchbaseConfig.scope": "2.0.0",
+  "leyyo.document.couchbase.DocumentCouchbaseConfig.url": "2.0.0",
+  "leyyo.document.couchbase.DocumentCouchbaseConfig.username": "2.0.0"
+}
