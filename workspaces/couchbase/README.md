@@ -24,6 +24,7 @@
 🟩 document
 🟩 couchbase
 🟩 experimental
+🟩 node-only
 
 🟦 typescript
 
@@ -31,6 +32,8 @@
 🟥 x-mr-child
 
 Stability: experimental, no stability promise yet.
+
+Runtime: Node.js only (couchbase).
 
 # @leyyo/document-couchbase
 
