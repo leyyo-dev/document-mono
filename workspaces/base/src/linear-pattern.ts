@@ -129,6 +129,7 @@ export interface LinearPattern {
    * the meaning `test` gives it: `.` as a class of every character but a line end (PCRE's `.`
    * takes `\r`, U+2028 and U+2029) and a last `$` as the end of the text (PCRE's `$` also matches
    * before a final line break); `undefined` for an expression outside the subset.
+   * @see PCRE
    */
   pcreOf(source: string): string | undefined;
 }

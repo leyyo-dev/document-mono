@@ -73,8 +73,11 @@ type Filter = readonly [FieldPath, WhereFilterOp, unknown];
 // The most values Firestore takes in `in` and `array-contains-any`, and in `not-in`.
 const MAX_IN = 30;
 const MAX_NOT_IN = 10;
-// The greatest code point: every string starting with `p` sorts below `p` followed by it, unless
-// that string goes on with this code point itself (a noncharacter).
+/**
+ * The greatest code point: every string starting with `p` sorts below `p` followed by it, unless
+ * that string goes on with this code point itself (a noncharacter).
+ * @see Unicode
+ */
 const LAST = String.fromCodePoint(0x10ffff);
 // Tries of a write guarded by the update time it read, when the caller gave no CAS.
 const MAX_TRIES = 5;

@@ -1,0 +1,11 @@
+{
+  "leyyo.document.firestore.DocumentFirestoreConfig": "2.0.0",
+  "leyyo.document.firestore.DocumentFirestoreConfig.databaseId": "2.0.0",
+  "leyyo.document.firestore.DocumentFirestoreConfig.eager": "2.0.0",
+  "leyyo.document.firestore.DocumentFirestoreConfig.emulatorHost": "2.0.0",
+  "leyyo.document.firestore.DocumentFirestoreConfig.emulatorHost#FIRESTORE_EMULATOR_HOST": "2.0.0",
+  "leyyo.document.firestore.DocumentFirestoreConfig.insecure": "2.0.0",
+  "leyyo.document.firestore.DocumentFirestoreConfig.pingTimeoutMs": "2.0.0",
+  "leyyo.document.firestore.DocumentFirestoreConfig.requestTimeoutMs": "2.0.0",
+  "leyyo.document.firestore.DocumentFirestoreConfig.scanLimit": "2.0.0"
+}

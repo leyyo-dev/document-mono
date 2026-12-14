@@ -59,6 +59,7 @@ export interface DocumentPattern {
    * for the rest of the pattern, so the matches are those of `test`. A regular expression
    * (`/.../`) is one of the linear subset, which no backtracking engine can keep busy, with `.`
    * and a last `$` written as `test` reads them (`linearPattern.pcreOf`).
+   * @see PCRE
    */
   readonly atomicSource: string;
   /**
