@@ -106,21 +106,12 @@ const unavailableOf = (m: MongodbModule): readonly (new (...args: never[]) => Er
   m.MongoServerClosedError,
   m.MongoClientClosedError,
 ];
-// The codes of node:dns that core's `networkErrors` does not know: the name server timed out or
-// failed. With core's codes (`ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, ...) they are a lookup of a
-// `mongodb+srv` URL that may work when tried again later.
-const DNS_ONLY_CODES: ReadonlySet<string> = new Set(['ETIMEOUT', 'ESERVFAIL']);
-
-/** Whether the error carries a network code of core or is a failed DNS lookup of node:dns. */
+/**
+ * Whether the error carries a network code of core, a failed DNS lookup of a `mongodb+srv` URL
+ * (`ETIMEOUT`, `ESERVFAIL`) included: one that may work when tried again later.
+ */
 function isUnreachable(e: unknown): boolean {
-  if (networkErrors.isNetwork(e)) {
-    return true;
-  }
-  if (typeof e !== 'object' || e === null) {
-    return false;
-  }
-  const { code } = e as { code?: unknown };
-  return typeof code === 'string' && DNS_ONLY_CODES.has(code);
+  return networkErrors.isNetwork(e);
 }
 
 /**
