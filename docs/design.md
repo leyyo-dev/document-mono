@@ -118,8 +118,8 @@ gave it transactions inside one partition key value.
 
 The base keeps its rule (not empty, at most 250 bytes, any characters). A driver whose store
 limits keys maps them reversibly to its own ids, so callers never see it: Firestore and Cosmos
-encode `/` (and Cosmos `\`, `?`, `#`) with percent escapes and `%` itself; CouchDB prefixes a key
-starting with `_`. `get`, `find` and the transaction return the original key.
+encode `/` (and Cosmos `\`, `?`, `#`) with percent escapes and `%` itself; CouchDB needs no
+mapping, since its ids are `{collection}:{key}` and never start with `_` (section 9). `get`, `find` and the transaction return the original key.
 
 #### D8. Order of work
 
@@ -131,7 +131,8 @@ starting with `_`. `get`, `find` and the transaction return the original key.
 2. `@leyyo/document-firestore`, against the emulator.
 3. `@leyyo/document-dynamodb`, against DynamoDB Local; one table per collection, the key as the
    partition key.
-4. Cosmos DB and CouchDB only when a project asks for them (D6).
+4. Cosmos DB and CouchDB only when a project asks for them (D6); CouchDB was built on
+   2026-12-16 at the user's request (section 9).
 
 ### 1.4 Questions, decided
 
@@ -412,3 +413,44 @@ Every time setting of a store (`*Ms`) is a whole number of milliseconds from 0 (
   are the candidates for `request`; they list it once the base opens and closes a client per
   request (after the answer of core, common-212). The scope does not change when a store opens
   (section 7).
+
+## 9. CouchDB (document-2 of leyyo/common-mono, 2026-12-16)
+
+Built at the user's request and run against CouchDB 3.5 (`ly-couchdb`, one node).
+
+- **Client: `nano` (chosen), not `@leyyo/http`.** `nano` is Apache's own client, has no
+  dependencies and sends through Node's `fetch`; the driver calls only its `request` (relax), so it
+  uses nothing of `nano` but the HTTP plumbing and the error shape (`statusCode`, `error`,
+  `reason`). `@leyyo/http` would make every application attach an HTTP client provider (axios)
+  and five more peers for one driver, and its errors and time limits are those of a remote
+  service, not of a store. `nano` is loaded in the first open (`await import('nano')`, Node keeps
+  it), re-exported only from `/sdk`; `mapError` needs no loaded client. A socket failure comes
+  from `nano` as a plain error whose message starts with "error happened in your connection", which
+  `mapError` reads as `DocumentUnavailableError`.
+- **Layout.** One database per store (`database`), like Cosmos DB's one container: CouchDB has no
+  collections, and a database per collection would need its name rules (lowercase) for collection
+  names and a database per index. A document is `{ _id: "{collection}:{key}", _rev, c, k, v }`;
+  the id never starts with `_`, so no key needs mapping (D7), and the body under `v` keeps
+  CouchDB's refusal of top-level `_` fields away from callers. `ensureCollection` makes the
+  database and the Mango index on `c`; `ensureIndex` a Mango index on `c` and its paths, named
+  `leyyo_{collection}_{name}`, without its `where` (CouchDB uses a partial index only when a query
+  names it with `use_index`) and nothing for a list index (section 5).
+- **CAS.** `_rev`. A write under a CAS sends that `_rev`; a 409 re-reads the document to tell
+  `DocumentChangedError` from `DocumentMissingError`. Writes without one read the `_rev` and retry
+  on 409 (10 times, 50 for a counter).
+- **Mango.** Seen on the server: `$in` and `$nin` match a list that holds a value as if it were the
+  value, `$nin` with `null` fails with 500 `function_clause` when an index serves the query, and
+  `$elemMatch` with `$in` steps into a list inside the list. So `eq`, `in` and their `not-` use
+  `$eq` and `$ne` (whole values; `in` leaves lists out with `$type`), `intersects` is an `$or` of
+  `$all` of one value, and every `not-` that must not match a missing field or another type checks
+  its `$type` and wraps the rest in `$not`. String ranges are left to the base (Mango compares
+  strings by ICU collation, the base by code unit), and so are `matches` (patterns of the base are
+  not Erlang's regular expressions), object `exists` and an `any` with `undefined`.
+- **Sorts, counts and groups.** `canOrder` is true only without an `orderBy`: Mango sorts strings
+  by ICU collation, drops the documents that lack the sort path and needs an index per sort.
+  Counting pages through the ids of the matching documents (no scan limit, as DynamoDB counts);
+  groups run on the scan path. Mango indexes update when read, so queries see every write.
+- **Time limits.** `requestTimeoutMs` (60 s, `0` none) aborts one request through its signal; an
+  aborted write is ambiguous (`isAmbiguous: true`), as in the other drivers.
+- **Left out.** Views and map/reduce (counts and groups through design documents), the changes
+  feed, attachments and partitioned databases: nothing of the base asks for them yet.

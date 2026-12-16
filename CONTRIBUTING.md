@@ -20,7 +20,7 @@ never as references to them.
 - The library of a driver is installed by that driver only and re-exported only from its `/sdk`
   entry (`@leyyo/document-mongodb/sdk`), never from its main entry: a driver loads its library with
   `await import(...)` when a store opens (a cached loader per driver, `src/<driver>-sdk.ts`; Cosmos
-  DB imports it in its open; types with `import type`), so importing it loads nothing (the leyyo
+  DB and CouchDB import it in their open; types with `import type`), so importing it loads nothing (the leyyo
   `dsr.3.8` rule). Error mapping needs no loaded SDK: before the load no error can be one of its
   classes.
 - Relational databases are not document stores: there is no driver on them here
@@ -87,9 +87,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `DOCUMENT_MONGODB_URL`, a replica set, with the database `leyyo_test` unless
   `DOCUMENT_MONGODB_DATABASE` says otherwise; `FIRESTORE_EMULATOR_HOST`, the emulator's
   `host:port`; `DOCUMENT_DYNAMODB_ENDPOINT`, DynamoDB Local's `http://host:port`;
-  `DOCUMENT_COSMOS_ENDPOINT` with `DOCUMENT_COSMOS_KEY`, an account or the emulator), and is
+  `DOCUMENT_COSMOS_ENDPOINT` with `DOCUMENT_COSMOS_KEY`, an account or the emulator;
+  `DOCUMENT_COUCHDB_URL` with `DOCUMENT_COUCHDB_USERNAME` and `DOCUMENT_COUCHDB_PASSWORD`, a
+  database per store named after it), and is
   skipped otherwise. The values of the local containers (`ly-couchbase`, `ly-mongo`,
-  `ly-firestore-emulator`, `ly-dynamodb`, `ly-cosmos`) are in the Env blocks of the leyyo catalog,
+  `ly-firestore-emulator`, `ly-dynamodb`, `ly-cosmos`, `ly-couchdb`) are in the Env blocks of the leyyo catalog,
   `test-containers/README.md` of leyyo/docker-compose; start one with
   `docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile <name> up -d`.
 - A store whose server is too heavy for the local Docker host (the Cosmos DB emulator) checks its

@@ -1,0 +1,11 @@
+{
+  "leyyo.document.couchdb.DocumentCouchdbConfig": "2.0.0",
+  "leyyo.document.couchdb.DocumentCouchdbConfig.database": "2.0.0",
+  "leyyo.document.couchdb.DocumentCouchdbConfig.eager": "2.0.0",
+  "leyyo.document.couchdb.DocumentCouchdbConfig.insecure": "2.0.0",
+  "leyyo.document.couchdb.DocumentCouchdbConfig.password": "2.0.0",
+  "leyyo.document.couchdb.DocumentCouchdbConfig.requestTimeoutMs": "2.0.0",
+  "leyyo.document.couchdb.DocumentCouchdbConfig.scanLimit": "2.0.0",
+  "leyyo.document.couchdb.DocumentCouchdbConfig.url": "2.0.0",
+  "leyyo.document.couchdb.DocumentCouchdbConfig.username": "2.0.0"
+}

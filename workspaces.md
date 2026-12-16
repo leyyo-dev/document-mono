@@ -8,7 +8,7 @@ Drivers planned, in order. Each one stores JSON documents by key and answers the
 - @leyyo/document-firestore # done; Google Firebase
 - @leyyo/document-cosmos # done; Azure Cosmos DB, NoSQL API; no transactions; the suite not run yet
 - @leyyo/document-dynamodb # done; AWS, filtered scans
-- @leyyo/document-couchdb # server side, through nano
+- @leyyo/document-couchdb # done; Apache CouchDB 3, through nano; no transactions
 
 Not planned: relational databases (PostgreSQL, MySQL, MSSQL, Oracle) are not document stores; they
 are adapters of leyyo/entity-mono on `@leyyo/sql-*` (`docs/design.md` section 2). Wide-column and key-value stores (RocksDB, ScyllaDB, AWS Keyspaces, Bigtable, Aliyun
