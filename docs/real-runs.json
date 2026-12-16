@@ -1,0 +1,12 @@
+{
+  "runs": [
+    {
+      "package": "@leyyo/document-couchbase",
+      "target": "Couchbase Server 8.0.3 (couchbase/server:8.0.3)",
+      "kind": "container",
+      "date": "2026-12-16",
+      "result": "pass",
+      "tests": 39
+    }
+  ]
+}
