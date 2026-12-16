@@ -9,6 +9,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message:
-    'Document store {{store}} stopped a regular expression at the match limit of its engine ({{op}})',
+    'Document store {{connection}} stopped a regular expression at the match limit of its engine ({{op}})',
 })
 export class DocumentRegexLimitError extends UnprocessableContentError {}

@@ -306,8 +306,8 @@ export abstract class DocumentBase<
       'leyyo.document.unsupported-scope',
       `${driver} (${this.name}) does not run with the connection scope ${scope}`,
       {
-        store: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         scope,
         scopes: [...this.connectionScopes],
         hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
@@ -347,8 +347,8 @@ export abstract class DocumentBase<
       'leyyo.document.eager-request',
       `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
       {
-        store: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         given,
         hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the store cannot be eager.',
         fix: `Leave eager out of the options of the "${this.name}" store (or set it false) and unset DOCUMENT_EAGER and DOCUMENT_<DRIVER>_EAGER, or use connectionScope process.`,
@@ -363,7 +363,8 @@ export abstract class DocumentBase<
         'leyyo.document.invalid-scan-limit',
         `The scan limit of the document store "${this.name}" must be a non-negative integer`,
         {
-          store: this.name,
+          connection: this.name,
+          driver: this.tech,
           limit,
           hint: 'scanLimit is the most documents one query may read when the base scans; 0 refuses every scan.',
           fix: 'Give scanLimit a whole number of 0 or more, e.g. { scanLimit: 10000 } (DOCUMENT_{DRIVER}_SCAN_LIMIT in the config), or leave it out for 10 000.',
@@ -537,8 +538,8 @@ export abstract class DocumentBase<
         'leyyo.document.no-transactions',
         `The document store "${this.name}" (${this.tech}) has no transactions`,
         {
-          store: this.name,
-          tech: this.tech,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A driver runs transactions only when its capabilities say hasTransactions; this one does not.',
           fix: 'Check store.capabilities.hasTransactions before calling transaction(...), write the documents one by one with CAS checks, or use a driver with transactions.',
         },

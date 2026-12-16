@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * (500), not of the connection, so it never marks the connection down.
  */
 @ErrorDef(FQN, {
-  message: 'Document store {{store}} refused the credentials ({{op}})',
+  message: 'Document store {{connection}} refused the credentials ({{op}})',
 })
 export class DocumentAuthenticationError extends BaseError {}

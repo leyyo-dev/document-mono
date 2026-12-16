@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-16)
+
+Errors about a connection carry connection, driver and op (dsr.10.4)
+
 ## 2.0.26 (2026-12-16)
 
 mongodb: core's network codes cover the DNS failures (document-203)

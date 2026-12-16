@@ -275,7 +275,8 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
         'leyyo.document.not-open',
         `The Firestore client of the store "${this.name}" exists once the store is connected`,
         {
-          store: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A store opens at bootstrap when it is eager, else on its first call; before that, and after close, native has nothing to give.',
           fix: `Await connect() of the "${this.name}" store before reading native, read it after a call, check isConnected first, or open it at start with .configure({ ..., eager: true }) (DOCUMENT_EAGER=true).`,
         },
@@ -343,7 +344,7 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
       // Deferred work of `@leyyo/core`: the stop waits for it at most a hook's time, so the
       // client's channels are released before the process ends; a failure is only noise here.
       backgroundWork.defer(db.terminate().catch(() => undefined));
-      const params = { store: this.name, op: 'connect' };
+      const params = { connection: this.name, driver: this.tech, op: 'connect' };
       // Refused credentials or a refused grant are no store that cannot be reached: the store
       // answered, and trying again never helps.
       const status = statusOf(e);
@@ -373,7 +374,7 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
    * down.
    */
   mapError(e: unknown, op: string): unknown {
-    return mapError(e, { store: this.name, op });
+    return mapError(e, { connection: this.name, driver: this.tech, op });
   }
 
   /**
@@ -387,7 +388,7 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
     try {
       await this._timed(this.native.doc('leyyo_ping/ping').get(), 'ping');
     } catch (e) {
-      throw mapError(e, { store: this.name, op: 'ping' });
+      throw mapError(e, { connection: this.name, driver: this.tech, op: 'ping' });
     }
   }
 
@@ -402,7 +403,7 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
   /** The read, or `DocumentTimeoutError` once `pingTimeoutMs` passed. */
   private async _timed<T>(read: Promise<T>, op: string): Promise<T> {
     const timeoutMs = this.resolved().pingTimeoutMs ?? DOCUMENT_FIRESTORE_DEFAULT_PING_TIMEOUT_MS;
-    return bounded(read, timeoutMs, { store: this.name, op });
+    return bounded(read, timeoutMs, { connection: this.name, driver: this.tech, op });
   }
 
   /**
@@ -428,7 +429,7 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
         return result;
       });
     } catch (e) {
-      throw mapError(e, { store: this.name, op: 'transaction' });
+      throw mapError(e, { connection: this.name, driver: this.tech, op: 'transaction' });
     }
   }
 
@@ -551,7 +552,8 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
           const current: unknown = snap.get('value');
           if (typeof current !== 'number') {
             throw new DocumentStoreError({
-              store: this._store.name,
+              connection: this._store.name,
+              driver: this._store.tech,
               collection: this.name,
               op: 'increment',
               key,
@@ -780,7 +782,12 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
       });
     } catch (e) {
       if (statusOf(e) !== firestoreSdk.get().GrpcStatus.ALREADY_EXISTS) {
-        throw mapError(e, { store: this._store.name, collection: this.name, op: 'ensureIndex' });
+        throw mapError(e, {
+          connection: this._store.name,
+          driver: this._store.tech,
+          collection: this.name,
+          op: 'ensureIndex',
+        });
       }
     } finally {
       await admin.close();
@@ -956,7 +963,9 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
       return await this._bounded(op, key, call(), isWrite);
     } catch (e) {
       throw mapError(e, {
-        ...(key === undefined ? { store: this._store.name, op: 'query' } : { key }),
+        ...(key === undefined
+          ? { connection: this._store.name, driver: this._store.tech, op: 'query' }
+          : { key }),
         collection: this.name,
       });
     }
@@ -970,7 +979,8 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     isWrite: boolean,
   ): Promise<T> {
     return bounded(call, this._store.requestTimeoutMs, {
-      store: this._store.name,
+      connection: this._store.name,
+      driver: this._store.tech,
       collection: this.name,
       op,
       ...(key === undefined ? {} : { key }),

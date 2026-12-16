@@ -7,6 +7,7 @@ import { documentMetrics, type DocumentResult } from './metrics.ts';
 interface DocumentCallTarget {
   readonly store: {
     readonly name: string;
+    readonly tech: string;
     readonly isConnected: boolean;
     readonly $leyyo: { ensureOpen(): Promise<void> };
   };
@@ -83,7 +84,8 @@ class DocumentCallsImpl implements DocumentCalls {
     own?: () => { error: unknown } | undefined,
   ): Promise<T> {
     const params = {
-      store: target.store.name,
+      connection: target.store.name,
+      driver: target.store.tech,
       ...(target.collection === undefined ? {} : { collection: target.collection }),
       op,
     };

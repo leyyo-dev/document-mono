@@ -108,7 +108,8 @@ export abstract class DocumentCollection<N = unknown> {
         'leyyo.document.invalid-collection',
         `The collection name "${name}" of the document store "${store.name}" is not valid`,
         {
-          store: store.name,
+          connection: store.name,
+          driver: store.tech,
           name,
           hint: 'A collection name is letters, digits and underscores, starting with a letter; it goes into queries and table names as is.',
           fix: "Use a snake_case name: store.collection('order_lines'), not 'order-lines' or '1orders'.",
@@ -347,8 +348,8 @@ export abstract class DocumentCollection<N = unknown> {
         'leyyo.document.no-unique-indexes',
         `The document store "${this.store.name}" (${this.store.tech}) enforces no unique indexes`,
         {
-          store: this.store.name,
-          tech: this.store.tech,
+          connection: this.store.name,
+          driver: this.store.tech,
           name: index.name,
           hint: 'A unique index is created only where the store enforces it (capabilities.hasUniqueIndexes); elsewhere it would promise what nobody checks.',
           fix: 'Check store.capabilities.hasUniqueIndexes first, and elsewhere keep the value unique by using it as the key (insert fails when it is taken) or a document per value.',
@@ -546,7 +547,13 @@ export abstract class DocumentCollection<N = unknown> {
     orderBy: readonly DocumentOrder[] = [],
   ): Promise<DocumentRecord[]> {
     const limit = this.store.scanLimit;
-    const params = { store: this.store.name, collection: this.name, op, limit };
+    const params = {
+      connection: this.store.name,
+      driver: this.store.tech,
+      collection: this.name,
+      op,
+      limit,
+    };
     if (limit === 0) {
       throw new DocumentScanLimitError(params);
     }
@@ -555,8 +562,8 @@ export abstract class DocumentCollection<N = unknown> {
         'leyyo.document.no-scan',
         `The ${this.store.tech} driver left a query of the collection "${this.name}" to the base but cannot scan it`,
         {
-          store: this.store.name,
-          tech: this.store.tech,
+          connection: this.store.name,
+          driver: this.store.tech,
           collection: this.name,
           op,
           hint: 'A driver that leaves conditions to the base must give scan(); this is an internal mistake of the driver, not of the application.',

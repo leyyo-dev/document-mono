@@ -373,24 +373,24 @@ each call adding a hook. The precedence is in section 1.1 of `docs/hooks.md` of 
 
 The error classes the package defines.
 
-| Error                         | Extends                     | Message                                                                                         |
-| ----------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------- |
-| `DocumentAuthenticationError` | `BaseError`                 | Document store {{store}} refused the credentials ({{op}})                                       |
-| `DocumentChangedError`        | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read                                    |
-| `DocumentConflictError`       | `ConflictError`             | Document store {{store}} stopped the call for a conflicting write ({{op}})                      |
-| `DocumentExistsError`         | `ConflictError`             | Document {{key}} already exists in {{collection}}                                               |
-| `DocumentMissingError`        | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                                               |
-| `DocumentNotCounterError`     | `ConflictError`             | Document {{key}} in {{collection}} is not a counter                                             |
-| `DocumentQuotaError`          | `TooManyRequestsError`      | Document store {{store}} refused the call: a limit was reached ({{op}})                         |
-| `DocumentPatternLengthError`  | `UnprocessableContentError` | The pattern of {{path}} is longer than {{limit}} characters                                     |
-| `DocumentRegexInvalidError`   | `UnprocessableContentError` | The regular expression of {{path}} does not compile                                             |
-| `DocumentRegexLimitError`     | `UnprocessableContentError` | Document store {{store}} stopped a regular expression at the match limit of its engine ({{op}}) |
-| `DocumentRegexRefusedError`   | `UnprocessableContentError` | The pattern of {{path}} may not be a regular expression                                         |
-| `DocumentRegexUnsafeError`    | `UnprocessableContentError` | The regular expression of {{path}} is outside the linear subset: {{reason}}                     |
-| `DocumentScanLimitError`      | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}})                        |
-| `DocumentStoreError`          | `BaseError`                 | Document store {{store}} failed ({{op}})                                                        |
-| `DocumentTimeoutError`        | `GatewayTimeoutError`       | Document store {{store}} did not finish the call in time ({{op}})                               |
-| `DocumentUnavailableError`    | `ServiceUnavailableError`   | Document store {{store}} is unavailable ({{op}})                                                |
+| Error                         | Extends                     | Message                                                                                              |
+| ----------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `DocumentAuthenticationError` | `BaseError`                 | Document store {{connection}} refused the credentials ({{op}})                                       |
+| `DocumentChangedError`        | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read                                         |
+| `DocumentConflictError`       | `ConflictError`             | Document store {{connection}} stopped the call for a conflicting write ({{op}})                      |
+| `DocumentExistsError`         | `ConflictError`             | Document {{key}} already exists in {{collection}}                                                    |
+| `DocumentMissingError`        | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                                                    |
+| `DocumentNotCounterError`     | `ConflictError`             | Document {{key}} in {{collection}} is not a counter                                                  |
+| `DocumentQuotaError`          | `TooManyRequestsError`      | Document store {{connection}} refused the call: a limit was reached ({{op}})                         |
+| `DocumentPatternLengthError`  | `UnprocessableContentError` | The pattern of {{path}} is longer than {{limit}} characters                                          |
+| `DocumentRegexInvalidError`   | `UnprocessableContentError` | The regular expression of {{path}} does not compile                                                  |
+| `DocumentRegexLimitError`     | `UnprocessableContentError` | Document store {{connection}} stopped a regular expression at the match limit of its engine ({{op}}) |
+| `DocumentRegexRefusedError`   | `UnprocessableContentError` | The pattern of {{path}} may not be a regular expression                                              |
+| `DocumentRegexUnsafeError`    | `UnprocessableContentError` | The regular expression of {{path}} is outside the linear subset: {{reason}}                          |
+| `DocumentScanLimitError`      | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}})                             |
+| `DocumentStoreError`          | `BaseError`                 | Document store {{connection}} failed ({{op}})                                                        |
+| `DocumentTimeoutError`        | `GatewayTimeoutError`       | Document store {{connection}} did not finish the call in time ({{op}})                               |
+| `DocumentUnavailableError`    | `ServiceUnavailableError`   | Document store {{connection}} is unavailable ({{op}})                                                |
 
 ## Developer error codes
 

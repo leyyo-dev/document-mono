@@ -83,7 +83,7 @@ describe('host', () => {
     const two = DocumentMemory.create('two').configure({}).attach();
     const host = new DocumentHost();
     await host.connect();
-    const broken = new DocumentStoreError({ store: 'one', op: 'close' });
+    const broken = new DocumentStoreError({ connection: 'one', op: 'close' });
     vi.spyOn(one, 'close').mockRejectedValue(broken);
     const warn = vi.fn();
     vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
@@ -163,7 +163,7 @@ class EachCollection extends MemoryCollection {
       await testTool.settle(1);
       this.running--;
       if (k === 'fail') {
-        throw new DocumentStoreError({ store: 'each', op: 'getMany' });
+        throw new DocumentStoreError({ connection: 'each', op: 'getMany' });
       }
       return this.readOne(k);
     });

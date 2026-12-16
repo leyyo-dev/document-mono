@@ -223,7 +223,8 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
         'leyyo.document.not-open',
         `The Couchbase cluster of the store "${this.name}" exists once the store is connected`,
         {
-          store: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A store opens at bootstrap when it is eager, else on its first call; before that, and after close, native has nothing to give.',
           fix: `Await connect() of the "${this.name}" store before reading native, read it after a call, check isConnected first, or open it at start with .configure({ ..., eager: true }) (DOCUMENT_EAGER=true).`,
         },
@@ -282,7 +283,11 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
       this._connected = { cluster, bucket: opened, scope: opened.scope(scope ?? '_default') };
     } catch (e) {
       if (unreachableOf(couchbase).some((cls) => e instanceof cls)) {
-        throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
+        throw DocumentUnavailableError.from(e, {
+          connection: this.name,
+          driver: this.tech,
+          op: 'connect',
+        });
       }
       // A wrong connection string, option or credential: trying again never helps.
       throw DeveloperError.from(
@@ -290,7 +295,8 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
         `The Couchbase store "${this.name}" cannot connect with its settings`,
         {
           $code: 'leyyo.document.couchbase.bad-settings',
-          store: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The server refused the settings, or the SDK could not read them (the connection string, an option, the credentials); only an unreachable server is retried.',
           fix: 'Correct the url, username, password or the options of .native(...) of this store (DOCUMENT_COUCHBASE_* for the config); the cause says which.',
         },
@@ -311,7 +317,7 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
    * down.
    */
   mapError(e: unknown, op: string): unknown {
-    return mapError(e, { store: this.name, op });
+    return mapError(e, { connection: this.name, driver: this.tech, op });
   }
 
   /** The collection of this name. */
@@ -323,7 +329,7 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
     try {
       await this.connected.bucket.ping();
     } catch (e) {
-      throw mapError(e, { store: this.name, op: 'ping' });
+      throw mapError(e, { connection: this.name, driver: this.tech, op: 'ping' });
     }
   }
 
@@ -340,7 +346,7 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
       const cause = (e as { cause?: unknown }).cause;
       throw cause instanceof BaseError
         ? cause
-        : mapError(e, { store: this.name, op: 'transaction' });
+        : mapError(e, { connection: this.name, driver: this.tech, op: 'transaction' });
     }
     return result as T;
   }
@@ -444,7 +450,8 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     } catch (e) {
       if (!(e instanceof couchbaseSdk.get().CollectionExistsError)) {
         throw mapError(e, {
-          store: this._store.name,
+          connection: this._store.name,
+          driver: this._store.tech,
           collection: this.name,
           op: 'ensureCollection',
         });
@@ -457,7 +464,8 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
       } catch (e) {
         if (attempt >= READY_TRIES) {
           throw mapError(e, {
-            store: this._store.name,
+            connection: this._store.name,
+            driver: this._store.tech,
             collection: this.name,
             op: 'ensureCollection',
           });
@@ -722,7 +730,12 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
       });
       return result.rows;
     } catch (e) {
-      throw mapError(e, { store: this._store.name, collection: this.name, op: 'query' });
+      throw mapError(e, {
+        connection: this._store.name,
+        driver: this._store.tech,
+        collection: this.name,
+        op: 'query',
+      });
     }
   }
 

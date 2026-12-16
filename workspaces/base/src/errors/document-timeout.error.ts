@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * (504); the connection stays up. `isAmbiguous` is `true` when a write may have happened anyway.
  */
 @ErrorDef(FQN, {
-  message: 'Document store {{store}} did not finish the call in time ({{op}})',
+  message: 'Document store {{connection}} did not finish the call in time ({{op}})',
 })
 export class DocumentTimeoutError extends GatewayTimeoutError {}

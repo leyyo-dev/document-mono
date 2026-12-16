@@ -49,17 +49,17 @@
     "DocumentChangedError": "Document {{key}} in {{collection}} changed since it was read",
     "DocumentMissingError": "Document {{key}} does not exist in {{collection}}",
     "DocumentNotCounterError": "Document {{key}} in {{collection}} is not a counter",
-    "DocumentConflictError": "Document store {{store}} stopped the call for a conflicting write ({{op}})",
-    "DocumentUnavailableError": "Document store {{store}} is unavailable ({{op}})",
-    "DocumentTimeoutError": "Document store {{store}} did not finish the call in time ({{op}})",
-    "DocumentQuotaError": "Document store {{store}} refused the call: a limit was reached ({{op}})",
-    "DocumentAuthenticationError": "Document store {{store}} refused the credentials ({{op}})",
-    "DocumentStoreError": "Document store {{store}} failed ({{op}})",
+    "DocumentConflictError": "Document store {{connection}} stopped the call for a conflicting write ({{op}})",
+    "DocumentUnavailableError": "Document store {{connection}} is unavailable ({{op}})",
+    "DocumentTimeoutError": "Document store {{connection}} did not finish the call in time ({{op}})",
+    "DocumentQuotaError": "Document store {{connection}} refused the call: a limit was reached ({{op}})",
+    "DocumentAuthenticationError": "Document store {{connection}} refused the credentials ({{op}})",
+    "DocumentStoreError": "Document store {{connection}} failed ({{op}})",
     "DocumentScanLimitError": "The query reads more than {{limit}} documents of {{collection}} ({{op}})",
     "DocumentPatternLengthError": "The pattern of {{path}} is longer than {{limit}} characters",
     "DocumentRegexRefusedError": "The pattern of {{path}} may not be a regular expression",
     "DocumentRegexInvalidError": "The regular expression of {{path}} does not compile",
     "DocumentRegexUnsafeError": "The regular expression of {{path}} is outside the linear subset: {{reason}}",
-    "DocumentRegexLimitError": "Document store {{store}} stopped a regular expression at the match limit of its engine ({{op}})"
+    "DocumentRegexLimitError": "Document store {{connection}} stopped a regular expression at the match limit of its engine ({{op}})"
   }
 }

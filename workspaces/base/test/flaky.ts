@@ -26,19 +26,23 @@ export class FlakyMemory extends DocumentMemory {
 
   protected override open(): Promise<void> {
     return this.failOpen
-      ? Promise.reject(new DocumentUnavailableError({ store: this.name, op: 'connect' }))
+      ? Promise.reject(
+          new DocumentUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
+        )
       : super.open();
   }
 
   protected override sendPing(): Promise<void> {
     return this.isDropped
-      ? Promise.reject(new DocumentUnavailableError({ store: this.name, op: 'ping' }))
+      ? Promise.reject(
+          new DocumentUnavailableError({ connection: this.name, driver: this.tech, op: 'ping' }),
+        )
       : super.sendPing();
   }
 
   override docs(collection: string): ReturnType<DocumentMemory['docs']> {
     if (this.isDropped) {
-      throw new DocumentUnavailableError({ store: this.name, op: 'read' });
+      throw new DocumentUnavailableError({ connection: this.name, driver: this.tech, op: 'read' });
     }
     return super.docs(collection);
   }

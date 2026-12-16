@@ -241,7 +241,13 @@ describe('setup without a server', () => {
     const read = await testTool.rejectionOf(() => store.collection('items').get('a'));
     assert.ok(read instanceof DocumentTimeoutError);
     assert.ok(!(read instanceof ServiceUnavailableError));
-    testMatch.like(read.params, { store: 'lost', collection: 'items', op: 'get', key: 'a' });
+    testMatch.like(read.params, {
+      connection: 'lost',
+      driver: 'firestore',
+      collection: 'items',
+      op: 'get',
+      key: 'a',
+    });
     assert.equal(read.params['isAmbiguous'], undefined);
     const write = await testTool.rejectionOf(() => store.collection('items').insert('a', {}));
     assert.ok(write instanceof DocumentTimeoutError);

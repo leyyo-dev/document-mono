@@ -263,7 +263,8 @@ export class DocumentDynamodb extends DocumentBase<
         'leyyo.document.not-open',
         `The DynamoDB client of the store "${this.name}" exists once the store is connected`,
         {
-          store: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A store opens at bootstrap when it is eager, else on its first call; before that, and after close, native has nothing to give.',
           fix: `Await connect() of the "${this.name}" store before reading native, read it after a call, check isConnected first, or open it at start with .configure({ ..., eager: true }) (DOCUMENT_EAGER=true).`,
         },
@@ -317,7 +318,11 @@ export class DocumentDynamodb extends DocumentBase<
       // A missing table answers too; only an unreachable endpoint fails the connect.
       if (nameOf(e) !== 'ResourceNotFoundException') {
         raw.destroy();
-        throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
+        throw DocumentUnavailableError.from(e, {
+          connection: this.name,
+          driver: this.tech,
+          op: 'connect',
+        });
       }
     }
     this._connected = { raw, client, tablePrefix: tablePrefix ?? '' };
@@ -366,7 +371,7 @@ export class DocumentDynamodb extends DocumentBase<
    * down.
    */
   mapError(e: unknown, op: string): unknown {
-    return mapError(e, { store: this.name, op });
+    return mapError(e, { connection: this.name, driver: this.tech, op });
   }
 
   /**
@@ -383,7 +388,7 @@ export class DocumentDynamodb extends DocumentBase<
       );
     } catch (e) {
       if (nameOf(e) !== 'ResourceNotFoundException') {
-        throw mapError(e, { store: this.name, op: 'ping' });
+        throw mapError(e, { connection: this.name, driver: this.tech, op: 'ping' });
       }
     }
   }
@@ -408,7 +413,8 @@ export class DocumentDynamodb extends DocumentBase<
         'leyyo.document.dynamodb.transaction-too-large',
         `A transaction of the DynamoDB store "${this.name}" holds more than ${String(MAX_TRANSACTION_ITEMS)} documents`,
         {
-          store: this.name,
+          connection: this.name,
+          driver: this.tech,
           documents: writes.length + reads.length,
           hint: `TransactWriteItems takes at most ${String(MAX_TRANSACTION_ITEMS)} items; every document read or written in the transaction is one.`,
           fix: 'Read and write fewer documents in one transaction: split the work into several transactions, or write the rest outside it.',
@@ -479,7 +485,7 @@ export class DocumentDynamodb extends DocumentBase<
     reads: readonly BufferedRead[],
   ): unknown {
     if (nameOf(e) !== 'TransactionCanceledException') {
-      return mapError(e, { store: this.name, op: 'transaction' });
+      return mapError(e, { connection: this.name, driver: this.tech, op: 'transaction' });
     }
     const reasons = (e as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
     const at = reasons.findIndex((r) => r.Code === 'ConditionalCheckFailed');
@@ -495,7 +501,7 @@ export class DocumentDynamodb extends DocumentBase<
       return new DocumentChangedError({ key: read.key, collection: read.collection.name });
     }
     // Cancelled for another reason: a conflict with another transaction, or throttling.
-    return mapError(e, { store: this.name, op: 'transaction' });
+    return mapError(e, { connection: this.name, driver: this.tech, op: 'transaction' });
   }
 }
 
@@ -537,7 +543,8 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     } catch (e) {
       if (nameOf(e) !== 'ResourceInUseException') {
         throw mapError(e, {
-          store: this._store.name,
+          connection: this._store.name,
+          driver: this._store.tech,
           collection: this.name,
           op: 'ensureCollection',
         });
@@ -589,7 +596,8 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
           pending = found.UnprocessedKeys?.[this.table]?.Keys ?? [];
           if (pending.length > 0) {
             leftover = new DocumentQuotaError({
-              store: this._store.name,
+              connection: this._store.name,
+              driver: this._store.tech,
               collection: this.name,
               op: 'getMany',
               unprocessed: pending.length,
@@ -926,7 +934,9 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
       return await call();
     } catch (e) {
       throw mapError(e, {
-        ...(key === undefined ? { store: this._store.name, op: 'query' } : { key }),
+        ...(key === undefined
+          ? { connection: this._store.name, driver: this._store.tech, op: 'query' }
+          : { key }),
         collection: this.name,
       });
     }

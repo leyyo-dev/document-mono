@@ -7,6 +7,6 @@ import { FQN } from '../namespace.ts';
  * (503); a busy store is `DocumentQuotaError`, a slow call `DocumentTimeoutError`.
  */
 @ErrorDef(FQN, {
-  message: 'Document store {{store}} is unavailable ({{op}})',
+  message: 'Document store {{connection}} is unavailable ({{op}})',
 })
 export class DocumentUnavailableError extends ServiceUnavailableError {}

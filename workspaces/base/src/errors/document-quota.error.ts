@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * (429). The connection stays up.
  */
 @ErrorDef(FQN, {
-  message: 'Document store {{store}} refused the call: a limit was reached ({{op}})',
+  message: 'Document store {{connection}} refused the call: a limit was reached ({{op}})',
 })
 export class DocumentQuotaError extends TooManyRequestsError {}

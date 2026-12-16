@@ -129,7 +129,8 @@ export class DocumentHost {
       name: store.name,
       open: (signal?: AbortSignal) => store.connect(signal),
       probe: () => connections.probe(store),
-      unavailable: () => new DocumentUnavailableError({ store: store.name, op: 'down' }),
+      unavailable: () =>
+        new DocumentUnavailableError({ connection: store.name, driver: store.tech, op: 'down' }),
       direction: store.direction,
       isEager: store.$leyyo.isEager(),
     };

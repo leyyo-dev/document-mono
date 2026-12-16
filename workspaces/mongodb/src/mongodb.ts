@@ -325,7 +325,8 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
         'leyyo.document.not-open',
         `The MongoDB client of the store "${this.name}" exists once the store is connected`,
         {
-          store: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A store opens at bootstrap when it is eager, else on its first call; before that, and after close, native has nothing to give.',
           fix: `Await connect() of the "${this.name}" store before reading native, read it after a call, check isConnected first, or open it at start with .configure({ ..., eager: true }) (DOCUMENT_EAGER=true).`,
         },
@@ -394,7 +395,11 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
         e instanceof m.MongoOperationTimeoutError ||
         isUnreachable(e)
       ) {
-        throw DocumentUnavailableError.from(e, { store: this.name, op: 'connect' });
+        throw DocumentUnavailableError.from(e, {
+          connection: this.name,
+          driver: this.tech,
+          op: 'connect',
+        });
       }
       // A wrong URL, option or credential: trying again never helps.
       throw DeveloperError.from(
@@ -402,7 +407,8 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
         `The MongoDB store "${this.name}" cannot connect with its settings`,
         {
           $code: 'leyyo.document.mongodb.bad-settings',
-          store: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The server refused the settings, or the driver could not read them (the URL, an option, the credentials); only an unreachable server is retried.',
           fix: 'Correct the url, username, password or the options of .native(...) of this store (DOCUMENT_MONGODB_* for the config); the cause says which.',
         },
@@ -428,7 +434,7 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
    * down.
    */
   mapError(e: unknown, op: string): unknown {
-    return mapError(e, { store: this.name, op });
+    return mapError(e, { connection: this.name, driver: this.tech, op });
   }
 
   /** The collection of this name. */
@@ -440,7 +446,7 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
     try {
       await this.connected.db.command({ ping: 1 });
     } catch (e) {
-      throw mapError(e, { store: this.name, op: 'ping' });
+      throw mapError(e, { connection: this.name, driver: this.tech, op: 'ping' });
     }
   }
 
@@ -450,7 +456,7 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
       // The driver runs the work again on a transient error, as Couchbase does.
       return await session.withTransaction(() => work(new MongoTransaction(session)));
     } catch (e) {
-      throw mapError(e, { store: this.name, op: 'transaction' });
+      throw mapError(e, { connection: this.name, driver: this.tech, op: 'transaction' });
     } finally {
       await session.endSession();
     }
@@ -578,7 +584,8 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     } catch (e) {
       if (!(e instanceof mongodbSdk.get().MongoServerError && e.code === NAMESPACE_EXISTS)) {
         throw mapError(e, {
-          store: this._store.name,
+          connection: this._store.name,
+          driver: this._store.tech,
           collection: this.name,
           op: 'ensureCollection',
         });
@@ -990,7 +997,9 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       return await call();
     } catch (e) {
       throw mapError(e, {
-        ...(key === undefined ? { store: this._store.name, op: 'query' } : { key }),
+        ...(key === undefined
+          ? { connection: this._store.name, driver: this._store.tech, op: 'query' }
+          : { key }),
         collection: this.name,
       });
     }

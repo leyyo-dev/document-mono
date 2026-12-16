@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 describe('errors and the state of an optional store', () => {
-  const PARAMS = { store: 'main', op: 'get' };
+  const PARAMS = { connection: 'main', op: 'get' };
 
   test('[document-t70] a busy, slow, conflicting or refused call leaves the store up; only unavailable takes it down', async () => {
     connections.markOptional('document', 'main');
@@ -73,7 +73,7 @@ describe('errors and the state of an optional store', () => {
     });
     for (const thrown of [
       new ServiceUnavailableError({ service: 'payments' }),
-      new DocumentUnavailableError({ store: 'other', op: 'get' }),
+      new DocumentUnavailableError({ connection: 'other', op: 'get' }),
     ]) {
       const error = await store
         .transaction(async (tx) => {

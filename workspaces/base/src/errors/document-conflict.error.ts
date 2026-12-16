@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * not a CAS of the caller (a transaction aborted for contention). Retrying may help (409).
  */
 @ErrorDef(FQN, {
-  message: 'Document store {{store}} stopped the call for a conflicting write ({{op}})',
+  message: 'Document store {{connection}} stopped the call for a conflicting write ({{op}})',
 })
 export class DocumentConflictError extends ConflictError {}

@@ -117,7 +117,8 @@ export class DocumentMemory extends DocumentBase<Data> {
         'leyyo.document.not-open',
         `The documents of the memory store "${this.name}" exist once the store is connected`,
         {
-          store: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A store opens at bootstrap when it is eager (the memory store is, unless eager: false), else on its first call; before that, and after close, native has nothing to give.',
           fix: `Await connect() of the "${this.name}" store before reading native, read it after a call, or check isConnected first.`,
         },
