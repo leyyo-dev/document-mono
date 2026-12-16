@@ -52,7 +52,7 @@ export class DocumentHost {
       c.$leyyo.setConnection(connections.register(spec));
       return spec;
     });
-    await Promise.all(specs.map((s) => connections.start(s)));
+    await connections.startAll(specs);
     this._registerChecks();
   }
 
