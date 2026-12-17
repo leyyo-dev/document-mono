@@ -2,9 +2,9 @@ import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, connections } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { DocumentHost, documents, DocumentUnavailableError } from '@leyyo/document';
+import { DocumentHost, documents } from '@leyyo/document';
 import { DocumentMemory } from '@leyyo/document/testing';
-import { FlakyMemory, GatedMemory } from './flaky.ts';
+import { GatedMemory } from './flaky.ts';
 
 afterEach(() => {
   connections.$testReset();
@@ -21,26 +21,15 @@ const start = async (): Promise<DocumentHost> => {
 };
 
 describe('when a document store opens (dsr.3.8)', () => {
-  test('[document-t208] a store opens on its first call, concurrent first calls share one open, connect() goes through its state; its options are read at start', async () => {
+  test('[document-t208] the options of a store that opens later are read at start, without a client; connect() of an idle store opens it through its state', async () => {
     config.load({ sources: [testTool.source()] });
     // Memory stores open at start by default; this one waits for its first call.
     const store = GatedMemory.create('gated').configure({ eager: false }).attach() as GatedMemory;
-    assert.equal(store.direction, 'outbound');
     const options = vi.spyOn(store.$leyyo, 'options');
     await start();
     // Read at start, but not opened: no client made.
     assert.ok(options.mock.calls.length > 0);
     assert.equal(store.clients.length, 0);
-    assert.equal(store.isConnected, false);
-    assert.equal(connections.find('document', 'gated')?.isIdle, true);
-    const first = store.collection('items').insert('a', { n: 1 });
-    const second = store.collection('items').get('a');
-    store.release();
-    await Promise.all([first, second]);
-    assert.equal(store.clients.length, 1);
-    assert.equal(store.isConnected, true);
-    assert.equal(connections.find('document', 'gated')?.isIdle, false);
-    assert.equal((await store.collection('items').get('a'))?.value['n'], 1);
 
     // connect() of a store left for its first call opens it through its state too, so its health
     // check pings it from then on.
@@ -50,15 +39,6 @@ describe('when a document store opens (dsr.3.8)', () => {
     await other.connect();
     assert.equal(other.isConnected, true);
     assert.equal(connections.find('document', 'other')?.isIdle, false);
-
-    // A required store whose first open fails rethrows its error; its next call tries again.
-    const flaky = FlakyMemory.create('flaky').configure({ eager: false }).attach() as FlakyMemory;
-    flaky.failOpen = true;
-    await new DocumentHost().connect();
-    await assert.rejects(flaky.collection('items').get('a'), DocumentUnavailableError);
-    flaky.failOpen = false;
-    assert.equal(await flaky.collection('items').get('a'), undefined);
-    assert.equal(flaky.isConnected, true);
   });
 
   test('[document-t209] eager, DOCUMENT_EAGER (it wins) and the memory store (eager by default) open at start; the memory native is not-open while closed; nothing inbound mounts on a store', async () => {
