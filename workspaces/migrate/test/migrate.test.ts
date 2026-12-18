@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { config, connections, tasks } from '@leyyo/core';
+import { config, connections, Logger, tasks } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { DocumentHost, documents, type DocumentBase } from '@leyyo/document';
 import { DocumentMemory } from '@leyyo/document/testing';
@@ -154,6 +154,54 @@ describe('migrations of a document store', () => {
 });
 
 describe('at start', () => {
+  test('[document-t274] without DOCUMENT_MIGRATE_ON_START the host reads the history without the lock and warns of steps the code lacks', async () => {
+    const db = await store();
+    const ran: string[] = [];
+    bikesMigration(ran);
+    const warn = vi.fn();
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
+    try {
+      // No history yet: nothing to warn about, nothing applied, no lock taken.
+      await new DocumentMigrateHost().migrate();
+      testMatch.same(ran, []);
+      testMatch.same(await new DocumentMigrateTarget(db).applied(), []);
+      assert.equal(warn.mock.calls.length, 0);
+      bikesMigration(ran, 2);
+      await documentMigrate.migrate();
+      // A pod of an older image knows step 1 only.
+      documentMigrations.$testReset();
+      bikesMigration(ran);
+      await locks.tryAcquire('migrate:memory/main', { leaseMs: 90_000 });
+      await new DocumentMigrateHost().migrate();
+      assert.equal(warn.mock.calls[0]?.[0], 'The history has steps the code does not');
+      testMatch.like(warn.mock.calls[0][1], {
+        area: 'document',
+        tech: 'memory',
+        connection: 'main',
+        versions: [2],
+        latest: 1,
+      });
+      testMatch.same(
+        (await documentMigrate.check()).map((c) => [c.connection, c.unknown.map((r) => r.name)]),
+        [['main', ['bikes-2']]],
+      );
+      // Turned off, nothing is read.
+      config.$testReset();
+      config.load({
+        sources: [
+          testTool.source({ DEPLOY_ENV: 'test', DOCUMENT_MIGRATE_SHOULD_CHECK: 'false' }, 'env'),
+        ],
+      });
+      warn.mockClear();
+      await new DocumentMigrateHost().migrate();
+      assert.equal(warn.mock.calls.length, 0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   test('[document-t210] with DOCUMENT_MIGRATE_ON_START and DOCUMENT_SEED_ON_START a store left for its first call opens at start when it has steps; one without stays idle', async () => {
     // Memory stores open at start by default; these wait for their first call.
     const main = DocumentMemory.create().configure({ eager: false }).attach();

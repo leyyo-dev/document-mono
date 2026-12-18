@@ -277,6 +277,9 @@ they open only the stores they have steps for.
 - The same API on MongoDB, Couchbase, Firestore, DynamoDB and Cosmos DB: the lock lives in the lock
   store of the application, judged by its clock and fenced (2026-12-02; a lease document before).
 - A pod that died while it held the lock does not block the next start: its lease runs out.
+- A pod that does not run them reads the history at start without the lock and warns when it
+  holds a step the code lacks (a pod of an older image on a newer schema; 2026-12-18,
+  `DOCUMENT_MIGRATE_SHOULD_CHECK`).
 
 **Why it is shaped this way.** Steps are TypeScript only (the user, 2026-11-20): an index or a
 collection is one call of the store's API, and a common file format for five stores would be a
@@ -284,7 +287,7 @@ language of its own. A store has no transaction across collections and indexes, 
 written to run again; changes of the shape of records stay lazy where they can (the `upgrades`
 of `@leyyo/entity`, on read).
 
-**document-u17**
+**document-u17** document-t274
 
 ## DynamoDB queries through indexes (planned, todo [5])
 

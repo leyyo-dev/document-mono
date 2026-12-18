@@ -16,6 +16,15 @@ export class DocumentMigrateConfig {
    */
   @Field('boolean')
   onStart = false;
+
+  /**
+   * `DOCUMENT_MIGRATE_SHOULD_CHECK`: with `onStart` off, reads the history of every attached store
+   * that has migrations at bootstrap, without the lock, and warns of a step the history has and
+   * the code does not (a pod of an older image on a newer schema). It opens such a store at start;
+   * turn it off where a store must stay closed until its first call.
+   */
+  @Field('boolean')
+  shouldCheck = true;
 }
 
 /** Whether the seeds of the document stores run when the application starts, `DOCUMENT_SEED_*`. */

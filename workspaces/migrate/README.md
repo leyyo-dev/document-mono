@@ -92,15 +92,16 @@ documentSeeds.define({
 
 ## Running
 
-| How                          | What                                                                            |
-| ---------------------------- | ------------------------------------------------------------------------------- |
-| `leyyo run document.migrate` | the migrations of every attached store that has some (`leyyo migrate document`) |
-| `leyyo run document.seed`    | the seeds of `DEPLOY_ENV` of every attached store that has some                 |
-| `... --mongodb`              | only the MongoDB store `main`                                                   |
-| `... --couchbase reports`    | only the Couchbase store `reports`; `--<tech> [name]` may repeat                |
-| `DOCUMENT_MIGRATE_ON_START`  | migrations at start (`leyyo start --migrate`), off by default                   |
-| `DOCUMENT_SEED_ON_START`     | seeds at start (`leyyo start --seed`), off by default                           |
-| `documentMigrate.migrate()`  | the same from code, with the arguments of the task; `.seed(...)`                |
+| How                             | What                                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------------------ |
+| `leyyo run document.migrate`    | the migrations of every attached store that has some (`leyyo migrate document`)      |
+| `leyyo run document.seed`       | the seeds of `DEPLOY_ENV` of every attached store that has some                      |
+| `... --mongodb`                 | only the MongoDB store `main`                                                        |
+| `... --couchbase reports`       | only the Couchbase store `reports`; `--<tech> [name]` may repeat                     |
+| `DOCUMENT_MIGRATE_ON_START`     | migrations at start (`leyyo start --migrate`), off by default                        |
+| `DOCUMENT_SEED_ON_START`        | seeds at start (`leyyo start --seed`), off by default                                |
+| `DOCUMENT_MIGRATE_SHOULD_CHECK` | with `DOCUMENT_MIGRATE_ON_START` off, a check of the history at start, on by default |
+| `documentMigrate.migrate()`     | the same from code, with the arguments of the task; `.seed(...)`                     |
 
 At start, the migrations run at bootstrap right after `DocumentHost` has checked the config of the
 stores and opened the eager ones, and the seeds at the end of bootstrap, after every other bootstrap
@@ -108,6 +109,16 @@ hook but the seeds of the other areas; both before the ready stage, where server
 They open only the stores they have steps for: a store left for its first call (`@leyyo/document`,
 "When a store opens") that has no migration or seed stays closed and opens on its first call
 later.
+
+Where the migrations do not run at start (`DOCUMENT_MIGRATE_ON_START` off, and not a task),
+`DocumentMigrateHost` checks them instead (`DOCUMENT_MIGRATE_SHOULD_CHECK`, on by default;
+`documentMigrate.check()` from code): it reads `leyyo_migrations` of every store that has
+migrations without the lock (`DocumentMigrateTarget.applied()`, which never creates the
+collection), and logs the warning `The history has steps the code does not` (with `versions` and
+the code's `latest`) when the history holds a step the code lacks, so a pod of an older image says
+its schema is ahead of it (document-t274). A store that refuses to read a missing collection fails
+the read, which is logged at `debug`. The check opens such a store at start like the migrations
+would; turn it off where a store must stay closed until its first call.
 
 ## Testing
 

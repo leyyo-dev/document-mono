@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.15 (2026-12-18)
+
+document-migrate: check the history at start where migrations don't run (migrate-29)
+
 ## 2.0.14 (2026-12-11)
 
 document: pass the abort of a shared first open to the drivers

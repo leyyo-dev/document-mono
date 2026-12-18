@@ -1,4 +1,4 @@
-import type { DocumentBase } from '@leyyo/document';
+import type { DocumentBase, DocumentCollection } from '@leyyo/document';
 import {
   migrateLock,
   type MigrateHistoryRow,
@@ -32,6 +32,16 @@ export class DocumentMigrateTarget implements MigrateTarget<DocumentBase> {
   }
 
   /**
+   * The history without the lock, read from the store as it is: an empty list while the
+   * collection is empty or missing on a store that answers a missing one with nothing (MongoDB,
+   * Firestore); never creates it. A store that refuses to read a missing collection fails the read,
+   * which the check at bootstrap logs at `debug`.
+   */
+  applied(): Promise<readonly MigrateHistoryRow[]> {
+    return this._read(this._store.collection(DOCUMENT_MIGRATE_COLLECTION));
+  }
+
+  /**
    * Holds the lock of the connection while `work` runs, with the history created when it is missing.
    * @throws {DeveloperError} when the application attached no lock store (`LockRecords`, `LockCache` or `locks.attach`).
    */
@@ -41,23 +51,7 @@ export class DocumentMigrateTarget implements MigrateTarget<DocumentBase> {
     return migrateLock.hold(
       (held) =>
         work({
-          applied: async (): Promise<readonly MigrateHistoryRow[]> => {
-            const records = await collection.find({ isConsistent: true });
-            return records.flatMap((r) => {
-              const [kind, version] = r.key.split(':');
-              if (!KINDS.includes(kind as MigrateKind) || version === undefined) {
-                return [];
-              }
-              return [
-                {
-                  kind: kind as MigrateKind,
-                  version: Number(version),
-                  name: String(r.value['name']),
-                  checksum: typeof r.value['checksum'] === 'string' ? r.value['checksum'] : null,
-                },
-              ];
-            });
-          },
+          applied: () => this._read(collection),
           apply: async (step: MigrateStep<DocumentBase>): Promise<number> => {
             // Another process may hold the lock by now: no step runs without it.
             await held.check();
@@ -77,5 +71,24 @@ export class DocumentMigrateTarget implements MigrateTarget<DocumentBase> {
         }),
       { connection: `${this.tech}/${this.name}` },
     );
+  }
+
+  /** The rows of the history in `collection`. */
+  private async _read(collection: DocumentCollection): Promise<readonly MigrateHistoryRow[]> {
+    const records = await collection.find({ isConsistent: true });
+    return records.flatMap((r) => {
+      const [kind, version] = r.key.split(':');
+      if (!KINDS.includes(kind as MigrateKind) || version === undefined) {
+        return [];
+      }
+      return [
+        {
+          kind: kind as MigrateKind,
+          version: Number(version),
+          name: String(r.value['name']),
+          checksum: typeof r.value['checksum'] === 'string' ? r.value['checksum'] : null,
+        },
+      ];
+    });
   }
 }
