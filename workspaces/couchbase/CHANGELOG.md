@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.29 (2026-12-23)
+
+ranges raised
+
 ## 2.0.28 (2026-12-23)
 
 keyset pages: after on DocumentQuery, native on MongoDB, Couchbase, Firestore and Cosmos DB (record-60)
