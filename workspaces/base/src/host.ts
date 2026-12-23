@@ -11,12 +11,13 @@ import {
   type HookCall,
   healthChecks,
 } from '@leyyo/core';
-import { documentAttachWatch } from './attach-watch.ts';
 import { DocumentUnavailableError } from './errors/document-unavailable.error.ts';
 import { documents } from './pool.ts';
 import type { DocumentBase } from './base.ts';
 
 const log = logger.named('leyyo.document.DocumentHost');
+/** The watch of the pool (`@leyyo/core`): tells of a late attach and keeps the work it began. */
+const watch = documents.$leyyo.watch;
 
 /**
  * How long `DocumentHost` waits at shutdown for one store to close before it says so and goes on,
@@ -38,11 +39,6 @@ export const DOCUMENT_CLOSE_TIMEOUT_MS = 8_000;
  */
 @Injectable()
 export class DocumentHost {
-  /** The starts of the stores attached after `connect`, not waited for yet. */
-  private _late: Promise<unknown>[] = [];
-  /** Whether the start still waits for the late ones (`connectLate` at `verify` has not run). */
-  private _isStarting = true;
-
   /**
    * Attaches the setups left without `.attach()` and reads the config of every store (a wrong
    * config stops the start, opened or not), then opens the eager stores (`.configure({ eager: true
@@ -56,11 +52,8 @@ export class DocumentHost {
     documents.$leyyo.verify();
     const list = documents.list();
     // From here on a store joins as it is attached (record-39).
-    this._late = [];
-    this._isStarting = true;
-    documentAttachWatch.watch((c) => {
-      this._startLate(c);
-    });
+    watch.begin();
+    watch.watch(this._startLate);
     // Read and checked at start, also for a store that opens later.
     list.forEach((c) => c.$leyyo.options());
     const specs = list.map((c) => {
@@ -83,28 +76,17 @@ export class DocumentHost {
   @OnReady()
   @OnVerify()
   async connectLate(call?: HookCall): Promise<void> {
-    try {
-      while (this._late.length > 0) {
-        const batch = this._late;
-        this._late = [];
-        const failed = (await Promise.allSettled(batch)).find((r) => r.status === 'rejected');
-        if (failed !== undefined) {
-          throw failed.reason;
-        }
-      }
-    } finally {
-      if (call?.stage !== 'ready') {
-        this._isStarting = false;
-      }
-    }
+    // The start ends at `verify` (and on a direct call): a late one logs its failure from then on.
+    await watch.settle(call?.stage !== 'ready');
   }
 
   /**
    * Brings a store attached after `connect` into the lifecycle: known to `connections` at
    * once, so its first call opens it; its config read and an eager one opened in the background,
-   * waited for by `connectLate` during the start and logged as an error after it.
+   * waited for by `connectLate` during the start and logged as an error after it. A
+   * field, so the same function is watched once however often `connect` runs.
    */
-  private _startLate(store: DocumentBase): void {
+  private readonly _startLate = (store: DocumentBase): void => {
     const spec = this._specOf(store, false);
     store.$leyyo.setConnection(connections.register(spec));
     this._registerChecks([store]);
@@ -112,19 +94,13 @@ export class DocumentHost {
       store.$leyyo.options();
       return connections.start(this._specOf(store));
     });
-    if (this._isStarting) {
-      // `connectLate` reads the error; this copy keeps one nobody waits for from being unhandled.
-      starting.catch(() => undefined);
-      this._late.push(starting);
-      return;
-    }
-    starting.catch((e: unknown) => {
+    watch.late(starting, (e) => {
       log.error('A document store attached after the start failed', e, {
         store: store.name,
         driver: store.tech,
       });
     });
-  }
+  };
 
   /**
    * Closes every connection; one that fails to close does not keep the others open, and its error
@@ -143,8 +119,7 @@ export class DocumentHost {
             DOCUMENT_CLOSE_TIMEOUT_MS,
             limit === undefined || !(limit.timeoutMs > 0) ? Infinity : limit.timeoutMs,
           );
-    documentAttachWatch.unwatch();
-    this._late = [];
+    watch.unwatch();
     connections.stop('document');
     // A close builds nothing: a setup left without .attach() was never started.
     const list = documents.$leyyo.attached();
