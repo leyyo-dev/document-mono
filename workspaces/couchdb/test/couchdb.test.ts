@@ -8,6 +8,7 @@ import {
   type DocumentSuiteFactory,
 } from '@leyyo/document-testing';
 import { DocumentCouchdb, type DocumentCouchdbOptions } from '@leyyo/document-couchdb';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a server when DOCUMENT_COUCHDB_URL is set, with DOCUMENT_COUCHDB_USERNAME,
 // DOCUMENT_COUCHDB_PASSWORD and DOCUMENT_COUCHDB_DATABASE (`leyyo_test` by default, the prefix of
@@ -51,6 +52,11 @@ const create: DocumentSuiteFactory = async (name) => {
 describe.skipIf(url === undefined)(
   'couchdb',
   () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/document-couchdb',
+      target: 'CouchDB 3.5 (couchdb:3.5)',
+      kind: 'container',
+    });
     documentSuite(2, create);
     // The store has no unique indexes: the suite checks that it refuses them.
     documentUniqueSuite(2, 5, create);

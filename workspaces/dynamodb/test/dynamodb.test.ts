@@ -7,6 +7,7 @@ import {
   type DocumentSuiteFactory,
 } from '@leyyo/document-testing';
 import { DocumentDynamodb } from '@leyyo/document-dynamodb';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against DynamoDB Local when DOCUMENT_DYNAMODB_ENDPOINT is set (`http://host:port`), skipped
 // otherwise. Each run creates a table of its own and deletes it at the end.
@@ -37,6 +38,11 @@ const create: DocumentSuiteFactory = async (name) => {
 describe.skipIf(endpoint === undefined)(
   'dynamodb',
   () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/document-dynamodb',
+      target: 'DynamoDB Local (amazon/dynamodb-local:latest)',
+      kind: 'emulator',
+    });
     documentSuite(2, create);
     // The store has no unique indexes: the suite checks that it refuses them.
     documentUniqueSuite(2, 5, create);

@@ -17,6 +17,7 @@ import {
   type DocumentWhere,
 } from '@leyyo/document';
 import { DocumentDynamodb, type DynamoCollection } from '@leyyo/document-dynamodb';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against DynamoDB Local when DOCUMENT_DYNAMODB_ENDPOINT is set (`http://host:port`), skipped
 // otherwise. Each test works in tables of its own, deleted at the end.
@@ -34,6 +35,11 @@ interface Sent {
 describe.skipIf(endpoint === undefined)(
   'dynamodb indexes',
   () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/document-dynamodb',
+      target: 'DynamoDB Local (amazon/dynamodb-local:latest)',
+      kind: 'emulator',
+    });
     let store: DocumentDynamodb;
     const tables = new Set<string>();
     let serial = 0;

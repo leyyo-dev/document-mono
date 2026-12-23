@@ -94,6 +94,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `ly-firestore-emulator`, `ly-dynamodb`, `ly-cosmos`, `ly-couchdb`) are in the Env blocks of the leyyo catalog,
   `test-containers/README.md` of leyyo/docker-compose; start one with
   `docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile <name> up -d`.
+- A run against the real servers is recorded in `docs/real-runs.json`: every suite gated on a
+  server's keys says what it runs against (`vitestKit.useRealRun(...)` of `@leyyo/test/vitest`,
+  first in its `describe`). Record with a full run, the server keys set and `LEYYO_REAL_RUNS=1`
+  (`LEYYO_REAL_RUNS=1 npm test`), never with a filter (`-t`, one file): the line counts the tests
+  that ran. Without the switch nothing is written.
 - A store whose server is too heavy for the local Docker host (the Cosmos DB emulator) checks its
   query compiler as text in unit tests; its shared suite runs when an account is at hand.
 - The local Couchbase is shared with other projects: tests use only the `leyyo_test` bucket,

@@ -6,6 +6,7 @@ import {
   type DocumentSuiteFactory,
 } from '@leyyo/document-testing';
 import { DocumentFirestore } from '@leyyo/document-firestore';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against the Firestore emulator when FIRESTORE_EMULATOR_HOST is set (`host:port`), skipped
 // otherwise. Each run writes to a collection of its own; the emulator keeps nothing on restart.
@@ -28,6 +29,11 @@ const create: DocumentSuiteFactory = async (name) => {
 describe.skipIf(emulatorHost === undefined)(
   'firestore',
   () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/document-firestore',
+      target: 'Firestore emulator (gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators)',
+      kind: 'emulator',
+    });
     documentSuite(2, create);
     // The store has no unique indexes: the suite checks that it refuses them.
     documentUniqueSuite(2, 5, create);

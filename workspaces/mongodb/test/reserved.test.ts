@@ -4,6 +4,7 @@ import { DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { DocumentNotCounterError, documents, queryCheck } from '@leyyo/document';
 import { DocumentMongodb, type MongoCollection } from '@leyyo/document-mongodb';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // What only the MongoDB store does; against the server of DOCUMENT_MONGODB_URL, skipped without it.
 const env = testTool.envOf('DOCUMENT_MONGODB');
@@ -11,6 +12,11 @@ const url = env['url'];
 const database = env['database'] ?? 'leyyo_test';
 
 describe.skipIf(url === undefined)('reserved fields', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/document-mongodb',
+    target: 'MongoDB 8 (mongo:8)',
+    kind: 'container',
+  });
   let col: MongoCollection;
   let store: DocumentMongodb | undefined;
 
@@ -60,6 +66,11 @@ describe.skipIf(url === undefined)('reserved fields', () => {
 });
 
 describe.skipIf(url === undefined)('matches patterns on the server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/document-mongodb',
+    target: 'MongoDB 8 (mongo:8)',
+    kind: 'container',
+  });
   let col: MongoCollection;
   let store: DocumentMongodb | undefined;
   const texts = [

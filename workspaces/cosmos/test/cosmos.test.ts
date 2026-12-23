@@ -9,6 +9,7 @@ import {
   type DocumentSuiteFactory,
 } from '@leyyo/document-testing';
 import { DocumentCosmos, type DocumentCosmosOptions } from '@leyyo/document-cosmos';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against an account or the emulator when DOCUMENT_COSMOS_ENDPOINT is set, with DOCUMENT_COSMOS_KEY and
 // DOCUMENT_COSMOS_DATABASE (`leyyo_test` by default); skipped otherwise. Each run creates a container of
@@ -40,6 +41,12 @@ const create: DocumentSuiteFactory = async (name) => {
 describe.skipIf(endpoint === undefined)(
   'cosmos',
   () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/document-cosmos',
+      target:
+        'Azure Cosmos DB emulator (mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview)',
+      kind: 'emulator',
+    });
     documentSuite(2, create);
     // The store has no unique indexes: the suite checks that it refuses them.
     documentUniqueSuite(2, 5, create);

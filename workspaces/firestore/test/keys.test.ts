@@ -3,11 +3,17 @@ import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { documents } from '@leyyo/document';
 import { DocumentFirestore, type FirestoreCollection } from '@leyyo/document-firestore';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // What only the Firestore store does; against the emulator of FIRESTORE_EMULATOR_HOST.
 const emulatorHost = testTool.envOf('FIRESTORE')['emulatorHost'];
 
 describe.skipIf(emulatorHost === undefined)('keys and native queries', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/document-firestore',
+    target: 'Firestore emulator (gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators)',
+    kind: 'emulator',
+  });
   let col: FirestoreCollection;
 
   beforeAll(async () => {

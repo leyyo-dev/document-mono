@@ -17,6 +17,7 @@ import {
 } from '@leyyo/document';
 import { DocumentMongodb, DocumentMongodbConfig } from '@leyyo/document-mongodb';
 import { mongodb } from '@leyyo/document-mongodb/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 /** Options that are never used to reach a server. */
 const OPTIONS = { url: 'mongodb://127.0.0.1:1', database: 'x' };
@@ -207,6 +208,11 @@ const database = env['database'] ?? 'leyyo_test';
 const DOCUMENTS = 200_000;
 
 describe.skipIf(url === undefined)('the server stops a query on a real server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/document-mongodb',
+    target: 'MongoDB 8 (mongo:8)',
+    kind: 'container',
+  });
   const name = `limits_${String(process.pid)}_${String(Date.now())}`;
   let filler: DocumentMongodb | undefined;
 

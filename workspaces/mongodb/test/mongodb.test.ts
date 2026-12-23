@@ -6,6 +6,7 @@ import {
   type DocumentSuiteFactory,
 } from '@leyyo/document-testing';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when DOCUMENT_MONGODB_URL is set (a replica set, for transactions), with
 // DOCUMENT_MONGODB_DATABASE (`leyyo_test` by default); skipped otherwise. Each run writes to a collection
@@ -32,6 +33,11 @@ const create: DocumentSuiteFactory = async (name) => {
 describe.skipIf(url === undefined)(
   'mongodb',
   () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/document-mongodb',
+      target: 'MongoDB 8 (mongo:8)',
+      kind: 'container',
+    });
     documentSuite(2, create);
     documentUniqueSuite(2, 5, create);
   },

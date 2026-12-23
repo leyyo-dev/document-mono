@@ -7,6 +7,7 @@ import {
   type DocumentSuiteFactory,
 } from '@leyyo/document-testing';
 import { DocumentCouchbase } from '@leyyo/document-couchbase';
+import { vitestKit } from '@leyyo/test/vitest';
 import { CouchbaseSql } from '../src/sql.ts';
 
 // Runs against a real server when DOCUMENT_COUCHBASE_URL is set (e.g. ly-couchbase:
@@ -56,6 +57,11 @@ const create: DocumentSuiteFactory = async (name) => {
 describe.skipIf(url === undefined)(
   'couchbase',
   () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/document-couchbase',
+      target: 'Couchbase Server 8.0.3 (couchbase/server:8.0.3)',
+      kind: 'container',
+    });
     documentSuite(2, create);
     // The store has no unique indexes: the suite checks that it refuses them.
     documentUniqueSuite(2, 5, create);
