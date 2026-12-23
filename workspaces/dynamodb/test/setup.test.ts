@@ -6,6 +6,9 @@ import { documents, DocumentUnavailableError } from '@leyyo/document';
 import * as driver from '@leyyo/document-dynamodb';
 import {
   DOCUMENT_DYNAMODB_CONFIG,
+  DOCUMENT_DYNAMODB_DEFAULT_INDEX_FILL_SEGMENT_COUNT,
+  DOCUMENT_DYNAMODB_DEFAULT_INDEX_REFRESH_MS,
+  DOCUMENT_DYNAMODB_DEFAULT_INDEX_WAIT_MS,
   DocumentDynamodb,
   DocumentDynamodbConfig,
 } from '@leyyo/document-dynamodb';
@@ -68,6 +71,32 @@ describe('setup without a server', () => {
         roleArn: 'arn:aws:iam::1:role/store',
         roleSessionName: 'orders',
       });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test('[document-t296] the waits and the fill width of the indexes are read from DOCUMENT_DYNAMODB_INDEX_*; their defaults without them', () => {
+    const defaults = DocumentDynamodb.create('plain').configure(DOCUMENT_DYNAMODB_CONFIG).attach();
+    vi.stubEnv('DOCUMENT_DYNAMODB_TUNED_INDEX_WAIT_MS', '900000');
+    vi.stubEnv('DOCUMENT_DYNAMODB_TUNED_INDEX_REFRESH_MS', '15000');
+    vi.stubEnv('DOCUMENT_DYNAMODB_TUNED_INDEX_FILL_SEGMENT_COUNT', '16');
+    try {
+      const tuned = DocumentDynamodb.create('tuned').configure(DOCUMENT_DYNAMODB_CONFIG).attach();
+      config.load({ sources: [envSource()] });
+      testMatch.like(tuned.$leyyo.options(), {
+        indexWaitMs: 900_000,
+        indexRefreshMs: 15_000,
+        indexFillSegmentCount: 16,
+      });
+      // A quarter of a minute and the 5 s of a write under way.
+      assert.equal(tuned.indexes.settleMs, 20_000);
+      testMatch.like(defaults.$leyyo.options(), {
+        indexWaitMs: DOCUMENT_DYNAMODB_DEFAULT_INDEX_WAIT_MS,
+        indexRefreshMs: DOCUMENT_DYNAMODB_DEFAULT_INDEX_REFRESH_MS,
+        indexFillSegmentCount: DOCUMENT_DYNAMODB_DEFAULT_INDEX_FILL_SEGMENT_COUNT,
+      });
+      assert.equal(defaults.indexes.settleMs, 65_000);
     } finally {
       vi.unstubAllEnvs();
     }

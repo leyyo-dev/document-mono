@@ -14,7 +14,13 @@ const endpoint = testTool.envOf('DOCUMENT_DYNAMODB')['endpoint'];
 
 const create: DocumentSuiteFactory = async (name) => {
   const store = DocumentDynamodb.create(name.replaceAll('_', '-'))
-    .configure({ endpoint: endpoint ?? '', region: 'local', tablePrefix: 'leyyo_test_' })
+    .configure({
+      endpoint: endpoint ?? '',
+      region: 'local',
+      tablePrefix: 'leyyo_test_',
+      // A new index settles for indexRefreshMs before it is filled (a minute by default).
+      indexRefreshMs: 20,
+    })
     .native({ credentials: { accessKeyId: 'local', secretAccessKey: 'local' } })
     .attach();
   await store.connect();

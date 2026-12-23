@@ -73,6 +73,9 @@ open throws `leyyo.document.not-open`.
   `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` and `_SESSION_TOKEN`, a `_PROFILE`, a `_ROLE_ARN` (with
   `_ROLE_SESSION_NAME`, `_EXTERNAL_ID`) or a `_WEB_IDENTITY_TOKEN_FILE`; without them the SDK's
   default chain, or a provider of `.native({ credentials })`.
+- `DOCUMENT_DYNAMODB_INDEX_WAIT_MS` (`indexWaitMs`, 600000), `DOCUMENT_DYNAMODB_INDEX_REFRESH_MS`
+  (`indexRefreshMs`, 60000) and `DOCUMENT_DYNAMODB_INDEX_FILL_SEGMENT_COUNT`
+  (`indexFillSegmentCount`, 8) tune the indexes; see "Indexes" below (document-t296).
 - `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS` (`connectTimeoutMs`, 5000 by default) and
   `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS` (`requestTimeoutMs`, 30000 by default) go to the SDK's
   HTTP handler as `connectionTimeout` and `requestTimeout` (with `throwOnRequestTimeout`); `0`
@@ -170,22 +173,40 @@ form that sorts as numbers do, `b:0` / `b:1`. A counter whose `value` is indexed
 written back under its CAS instead of being added to on the server.
 
 `ensureIndex` creates the index, waits until it is `ACTIVE` (`indexWaitMs`, 10 minutes; past it
-`DocumentTimeoutError`, and the next call goes on), gives the documents written before their
-copies (a scan of the whole table, a conditional write per document) and then marks the index
-ready in an item of the table (`leyyo.indexes…`, longer than any document key; no query returns
-it). Queries use an index only once it is ready, so a half-filled one never hides documents. An
-index that exists with the same fields is left alone (one `DescribeTable`); one of the same name
-with other fields is `leyyo.document.dynamodb.index-differs`. DynamoDB builds one index of a table
-at a time: calls for the same table run one after the other, and a table that is busy is asked
-again until `indexWaitMs`.
+`DocumentTimeoutError`, and the next call goes on; `0` waits without a limit), lets it settle,
+gives the documents written before their copies and then marks the index ready in an item of the
+table (`leyyo.indexes…`, longer than any document key; no query returns it). Queries use an index
+only once it is ready, so a half-filled one never hides documents. An index that exists with the
+same fields is left alone (one `DescribeTable` and one read); one of the same name with other
+fields is `leyyo.document.dynamodb.index-differs`. DynamoDB builds one index of a table at a time:
+calls for the same table run one after the other, and a table that is busy is asked again until
+`indexWaitMs`.
 
 - A store reads a table's indexes (`DescribeTable`, and the ready item when it has indexes) on its
   first read or write of the table and again every `indexRefreshMs` (60 s), so the role needs
-  `dynamodb:DescribeTable`; `ensureIndex` also needs `dynamodb:UpdateTable`.
-- A process that was already writing when another one created an index writes without its copies
-  until it reads the indexes again, and those documents are missing from the index. Create indexes
-  before the writers start (a migration does), or run `collection.fillIndexes()` afterwards: it
-  writes the copies of every document again.
+  `dynamodb:DescribeTable`; `ensureIndex` also needs `dynamodb:UpdateTable`. No write pays for the
+  indexes beyond that.
+- **Settling: an index may be created while other processes write** (document-t293,
+  document-t294). A process that was already writing learns a new index only when it reads the
+  indexes again, up to `indexRefreshMs` later, and writes without the copies until then. So
+  `ensureIndex` fills a new index only once `indexRefreshMs` and the allowance of a write under
+  way (the same again, at least 100 ms and at most 5 s) have passed since it first saw the index:
+  65 s by default, counted while DynamoDB builds the index, so a large table pays nothing extra
+  and a small one waits about a minute, once per index. By then every writer copies the paths
+  itself, the fill reaches everything written before, and only then readers use the index.
+  - Every process that writes a table runs with the same `indexRefreshMs` as the one that creates
+    its indexes (or a shorter one); the wait is measured with the creator's.
+  - A write that takes longer than that from reading the indexes to its answer (retries of a
+    throttled table) reads them again and, when an index came in between, writes its copies itself
+    under the document's CAS (document-t295). What is left: a process that dies in that moment, or
+    a write that DynamoDB applied after its caller had already given up on it;
+    `collection.fillIndexes()` writes the copies of every document again.
+- **The fill** reads the table in `indexFillSegmentCount` parallel segments (8; 1 to 64), each
+  page by page, and writes only the documents whose copies differ, each under its CAS, which stays
+  as it is: a document that changes in between is read again, never overwritten (document-t297,
+  document-t298). More segments fill a large table faster and use more of its capacity at once; a
+  segment that fails stops the others and fails the call, and the next call starts the fill again
+  (document-t300).
 - An index made by other code (its keys are not `ix.…` attributes) is never used and never
   touched.
 
@@ -206,24 +227,27 @@ server's certificate verified, in every environment, through the transport polic
 
 ## Environment variables
 
-| Key                                         | Type                 | Default    | Secret | Aliases                                         |
-| ------------------------------------------- | -------------------- | ---------- | ------ | ----------------------------------------------- |
-| `DOCUMENT_DYNAMODB_REGION`                  | text \| undefined    | (optional) |        | `AWS_REGION`                                    |
-| `DOCUMENT_DYNAMODB_ACCESS_KEY_ID`           | text \| undefined    | (optional) | yes    |                                                 |
-| `DOCUMENT_DYNAMODB_SECRET_ACCESS_KEY`       | text \| undefined    | (optional) | yes    |                                                 |
-| `DOCUMENT_DYNAMODB_SESSION_TOKEN`           | text \| undefined    | (optional) | yes    |                                                 |
-| `DOCUMENT_DYNAMODB_PROFILE`                 | text \| undefined    | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_ROLE_ARN`                | text \| undefined    | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_ROLE_SESSION_NAME`       | text \| undefined    | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_EXTERNAL_ID`             | text \| undefined    | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_WEB_IDENTITY_TOKEN_FILE` | text \| undefined    | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_ENDPOINT`                | text \| undefined    | (optional) |        | `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL` |
-| `DOCUMENT_DYNAMODB_TABLE_PREFIX`            | text \| undefined    | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_SCAN_LIMIT`              | integer \| undefined | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_EAGER`                   | boolean \| undefined | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_INSECURE_REASON`         | text \| undefined    | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS`      | integer              | `5000`     |        |                                                 |
-| `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`      | integer              | `30000`    |        |                                                 |
+| Key                                          | Type                 | Default    | Secret | Aliases                                         |
+| -------------------------------------------- | -------------------- | ---------- | ------ | ----------------------------------------------- |
+| `DOCUMENT_DYNAMODB_REGION`                   | text \| undefined    | (optional) |        | `AWS_REGION`                                    |
+| `DOCUMENT_DYNAMODB_ACCESS_KEY_ID`            | text \| undefined    | (optional) | yes    |                                                 |
+| `DOCUMENT_DYNAMODB_SECRET_ACCESS_KEY`        | text \| undefined    | (optional) | yes    |                                                 |
+| `DOCUMENT_DYNAMODB_SESSION_TOKEN`            | text \| undefined    | (optional) | yes    |                                                 |
+| `DOCUMENT_DYNAMODB_PROFILE`                  | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_ROLE_ARN`                 | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_ROLE_SESSION_NAME`        | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_EXTERNAL_ID`              | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_WEB_IDENTITY_TOKEN_FILE`  | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_ENDPOINT`                 | text \| undefined    | (optional) |        | `AWS_ENDPOINT_URL_DYNAMODB`, `AWS_ENDPOINT_URL` |
+| `DOCUMENT_DYNAMODB_TABLE_PREFIX`             | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_SCAN_LIMIT`               | integer \| undefined | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_EAGER`                    | boolean \| undefined | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_INSECURE_REASON`          | text \| undefined    | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS`       | integer              | `5000`     |        |                                                 |
+| `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`       | integer              | `30000`    |        |                                                 |
+| `DOCUMENT_DYNAMODB_INDEX_WAIT_MS`            | integer              | `600000`   |        |                                                 |
+| `DOCUMENT_DYNAMODB_INDEX_REFRESH_MS`         | integer              | `60000`    |        |                                                 |
+| `DOCUMENT_DYNAMODB_INDEX_FILL_SEGMENT_COUNT` | integer              | `8`        |        |                                                 |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -235,14 +259,15 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                            | Message                                                                       |
-| ----------------------------------------------- | ----------------------------------------------------------------------------- |
-| `leyyo.document.dynamodb.no-groups`             | DynamoDB groups nothing; the base does                                        |
-| `leyyo.document.dynamodb.invalid-index`         | DynamoDB cannot make the index "<index>" of the collection "<collection>"     |
-| `leyyo.document.dynamodb.index-differs`         | The index "<index>" of the collection "<collection>" exists with another key  |
-| `leyyo.document.dynamodb.transaction-too-large` | A transaction of the DynamoDB store "<store>" holds more than 100 documents   |
-| `leyyo.document.dynamodb.not-loaded`            | The AWS SDK of DynamoDB is loaded when a DynamoDB store opens                 |
-| `leyyo.document.not-open`                       | The DynamoDB client of the store "<store>" exists once the store is connected |
+| Code                                            | Message                                                                                                   |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `leyyo.document.dynamodb.no-groups`             | DynamoDB groups nothing; the base does                                                                    |
+| `leyyo.document.dynamodb.invalid-index`         | DynamoDB cannot make the index "<index>" of the collection "<collection>"                                 |
+| `leyyo.document.dynamodb.index-differs`         | The index "<index>" of the collection "<collection>" exists with another key                              |
+| `leyyo.document.dynamodb.invalid-fill-segments` | The DynamoDB store "<store>" cannot fill the indexes of the collection "<collection>" in <count> segments |
+| `leyyo.document.dynamodb.transaction-too-large` | A transaction of the DynamoDB store "<store>" holds more than 100 documents                               |
+| `leyyo.document.dynamodb.not-loaded`            | The AWS SDK of DynamoDB is loaded when a DynamoDB store opens                                             |
+| `leyyo.document.not-open`                       | The DynamoDB client of the store "<store>" exists once the store is connected                             |
 
 ## Literals
 

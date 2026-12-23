@@ -328,6 +328,39 @@ await orders.find({
 document-t281, document-t282, document-t283, document-t284, document-t285, document-t286,
 document-t287, document-t288, document-t289
 
+## A DynamoDB index created while the service writes (2026-12-23, todo document-292)
+
+**Situation.** Ten pods write orders; a migration task adds an index on `owner.id`. The pods
+learn of it a moment later, and whatever they write in between has no key for the index. A query
+through it would silently miss those orders, on a table too large to fill one document at a time.
+
+**In NestJS.** The team stops the writers for the change, or backfills by hand afterwards and
+hopes nothing was written during the backfill.
+
+**What Leyyo offers.** `ensureIndex` lets a new index settle before it fills it: it waits until
+every writing process has read the table's indexes again (`indexRefreshMs`, a minute, and a few
+seconds for writes under way), fills the table in parallel segments under each document's CAS,
+and only then lets queries use the index. No write pays for it.
+
+```ts
+// DOCUMENT_DYNAMODB_INDEX_REFRESH_MS=60000 in every process of the table
+// DOCUMENT_DYNAMODB_INDEX_FILL_SEGMENT_COUNT=16 for a large table
+await orders.ensureIndex({ name: 'ix_orders_owner', fields: ['owner.id'] });
+```
+
+**What it brings.**
+
+- An index can be added to a live table: queries scan until it holds every document, then use it.
+- No cost on writes: no extra read, no transaction around each write; one check of the clock.
+- A fill that is as wide as the table allows (`indexFillSegmentCount`), writes only the documents
+  that need it and never overwrites a concurrent change.
+- The waits and the width are settings (`DOCUMENT_DYNAMODB_INDEX_WAIT_MS`, `_INDEX_REFRESH_MS`,
+  `_INDEX_FILL_SEGMENT_COUNT`), not code.
+- The price is stated: a new index takes at least 65 s by default, even on an empty table.
+
+**document-u303** document-t293, document-t294, document-t295, document-t296, document-t297,
+document-t298, document-t299, document-t300
+
 ## "This e-mail is taken" as the error of its field (2026-11-26)
 
 **Situation.** A sign-up form must say "this e-mail is already taken" under the e-mail field. A

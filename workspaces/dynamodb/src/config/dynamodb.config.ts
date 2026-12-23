@@ -36,16 +36,28 @@ export interface DocumentDynamodbOptions extends DocumentOptions, AwsCredentials
   /**
    * The longest `ensureIndex` waits for a global secondary index to become active, in
    * milliseconds; DynamoDB builds one from the whole table, which takes minutes on a large one.
-   * Past it the call fails with `DocumentTimeoutError`, and calling it again goes on waiting.
-   * 600000 (10 minutes) when missing.
+   * Past it the call fails with `DocumentTimeoutError`, and calling it again goes on waiting; `0`
+   * waits without a limit. `DOCUMENT_DYNAMODB_DEFAULT_INDEX_WAIT_MS` (600000, 10 minutes) when
+   * missing.
    */
   readonly indexWaitMs?: number | undefined;
   /**
    * How long the store keeps what it read of a table's indexes (`DescribeTable`), in
-   * milliseconds: a process learns an index made by another one within this time. 60000 when
-   * missing.
+   * milliseconds: a process learns an index made by another one within this time, and `0` reads
+   * them on every call. A new index is filled only once this time and the allowance for a write
+   * under way (the same again, at most 5 s) have passed since `ensureIndex` first saw it, so
+   * `ensureIndex` of a new index takes at least that long; every process that writes a table runs
+   * with the same value. `DOCUMENT_DYNAMODB_DEFAULT_INDEX_REFRESH_MS` (60000) when missing.
    */
   readonly indexRefreshMs?: number | undefined;
+  /**
+   * The segments of the table that a fill of the indexes (`ensureIndex` of a new index,
+   * `fillIndexes()`) scans and writes at once, from 1 to
+   * `DOCUMENT_DYNAMODB_MAX_INDEX_FILL_SEGMENT_COUNT` (64); each has one request under way. More
+   * fill a large table faster and use more of its capacity at once.
+   * `DOCUMENT_DYNAMODB_DEFAULT_INDEX_FILL_SEGMENT_COUNT` (8) when missing.
+   */
+  readonly indexFillSegmentCount?: number | undefined;
   /**
    * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback an `http://` `endpoint` is refused unless the store has
    * `insecure: { reason }`.
@@ -63,6 +75,24 @@ export const DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS = 5000;
  * answer.
  */
 export const DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+
+/** The default of `indexWaitMs`: 10 minutes. */
+export const DOCUMENT_DYNAMODB_DEFAULT_INDEX_WAIT_MS = 600_000;
+
+/** The default of `indexRefreshMs`: 1 minute. */
+export const DOCUMENT_DYNAMODB_DEFAULT_INDEX_REFRESH_MS = 60_000;
+
+/** The default of `indexFillSegmentCount`: 8 segments of a table at once. */
+export const DOCUMENT_DYNAMODB_DEFAULT_INDEX_FILL_SEGMENT_COUNT = 8;
+
+/** The most `indexFillSegmentCount` takes: 64 segments at once. */
+export const DOCUMENT_DYNAMODB_MAX_INDEX_FILL_SEGMENT_COUNT = 64;
+
+/**
+ * The longest allowance for a write that was under way when a new index settles, on top of
+ * `indexRefreshMs`: 5 seconds. A write that takes longer writes its copies again itself.
+ */
+export const DOCUMENT_DYNAMODB_MAX_INDEX_WRITE_GRACE_MS = 5000;
 
 /**
  * The config of a DynamoDB store, `DOCUMENT_DYNAMODB_*`, read only when a store uses it
@@ -105,6 +135,20 @@ export class DocumentDynamodbConfig
   /** `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`: 30000 by default, `0` for none. A tuning field. */
   @Field('leyyo.core.Integer')
   requestTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS;
+  /**
+   * `DOCUMENT_DYNAMODB_INDEX_WAIT_MS`: 600000 by default, `0` for no limit. A tuning field.
+   */
+  @Field('leyyo.core.Integer')
+  indexWaitMs = DOCUMENT_DYNAMODB_DEFAULT_INDEX_WAIT_MS;
+  /**
+   * `DOCUMENT_DYNAMODB_INDEX_REFRESH_MS`: 60000 by default, `0` to read the indexes on every call.
+   * The same in every process that writes a table. A tuning field.
+   */
+  @Field('leyyo.core.Integer')
+  indexRefreshMs = DOCUMENT_DYNAMODB_DEFAULT_INDEX_REFRESH_MS;
+  /** `DOCUMENT_DYNAMODB_INDEX_FILL_SEGMENT_COUNT`: 8 by default, 1 to 64. A tuning field. */
+  @Field('leyyo.core.Integer')
+  indexFillSegmentCount = DOCUMENT_DYNAMODB_DEFAULT_INDEX_FILL_SEGMENT_COUNT;
   /** `DOCUMENT_DYNAMODB_INSECURE_REASON`: the exception from the transport policy, with its reason. */
   @Field(TransportInsecureConfig)
   @Sealed()

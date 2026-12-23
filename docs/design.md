@@ -501,9 +501,53 @@ equality on its partition key is a `Query` on it instead of a scan.
   `UpdateTable` (another process, or the table updating) are waited out by the same loop.
 - **What a store knows.** `DescribeTable` (and the marker when the table has indexes of the
   driver) on the first use of a table, kept for `indexRefreshMs` (60 s). Every write needs it, to
-  know the paths to copy. A writer that has not yet seen a new index writes no copies for it:
-  documented, with `fillIndexes()` as the repair; closing that window would need every writer to
-  read the table's description on every write.
+  know the paths to copy. A writer that has not yet seen a new index writes no copies for it; the
+  next point closes that window.
+- **The stale writer (document-292, 2026-12-23; the choice is the agent's).** A process that read
+  a table's indexes before another one created an index writes without the copies (a `Put`
+  replaces the item, so it also drops copies that were there; a counter step leaves an old one)
+  until its state is `indexRefreshMs` old. A fill that ran before such a write would leave its
+  document out of an index that readers trust. Weighed:
+  - _A version stamp in the marker item that writers check._ A write can only be conditional on
+    another item inside `TransactWriteItems`: every write becomes a transaction of two items
+    (twice the write units, 100 items shared with the caller's transaction, conflicts between
+    all writers of a table on one item). Reading the marker before each write instead costs a
+    read per write and still leaves the gap between the read and the write. Refused: a cost on
+    every write, for something that happens once per index.
+  - _Fill twice, once at `ACTIVE` and once a refresh later._ The first fill adds nothing the
+    second does not do, and doubles the reads of a large table.
+  - _Chosen: settle, then fill once._ The creator remembers when it first saw the index (after
+    its `UpdateTable`, or the first `DescribeTable` that shows it; the monotonic clock of its own
+    process, so no clock of another machine is compared) and fills only `settleMs` later:
+    `indexRefreshMs`, after which no writer holds a state read before the index existed, plus an
+    allowance for a write built on such a state to land (`indexRefreshMs` again, at least 100 ms,
+    at most `DOCUMENT_DYNAMODB_MAX_INDEX_WRITE_GRACE_MS`, 5 s). The state cache is on the
+    monotonic clock too, so a wall clock set back cannot keep a state alive. Writers pay one
+    clock read per write: after its answer, a write whose state is older than `settleMs` reads
+    the indexes again and, when the paths changed, writes the copies of its items under their
+    CAS (`catchUp`; puts, transactions, counter steps).
+  - **What it guarantees.** When the marker names an index, every document written by a process
+    that keeps `indexRefreshMs` and gets an answer to its write is in it: written before the
+    fill began (the fill reaches it), or by a writer that knew the index, or caught up by its
+    own writer. Readers never see the index before that.
+  - **What it costs.** `ensureIndex` of a new index takes at least `settleMs` (65 s by default),
+    counted from its creation, so it overlaps the minutes DynamoDB needs to build an index of a
+    large table; an empty table waits the full minute, once per index. A resumed call in another
+    process starts its own `settleMs`. `indexWaitMs` limits only the wait for `ACTIVE`.
+  - **What it does not cover.** Processes with a longer `indexRefreshMs` than the creator's (a
+    rule of the README, not checked: the processes do not know each other); a writer that dies
+    between its late write and its catch-up, or whose write DynamoDB applied after the caller
+    gave up (a timeout). `fillIndexes()` repairs those.
+- **The fill (document-292).** A parallel scan (`Segment` / `TotalSegments`, consistent) with
+  `indexFillSegmentCount` segments at once (8; 1 to 64, else
+  `leyyo.document.dynamodb.invalid-fill-segments`), each sequential, so at most that many
+  requests are under way. An item whose copies are right is not written; one that differs gets a
+  single `UpdateItem` under `cas = :cas` and is read again when it changed, as before. Batching
+  the updates was refused: `BatchWriteItem` has no conditions (it would lose the compare-and-set)
+  and `TransactWriteItems` costs twice the write units and fails all its items on one conflict.
+  The first failing segment stops the others at their next item; the index stays unready and the
+  next call fills again (items already right cost a read only). `indexWaitMs: 0` waits for
+  `ACTIVE` without a limit, as `0` does for the other timers of the settings.
 - **Left out.** Native order and groups; `in` as several queries; the multi-attribute keys of
   global secondary indexes (a third and fourth field); a partial index's conditions (a sparse
   index); deleting an index; `Query` on the table's own key (conditions are on the body, never on

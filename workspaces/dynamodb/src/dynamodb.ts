@@ -45,6 +45,9 @@ import { awsCredentials } from '@leyyo/cloud-aws';
 import { retryTool, type RetryOptions } from '@leyyo/util-retry';
 import {
   DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS,
+  DOCUMENT_DYNAMODB_DEFAULT_INDEX_FILL_SEGMENT_COUNT,
+  DOCUMENT_DYNAMODB_DEFAULT_INDEX_REFRESH_MS,
+  DOCUMENT_DYNAMODB_DEFAULT_INDEX_WAIT_MS,
   DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS,
   DocumentDynamodbConfig,
   type DocumentDynamodbOptions,
@@ -53,13 +56,7 @@ import { dynamodbSdk } from './dynamodb-sdk.ts';
 import { BODY, DynamoExpression, MAX_IN } from './expression.ts';
 import { dynamoIndexKey } from './index-key.ts';
 import { dynamoIndexPlanner } from './index-planner.ts';
-import {
-  DOCUMENT_DYNAMODB_DEFAULT_INDEX_REFRESH_MS,
-  DOCUMENT_DYNAMODB_DEFAULT_INDEX_WAIT_MS,
-  DynamoTableIndexes,
-  INDEX_MARKER,
-  type DynamoTableState,
-} from './table-indexes.ts';
+import { DynamoTableIndexes, INDEX_MARKER, type DynamoTableState } from './table-indexes.ts';
 
 /**
  * The setup of `DocumentDynamodb`: `.configure(...)`, `.native(...)` with the SDK's client config (credentials, retries, ...), `.attach()`.
@@ -214,6 +211,8 @@ export class DocumentDynamodb extends DocumentBase<
     return {
       waitMs: options.indexWaitMs ?? DOCUMENT_DYNAMODB_DEFAULT_INDEX_WAIT_MS,
       refreshMs: options.indexRefreshMs ?? DOCUMENT_DYNAMODB_DEFAULT_INDEX_REFRESH_MS,
+      fillSegmentCount:
+        options.indexFillSegmentCount ?? DOCUMENT_DYNAMODB_DEFAULT_INDEX_FILL_SEGMENT_COUNT,
     };
   });
 
@@ -473,6 +472,18 @@ export class DocumentDynamodb extends DocumentBase<
     } catch (e) {
       throw this._cancelled(e, writes, reads);
     }
+    // A transaction that outlived the indexes it read writes the copies of its items again.
+    for (const [table, state] of states) {
+      const own = writes.filter(
+        (w) => w.op !== 'remove' && (w.collection as DynamoCollection).table === table,
+      );
+      await this._indexes.catchUp(
+        table,
+        own[0]?.collection.name ?? table,
+        state,
+        own.map((w) => w.key),
+      );
+    }
     return result;
   }
 
@@ -665,7 +676,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
 
   protected async writeNew(key: string, value: DocumentValue): Promise<string | undefined> {
     const cas = newCas();
-    const item = await this._item(key, value, cas);
+    const { item, state } = await this._item(key, value, cas);
     try {
       await this.native.send(
         new (dynamodbSdk.get().lib.PutCommand)({
@@ -679,6 +690,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
         ? new DocumentExistsError({ key, collection: this.name })
         : mapError(e, { key, collection: this.name });
     }
+    await this._store.indexes.catchUp(this.table, this.name, state, [key]);
     return cas;
   }
 
@@ -692,7 +704,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
 
   protected async writeUpsert(key: string, value: DocumentValue): Promise<string | undefined> {
     const cas = newCas();
-    const item = await this._item(key, value, cas);
+    const { item, state } = await this._item(key, value, cas);
     await this._call(key, () =>
       this.native.send(
         new (dynamodbSdk.get().lib.PutCommand)({
@@ -701,6 +713,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
         }),
       ),
     );
+    await this._store.indexes.catchUp(this.table, this.name, state, [key]);
     return cas;
   }
 
@@ -732,11 +745,21 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
    * A counter is a document `{ value }`, added to on the server, so it is atomic. When an index
    * covers the path `value`, its copy cannot be computed on the server: the counter is then read
    * and written back under its CAS, again when another caller got in between.
+   * @throws {DocumentNotCounterError} When the document's `value` is not a number.
    */
   protected async writeIncrement(key: string, delta: number, initial: number): Promise<number> {
-    if ((await this._store.indexes.of(this.table)).paths.includes('value')) {
+    const state = await this._store.indexes.of(this.table);
+    if (state.paths.includes('value')) {
       return this._incrementCopied(key, delta, initial);
     }
+    const value = await this._incrementNative(key, delta, initial);
+    // An index on `value` made while the step was under way: its copy follows.
+    await this._store.indexes.catchUp(this.table, this.name, state, [key]);
+    return value;
+  }
+
+  /** A counter step on the server; the counter is made with `initial` when it is missing. */
+  private async _incrementNative(key: string, delta: number, initial: number): Promise<number> {
     for (;;) {
       try {
         const updated = await this.native.send(
@@ -917,10 +940,13 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
    * Creates a global secondary index: the first field is its partition key, the second (when
    * there is one) its sort key; further fields and the index's conditions are left out, since an
    * index only narrows what a query reads. A list index makes nothing (the scan answers those).
-   * It waits until the index is active (`indexWaitMs`), then gives the documents written before
-   * their copies; queries use the index after that.
+   * It waits until the index is active (`indexWaitMs`) and has settled (`indexRefreshMs` and the
+   * allowance of a write under way after the call first saw it: by then every process that writes
+   * the table knows the index), then gives the documents written before their copies; queries use
+   * the index after that. A new index therefore takes at least that long, 65 s by default; an
+   * index that is ready costs one `DescribeTable` and one read.
    * @throws {DeveloperError} `leyyo.document.dynamodb.invalid-index`,
-   * `leyyo.document.dynamodb.index-differs`.
+   * `leyyo.document.dynamodb.index-differs`, `leyyo.document.dynamodb.invalid-fill-segments`.
    * @throws {DocumentTimeoutError} When the index is not active in time; calling again goes on.
    */
   protected async writeIndex(index: DocumentIndex): Promise<void> {
@@ -1047,20 +1073,26 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     };
   }
 
-  /** The item of a document: the key, the body, the CAS and the copies of the indexed paths. */
+  /**
+   * The item of a document: the key, the body, the CAS and the copies of the indexed paths, with
+   * the state of the indexes the copies were made from.
+   */
   private async _item(
     key: string,
     value: DocumentValue,
     cas: string,
-  ): Promise<Record<string, unknown>> {
-    const { paths } = await this._store.indexes.of(this.table);
-    return { ...dynamoIndexKey.copies(value, paths), pk: key, [BODY]: value, cas };
+  ): Promise<{ item: Record<string, unknown>; state: DynamoTableState }> {
+    const state = await this._store.indexes.of(this.table);
+    return {
+      item: { ...dynamoIndexKey.copies(value, state.paths), pk: key, [BODY]: value, cas },
+      state,
+    };
   }
 
   /** Writes the whole body of an existing document, under a CAS when one is given. */
   private async _put(key: string, value: DocumentValue, cas: string | undefined): Promise<string> {
     const next = newCas();
-    const item = await this._item(key, value, next);
+    const { item, state } = await this._item(key, value, next);
     try {
       await this.native.send(
         new (dynamodbSdk.get().lib.PutCommand)({
@@ -1073,6 +1105,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     } catch (e) {
       throw this._failed(e, key);
     }
+    await this._store.indexes.catchUp(this.table, this.name, state, [key]);
     return next;
   }
 
