@@ -441,9 +441,26 @@ Every time setting of a store (`*Ms`) is a whole number of milliseconds from 0 (
   watch: one attached after it is not opened. Not covered: a host that is itself first loaded
   inside a hook (a plain `import()` with no static import of `@leyyo/document` anywhere) has no
   bootstrap hook in that start, so nothing watches. The helper shared by the hosts in
-  `@leyyo/core` is still open (record-39 of leyyo/common-mono). The
-  migrations and seeds of `@leyyo/document-migrate` run at bootstrap on the stores attached by
-  then; a store attached later gets none in that start.
+  `@leyyo/core` is still open (record-39 of leyyo/common-mono).
+- A store attached after `DocumentMigrateHost.migrate` ran (decided by proposal 2026-12-23, by the
+  session that works the todo, not by the user yet; record-39; the same in `@leyyo/sql-migrate`
+  and `@leyyo/search-migrate`). Before, it got no migrations in that start, and when it was
+  attached inside a bootstrap hook it still got its seeds (the seed hook runs last and reads
+  `documents.list()`), on a store that was never migrated. Now `documentStartRuns`
+  (`workspaces/migrate/src/start-runs.ts`, internal) remembers which stores had their pass and
+  runs the rest in the next one, migrations always before seeds: `DocumentSeedHost.seed` (end of
+  bootstrap) first migrates (or checks) what was attached since, so everything attached inside a
+  bootstrap hook is migrated and seeded before the ready stage; `DocumentMigrateHost.migrateLate`
+  and `DocumentSeedHost.seedLate` (`@OnVerify`) do the same for what a ready hook attached, before
+  the application counts as running. A failing step stops the start in each of them, as at
+  bootstrap. The host needs no watch: it compares `documents.list()` with what it ran. Chosen over
+  refusing a late store by a developer error: attaching inside a hook is an allowed setup since
+  `DocumentHost` opens it (above), and a refusal would make importing the migrate package forbid
+  it. While the application runs nothing runs by itself: a schema change in a serving process has
+  no start to fail and nobody waiting for it, so its failure could only be logged while calls
+  already use the store; the application that attaches at runtime calls
+  `documentMigrate.migrate(['--<tech>', name])` and `documentMigrate.seed(...)` itself and handles
+  the error.
 
 ## 8. Connection scope (sql-22 of leyyo/common-mono, 2026-11-28)
 

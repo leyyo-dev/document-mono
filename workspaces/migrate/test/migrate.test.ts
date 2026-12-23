@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { config, connections, Logger, tasks } from '@leyyo/core';
+import { config, connections, Injectable, Logger, OnBootstrap, OnReady, tasks } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { DocumentHost, documents, type DocumentBase } from '@leyyo/document';
 import { DocumentMemory } from '@leyyo/document/testing';
@@ -240,6 +240,97 @@ describe('at start', () => {
       });
     } finally {
       await lifecycle.stop();
+      connections.$testReset();
+    }
+  });
+
+  test('[document-t318] a store attached after the migrate host ran gets its steps in the same start: in a bootstrap hook before the ready stage, in a ready hook at verify, migrations before seeds; a failing one stops the start; at runtime the application runs them', async () => {
+    const order: string[] = [];
+    const seen: { atReady?: string[] } = {};
+    const steps = { isFailing: false };
+    @Injectable()
+    class LateSetup {
+      /** Attaches a store after the migrations of the others ran. */
+      @OnBootstrap({ after: [DocumentMigrateHost] })
+      attach(): void {
+        DocumentMemory.create('boot').configure({}).attach();
+      }
+
+      /** Notes what the bootstrap stage left, and attaches another one. */
+      @OnReady()
+      use(): void {
+        seen.atReady = [...order];
+        DocumentMemory.create('ready').configure({}).attach();
+      }
+    }
+    for (const name of ['main', 'boot', 'ready', 'runtime']) {
+      documentMigrations.define({
+        connection: name,
+        version: 1,
+        name: `bikes-${name}`,
+        up: async (db) => {
+          if (steps.isFailing && name === 'ready') {
+            await db.collection('').ensureCollection();
+          }
+          order.push(`migrate:${name}`);
+          await db.collection('bikes').ensureCollection();
+        },
+      });
+      documentSeeds.define({
+        connection: name,
+        environments: ['test'],
+        version: 1,
+        name: `demo-${name}`,
+        run: async (db) => {
+          order.push(`seed:${name}`);
+          await db.collection('bikes').upsert('bike-1', { name });
+        },
+      });
+    }
+    DocumentMemory.create().configure({}).attach();
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source(
+          { DEPLOY_ENV: 'test', DOCUMENT_MIGRATE_ON_START: 'true', DOCUMENT_SEED_ON_START: 'true' },
+          'env',
+        ),
+      ],
+    });
+    const hosts = [DocumentSeedHost, LateSetup, DocumentMigrateHost, DocumentHost];
+    const lifecycle = testTool.lifecycle(hosts);
+    await lifecycle.start();
+    try {
+      // Migrated and seeded before the first ready hook, the migration first.
+      testMatch.same(seen.atReady, ['migrate:main', 'migrate:boot', 'seed:main', 'seed:boot']);
+      // Attached in a ready hook: done once the start is over; nothing ran twice.
+      testMatch.same(order.slice(4), ['migrate:ready', 'seed:ready']);
+      testMatch.same((await documents.get('ready').collection('bikes').get('bike-1'))?.value, {
+        name: 'ready',
+      });
+      // While the application runs nothing runs by itself; the application asks for it.
+      DocumentMemory.create('runtime').configure({}).attach();
+      await testTool.flush();
+      assert.equal(order.length, 6);
+      await documentMigrate.migrate(['--memory', 'runtime']);
+      assert.equal(order.at(-1), 'migrate:runtime');
+    } finally {
+      await lifecycle.stop();
+      connections.$testReset();
+    }
+    // A late migration that fails stops the start, as one at bootstrap does.
+    documents.$testReset();
+    DocumentMemory.create().configure({}).attach();
+    steps.isFailing = true;
+    const failing = testTool.lifecycle(hosts);
+    try {
+      assert.equal(
+        await testTool.rejectionCodeOf(() => failing.start()),
+        'leyyo.document.invalid-collection',
+      );
+      assert.equal(order.at(-1), 'seed:boot');
+      assert.equal(failing.state, 'failed');
+    } finally {
       connections.$testReset();
     }
   });

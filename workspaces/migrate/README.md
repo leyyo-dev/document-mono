@@ -110,6 +110,14 @@ They open only the stores they have steps for: a store left for its first call (
 "When a store opens") that has no migration or seed stays closed and opens on its first call
 later.
 
+A store attached after the migrations of the start ran gets its steps in the same start: one
+attached inside a bootstrap hook is migrated (or checked) and seeded at the end of bootstrap,
+before the ready stage; one attached inside a ready hook at `verify`, after every ready hook and
+before the application counts as running; its migrations always before its seeds, and a failing
+step stops the start (document-t318). A store attached while the application runs gets nothing by
+itself, because no start is left to fail: the application runs them and handles the error,
+`await documentMigrate.migrate(['--mongodb', 'tenant-7'])`, then `documentMigrate.seed(...)`.
+
 Where the migrations do not run at start (`DOCUMENT_MIGRATE_ON_START` off, and not a task),
 `DocumentMigrateHost` checks them instead (`DOCUMENT_MIGRATE_SHOULD_CHECK`, on by default;
 `documentMigrate.check()` from code): it reads `leyyo_migrations` of every store that has

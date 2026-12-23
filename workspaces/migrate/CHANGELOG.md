@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.16 (2026-12-23)
+
+a Kysely or knex instance attached late resolves; a source attached in a hook gets its migrations and seeds in that start (record-39)
+
 ## 2.0.15 (2026-12-18)
 
 document-migrate: check the history at start where migrations don't run (migrate-29)
