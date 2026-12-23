@@ -111,6 +111,10 @@ const MAX_BATCH_OPERATIONS = 100;
 // The longest id Cosmos DB takes, and the characters it refuses in one.
 const MAX_ID_CHARS = 255;
 const FORBIDDEN = /[/\\?#]/;
+// An internal failure: an answer of the service, or of a gateway in front of it.
+const GATEWAY_FAILED = 500;
+// The header every answer of the service carries, also a failed one.
+const ACTIVITY_HEADER = 'x-ms-activity-id';
 // A store that answers is reached (dsr.10.1): a 503 is a busy moment (a 429), a 500 the store's
 // own failure; only a socket that cannot reach it takes the connection down.
 const BUSY = 503;
@@ -693,8 +697,7 @@ export class CosmosCollection extends DocumentCollection<Container> {
   }
 
   protected async writeNew(key: string, value: DocumentValue): Promise<string | undefined> {
-    const written = await this._call(key, () => this.native.items.create(this.itemOf(key, value)));
-    return written.etag;
+    return this._create(key, value);
   }
 
   protected async writeReplace(
@@ -741,12 +744,12 @@ export class CosmosCollection extends DocumentCollection<Container> {
         }
       }
       try {
-        await this.native.items.create(this.itemOf(key, { value: initial }));
+        await this._create(key, { value: initial });
         return initial;
       } catch (e) {
         // Another caller made the counter first: add to it.
-        if (statusOf(e) !== 409) {
-          throw mapError(e, { key, collection: this.name });
+        if (!(e instanceof DocumentExistsError)) {
+          throw e;
         }
       }
     }
@@ -905,6 +908,48 @@ export class CosmosCollection extends DocumentCollection<Container> {
       return written.etag;
     } catch (e) {
       throw this._failed(e, key);
+    }
+  }
+
+  /**
+   * Creates the item of a new document and gives its ETag. A taken key is 409 on the service
+   * (`DocumentExistsError`, by `mapError`). The Linux emulator (`vnext-preview`, build of
+   * 2026-10-19) answers a taken id with a 500 of its gateway instead, so such an answer is told
+   * apart by a read of the key (`_isTaken`).
+   */
+  private async _create(key: string, value: DocumentValue): Promise<string | undefined> {
+    const params = { key, collection: this.name };
+    try {
+      const written = await this.native.items.create(this.itemOf(key, value));
+      return written.etag;
+    } catch (e) {
+      if (this._isGatewayFailure(e) && (await this._isTaken(key))) {
+        throw new DocumentExistsError(params);
+      }
+      throw mapError(e, params);
+    }
+  }
+
+  /**
+   * Whether an error is a 500 that the Cosmos DB service did not write: every answer of the
+   * service, also a failed one, carries its activity id (`x-ms-activity-id`); the emulator's
+   * gateway leaves it out when it fails itself.
+   */
+  private _isGatewayFailure(e: unknown): boolean {
+    if (statusOf(e) !== GATEWAY_FAILED) {
+      return false;
+    }
+    const answer = e as { activityId?: unknown; headers?: Record<string, unknown> };
+    return answer.activityId === undefined && answer.headers?.[ACTIVITY_HEADER] === undefined;
+  }
+
+  /** Whether the key has a document; a read that fails says no, so the first error comes out. */
+  private async _isTaken(key: string): Promise<boolean> {
+    try {
+      const found = await this._native(key).read<Item>();
+      return found.resource !== undefined;
+    } catch {
+      return false;
     }
   }
 

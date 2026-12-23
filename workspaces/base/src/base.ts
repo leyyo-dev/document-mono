@@ -31,7 +31,7 @@ export interface DocumentCapabilities {
  * or none. Replace and remove take a record read in the same transaction.
  */
 export interface DocumentTransaction {
-  /** Reads a document inside the transaction. */
+  /** Reads a document inside the transaction, with the CAS a read outside it gives. */
   get(collection: DocumentCollection, key: string): Promise<DocumentRecord | undefined>;
   /** Inserts; fails the transaction with `DocumentExistsError` when the key is taken. */
   insert(collection: DocumentCollection, key: string, value: DocumentValue): Promise<void>;

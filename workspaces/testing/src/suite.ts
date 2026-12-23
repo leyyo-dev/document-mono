@@ -679,6 +679,17 @@ export function documentSuite(_file: number, create: DocumentSuiteFactory): void
       assert.ok(!(error instanceof BaseError));
       assert.equal(await col.exists('t5'), false);
     });
+
+    test(`[document-t317] a read of a transaction gives the CAS a read outside it gives`, async (ctx) => {
+      if (!col.store.capabilities.hasTransactions) {
+        ctx.skip();
+      }
+      await col.upsert('c1', { v: 1 });
+      const outside = await col.get('c1');
+      const inside = await col.store.transaction((tx) => tx.get(col, 'c1'));
+      testMatch.same(inside?.value, { v: 1 });
+      assert.equal(inside?.cas, outside?.cas);
+    });
   });
 
   describe(`checks and failures`, () => {

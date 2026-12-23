@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.24 (2026-12-23)
+
+document: Cosmos emulator's 500 for a taken key is DocumentExistsError; a Couchbase transaction read carries its CAS (document-312, record-53)
+
 ## 2.0.23 (2026-12-23)
 
 tests: suites against real servers record their run with vitestKit.useRealRun (site-33)

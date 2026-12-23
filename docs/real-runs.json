@@ -14,15 +14,15 @@
       "kind": "container",
       "date": "2026-12-23",
       "result": "pass",
-      "tests": 52
+      "tests": 53
     },
     {
       "package": "@leyyo/document-cosmos",
       "target": "Azure Cosmos DB emulator (mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview)",
       "kind": "emulator",
       "date": "2026-12-23",
-      "result": "fail",
-      "tests": 41
+      "result": "pass",
+      "tests": 42
     },
     {
       "package": "@leyyo/document-couchdb",
@@ -38,7 +38,7 @@
       "kind": "emulator",
       "date": "2026-12-23",
       "result": "pass",
-      "tests": 42
+      "tests": 43
     },
     {
       "package": "@leyyo/document-dynamodb",
@@ -46,7 +46,7 @@
       "kind": "emulator",
       "date": "2026-12-23",
       "result": "pass",
-      "tests": 55
+      "tests": 56
     },
     {
       "package": "@leyyo/document-couchbase",
@@ -54,7 +54,7 @@
       "kind": "container",
       "date": "2026-12-23",
       "result": "pass",
-      "tests": 39
+      "tests": 40
     }
   ]
 }

@@ -114,6 +114,15 @@ CouchDB has none: it reports `hasTransactions: false`, and `transaction` fails w
 `capabilities.hasTransactions` when it resolves its store. Cosmos DB was here too until section 3
 gave it transactions inside one partition key value.
 
+#### D9. The CAS of a read inside a transaction (2026-12-23, record-53)
+
+`tx.get` gives the record with the CAS a read outside the transaction gives, in every driver: a
+caller compares it with a revision it holds (the transaction view of leyyo/record-mono refuses a
+stale one so). The Couchbase transaction gave the record without it (the SDK's
+`TransactionGetResult` has the CAS; the driver left it out), so every revision looked stale
+there; MongoDB and the buffered transactions always gave it. `document-t317` of the shared suite
+holds it for every driver with transactions.
+
 #### D7. Keys
 
 The base keeps its rule (not empty, at most 250 bytes, any characters). A driver whose store
@@ -208,6 +217,23 @@ transaction could hold two documents, so the driver reported `hasTransactions: f
   no index serves (Cosmos DB answers 400) is `leyyo.document.cosmos.missing-composite-index`, a
   developer error whose `fix` gives the index for the indexing policy; there is no scan path for
   it, since the scan would hide a missing index behind slow, billed reads.
+- **An insert of a taken key on the emulator** (2026-12-23, document-312; decided by Claude). The
+  service answers a create of a taken id with 409 (`DocumentExistsError`). The Linux emulator
+  (`vnext-preview`, build of 2026-10-19) answers it with a 500 of its own gateway (a PostgreSQL
+  error text, `cannot drop portal ... while it is being set up`): no sub status, no error code but
+  `InternalServerError`, and none of the service's headers. Its transactional batch still answers
+  409, so only the single create is hit (`insert`, and the first `increment` of a counter that
+  another caller made meanwhile). Nothing in that answer says "taken", so the driver asks: after
+  a 500 without an activity id (`x-ms-activity-id`, which every answer of the service carries,
+  also a failed one) it reads the key, and a document there makes the error `DocumentExistsError`;
+  a free key, or a read that fails, leaves the 500 as it came (`DocumentStoreError`). A 500 of
+  the service is never read again, so the real path costs nothing more. Refused: matching the
+  emulator's error text (it is PostgreSQL's, and changes with the build); inserting through a
+  batch of one (it changes the write path of the service for a fault of the emulator); reading
+  after every 500 (after a 500 of the service the write may have landed, and the caller's own
+  document would be reported as taken). A proxy in front of the service that answers a 500 of
+  its own after the write landed is the one case left where the caller's own document reads as
+  taken.
 
 ## 4. Collections and indexes are made by their callers
 

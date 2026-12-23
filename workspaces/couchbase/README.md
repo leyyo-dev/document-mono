@@ -84,6 +84,8 @@ open throws `leyyo.document.not-open`.
 - `getMany` reads its keys one by one, at most `DOCUMENT_READ_CONCURRENCY` (32) at once.
 - Transactions use durability `none` by default, which suits a single node; set `majority` on a
   cluster with replicas.
+- A read of a transaction (`tx.get`) gives the document's CAS, the same value `get` gives outside
+  it, so a caller can compare it with a revision it holds.
 - `collection.ensureCollection()` creates the collection in the store's scope and waits until it
   takes requests; queries need an index (a primary one at least), made by `ensureIndex` or a
   command. Run both from a command, never on connect.

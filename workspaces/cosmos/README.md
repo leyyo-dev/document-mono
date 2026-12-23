@@ -128,6 +128,11 @@ open throws `leyyo.document.not-open`.
   account or the emulator. They pass on the Linux emulator
   (`ly-cosmos` of the leyyo catalog, `vnext-preview`, `DOCUMENT_COSMOS_ENDPOINT=http://localhost:38081`, its
   well-known key); not yet on a real account.
+- An insert of a taken key is `DocumentExistsError`, from the 409 of the service. The Linux
+  emulator (`vnext-preview`, build of 2026-10-19) answers a 500 of its gateway instead; the driver
+  tells it apart (a 500 without the service's `x-ms-activity-id`) and reads the key: a document
+  there makes it `DocumentExistsError`, anything else stays the store's failure. See
+  `docs/design.md` section 3.
 
 <!-- lists:start -->
 

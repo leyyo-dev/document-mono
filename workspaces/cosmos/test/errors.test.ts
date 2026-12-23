@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { ServiceUnavailableError } from '@leyyo/core';
 import {
   DocumentConflictError,
+  DocumentExistsError,
   DocumentQuotaError,
   DocumentStoreError,
   DocumentTimeoutError,
@@ -67,5 +68,78 @@ describe('error mapping', () => {
     assert.ok(batchFailed(408) instanceof DocumentTimeoutError);
     assert.ok(batchFailed(449) instanceof DocumentConflictError);
     assert.ok(batchFailed(500) instanceof DocumentStoreError);
+  });
+});
+
+describe('insert of a taken key', () => {
+  /** The write of an insert, as the base calls it. */
+  interface Writer {
+    writeNew(key: string, value: Record<string, unknown>): Promise<string | undefined>;
+  }
+  /** A collection whose container is `container`. */
+  const collectionOf = (container: unknown): Writer => {
+    documents.$testReset();
+    const store = DocumentCosmos.create('taken')
+      .configure({ endpoint: 'http://127.0.0.1:1', database: 'x' })
+      .attach();
+    const collection = store.collection('orders');
+    Object.defineProperty(collection, 'native', { get: () => container });
+    return collection as unknown as Writer;
+  };
+  /** A container whose create fails with `failure` and whose read finds `found`. */
+  const containerOf = (failure: Error, found: unknown): { reads: number; items: unknown } => {
+    const container = {
+      reads: 0,
+      items: { create: () => Promise.reject(failure) },
+      item: () => ({
+        read: () => {
+          container.reads += 1;
+          return found instanceof Error
+            ? Promise.reject(found)
+            : Promise.resolve({ resource: found });
+        },
+      }),
+    };
+    return container;
+  };
+  /** The 500 of the emulator's gateway: no activity id, no header of the service. */
+  const gatewayError = (): Error => Object.assign(sdkError(500), { headers: {} });
+
+  test('[document-t313] 409 is DocumentExistsError without a read', async () => {
+    const container = containerOf(sdkError(409), { id: 'orders:k1' });
+    await assert.rejects(collectionOf(container).writeNew('k1', { a: 1 }), DocumentExistsError);
+    assert.equal(container.reads, 0);
+  });
+
+  test('[document-t314] a 500 without an activity id (the emulator) is DocumentExistsError when the key has a document', async () => {
+    const container = containerOf(gatewayError(), { id: 'orders:k1' });
+    await assert.rejects(collectionOf(container).writeNew('k1', { a: 1 }), DocumentExistsError);
+    assert.equal(container.reads, 1);
+  });
+
+  test('[document-t315] such a 500 comes out as it was when the key is free or the read fails', async () => {
+    for (const found of [undefined, sdkError(500)]) {
+      const failure = gatewayError();
+      const container = containerOf(failure, found);
+      await assert.rejects(collectionOf(container).writeNew('k1', { a: 1 }), (e) => {
+        assert.equal(e, failure);
+        return true;
+      });
+      assert.equal(container.reads, 1);
+    }
+  });
+
+  test('[document-t316] a 500 of the service (with its activity id) is never read again', async () => {
+    for (const failure of [
+      Object.assign(sdkError(500), { activityId: 'a1' }),
+      Object.assign(sdkError(500), { headers: { 'x-ms-activity-id': 'a1' } }),
+    ]) {
+      const container = containerOf(failure, { id: 'orders:k1' });
+      await assert.rejects(collectionOf(container).writeNew('k1', { a: 1 }), (e) => {
+        assert.ok(!(e instanceof DocumentExistsError));
+        return true;
+      });
+      assert.equal(container.reads, 0);
+    }
   });
 });

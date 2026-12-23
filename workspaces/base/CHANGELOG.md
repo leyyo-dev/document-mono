@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.44 (2026-12-23)
+
+document: Cosmos emulator's 500 for a taken key is DocumentExistsError; a Couchbase transaction read carries its CAS (document-312, record-53)
+
 ## 2.0.43 (2026-12-23)
 
 document: a source attached after the host's bootstrap is opened, checked and closed by the host (record-39)

@@ -371,7 +371,12 @@ class CouchbaseTransaction implements DocumentTransaction {
       }
       throw mapError(e, { key, collection: collection.name });
     }
-    const record: DocumentRecord = { key, value: found.content as DocumentValue };
+    // The CAS of the document, as a read outside gives it, so a caller can compare revisions.
+    const record: DocumentRecord = {
+      key,
+      value: found.content as DocumentValue,
+      cas: found.cas.toString(),
+    };
     this._reads.set(record, found);
     return record;
   }

@@ -149,6 +149,11 @@ thrown by the work of `transaction(...)`, even a 503 of another service, comes o
 and leaves the store up. A failed DNS lookup of a `mongodb+srv` URL is unavailable, with the network
 codes of `@leyyo/core` found also in the error's `cause`.
 
+On the Cosmos DB emulator an insert of a taken key is `DocumentExistsError` too (2026-12-23,
+document-312): its preview build answers a 500 instead of the service's 409, which would turn a
+create-if-absent of the application into a store failure on every developer machine; the driver
+checks the key after such an answer, and only after an answer the service itself did not write.
+
 **What it brings.**
 
 - A load spike slows callers down without taking the store out.
