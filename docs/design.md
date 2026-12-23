@@ -213,7 +213,8 @@ transaction could hold two documents, so the driver reported `hasTransactions: f
   transaction.
 - **Sorts** (2026-11-14). The key `k` is the last sort key of every query, as in the other
   drivers, so pages never overlap or skip a document. A sort by a path is then two keys and needs
-  a composite index of the container (the path in its order, then `/k` ascending). A query that
+  a composite index of the container (the path in its order, then `/k` ascending; since
+  2026-12-24 `/k` in the direction of the last path, section 13). A query that
   no index serves (Cosmos DB answers 400) is `leyyo.document.cosmos.missing-composite-index`, a
   developer error whose `fix` gives the index for the indexing policy; there is no scan path for
   it, since the scan would hide a missing index behind slow, billed reads.
@@ -664,7 +665,7 @@ Decided by proposal, by the session that works the todo, not by the user yet.
   edition promises no order beyond the one written. The driver now writes that order out itself
   (`readQuery`), in the same direction, so today's results do not change: a descending order has
   its ties in descending id order, unlike the ascending key of the other stores and of the
-  base's scan path. Ascending after a descending field was refused: it would need a composite
+  base's scan path (until 2026-12-24: section 13 gave every store this direction). Ascending after a descending field was refused: it would need a composite
   index (`field DESC, __name__ ASC`) for a query that single-field indexes serve today.
   - Only `__name__` after the order, as first written, hung the emulator on a query with an
     inequality filter on a field outside the order (the SDK retried a refused query): the
@@ -685,7 +686,9 @@ Decided by proposal, by the session that works the todo, not by the user yet.
   `orderBy` paths (`undefined` for a missing field) and its key; `documentMatcher.position` makes
   it. A find with it gives the documents strictly after that place in the total order of
   section 11, as the store really writes it: the order fields in their directions, then the key
-  ascending, on Firestore's native path the document id in the direction of the last field. Only
+  ascending, on Firestore's native path the document id in the direction of the last field
+  (since 2026-12-24 the key in the direction of the last field everywhere, section 13; the
+  comparisons of the key below turn with it). Only
   with an `orderBy`; with an `offset`, without an order, or with a place that is not one of the
   order it is the developer error `leyyo.document.invalid-after` (`queryCheck.query`). It is the
   contract `@leyyo/record` got the same day (`StoreAfter`), so its document-backed stores hand
@@ -773,3 +776,77 @@ $key)`. SQL++ compares values of different types in the collation order of `ORDE
   sorts keys by UTF-16 code unit on the scan path and compares them by code point in the
   fallback, as the stores do; they differ only for keys with characters outside the BMP next to
   ones in U+E000..U+FFFF.
+
+## 13. The key runs with the order (record-60 of leyyo/common-mono, 2026-12-24)
+
+Decided by proposal (2026-12-24), by the session that works the todo, not by the user yet.
+
+- **The rule.** The key ends the order of a `find` in the direction of its last `orderBy` term,
+  ascending without one: `documentMatcher.keyDirection`, the one place that says it, and
+  `documentMatcher.compareKeys` for the stores that sort in JavaScript. It is Firestore's own
+  rule (section 11) and the one `@leyyo/record` took for its SQL stores and its memory store the
+  day before (`storeMatcher.keyDirection`), so the stores on this layer and the others agree.
+- **Why.** `paths DESC, key ASC` is an order of mixed directions: no index of `(paths, key)` gives
+  it forward or backward, so a descending page sorted everything that matched. With the key in
+  the direction of the last term a descending order is the ascending one reversed, document for
+  document, and the same index read backward is the order. Weighed: a second, descending index
+  per order (twice the writes); leave it (a descending page never served by an index). Of
+  several terms the last one decides; terms in mixed directions are in no single index anyway.
+- **What changed.** Which of two documents with equal order values comes first in an order
+  whose last term is descending: the greater key now, the smaller before. Ascending orders,
+  orders without ties and Firestore's native path are as they were. No option and no
+  deprecation: the old tie order was never a promise a caller could build on other than "total".
+- **Where.**
+  - The base: the sort of a scan and its place comparison (`DocumentCollection.find`, so CouchDB,
+    DynamoDB, the scan path of Firestore and Cosmos DB), the default `compareKeys` of the
+    fallback `_readAfter`, and the memory store's sort and place.
+  - MongoDB: the sort ends with `_id: -1` after a descending last term, and the last branch of
+    the keyset ladder is `_id: { $lt: key }` (`MongoFilter.after`).
+  - Couchbase: `ORDER BY ..., META(d).id DESC` and `META(d).id < $key` (`CouchbaseSql.after`).
+  - Cosmos DB: `ORDER BY ..., c.k DESC`, `c.k < @key`, and the composite index the error
+    names ends with `/k` in the direction of the last path. Cosmos DB serves a composite index in
+    its order and in the exact reverse, so `(path ASC, k ASC)` now serves both directions; a
+    container that has `(path DESC, k ASC)` for the old descending sort gets
+    `leyyo.document.cosmos.missing-composite-index` for it until the index is replaced.
+  - Firestore: nothing in the native path (it had the rule); its fallback `compareKeys` reads
+    `keyDirection` now, and its scan path (the base) no longer differs from its native path.
+  - Groups (`aggregate`) are not touched: the group keys still end an order ascending
+    (`hasGroupOrder`), since no index serves an order of groups.
+- **Plans.**
+  - MongoDB 8 (`ly-mongo`, 2026-12-24; 4 000 documents, 400 matching `t = 'a'`, order `g DESC`,
+    `limit 20`, `skip 40`), index `{ t: 1, g: 1, _id: 1 }`, before → after:
+    `FETCH > SKIP > SORT > IXSCAN forward`, 400 keys → `LIMIT > FETCH > SKIP > IXSCAN backward`,
+    60 keys, no `SORT`. A keyset page from a place inside the ties: `FETCH > SORT > OR > 3 ×
+IXSCAN forward`, 300 keys → `LIMIT > FETCH > SORT_MERGE > 3 × IXSCAN backward`, 21 keys
+    (`SORT_MERGE` merges sorted index scans; it is no blocking sort). Ascending: unchanged,
+    `IXSCAN forward`, 60 keys. document-t334 asserts the plan of the commands the driver sends.
+  - MongoDB, the index `ensureIndex` makes (`{ t: 1, g: 1 }`, no `_id`): `SORT` over the 400
+    matching in both directions, before and after; its entries are in no `_id` order among equal
+    values. So the gain needs an index that ends with `_id`, which `ensureIndex` does not make.
+    Left (not decided here): `ensureIndex` adding `_id` to an index that is not unique and not a
+    list index (and `META().id` on Couchbase), with what it does to an index of that name that
+    exists (MongoDB refuses the same name with other keys; Couchbase's `IF NOT EXISTS` keeps the
+    old one silently).
+  - DynamoDB: no plan to show. The driver orders nothing in the table (`canOrder` is false,
+    section 10 "Order": the sort key orders encoded copies, not in the order of
+    `documentMatcher`), so no `Query` carries the order and `ScanIndexForward` is never set; the
+    rule is the base's sort there. Seen on DynamoDB Local with the shared suite.
+  - Firestore: the native order was already written in one direction (`g DESC, __name__ DESC`),
+    which single-field indexes and one composite index serve; the emulator accepts it, as it
+    accepts every query (it asks for no index at all), so the index statement rests on
+    Firestore's documentation.
+  - Couchbase, Cosmos DB and CouchDB were not run for this change (heavy or not asked). Couchbase
+    and Cosmos DB: the statements are the same code with the direction turned, checked as text
+    (document-t335; document-t125, document-t329); the expected Couchbase plan is the index
+    `(t, g, META().id)` read backward for `g DESC, META(d).id DESC` where it sorted before,
+    not seen. CouchDB sorts on the scan path of the base, which the narrow memory store runs.
+- **Tests.** The shared suite, on the memory store, the narrow memory store (the scan path),
+  MongoDB, the Firestore emulator and DynamoDB Local: document-t330 (descending is ascending
+  reversed; pages by offset and by `after` equal the whole read in both directions, ties cut by
+  every page border; a place whose document is gone) and document-t331 (mixed directions: the
+  last term decides); document-t320 is strict now (one tie order for every store).
+  document-t332 the rule itself, document-t333 MongoDB's ladder, document-t334 MongoDB's plan,
+  document-t335 Couchbase's statement.
+- **Not covered.** The default `compareKeys` of `_readAfter` (a store that sorts but cannot
+  seek, the document of the place gone, a descending last term) has no test of its own: MongoDB
+  reaches that path only with a list or an object in the place.

@@ -18,6 +18,33 @@ const field = (name: string, input: unknown): unknown => ({
 });
 
 describe('MongoDB filter', () => {
+  test('[document-t333] a keyset page compares _id in the direction of the last order term: $gt ascending, $lt descending', () => {
+    const last = (orderBy: Parameters<MongoFilter['after']>[0]): unknown => {
+      const written = new MongoFilter().after(orderBy, {
+        values: orderBy.map(() => 5),
+        key: 'k1',
+      }) as { $and: [unknown, { $or: { $and?: unknown[] }[] }] };
+      // The last branch of the ladder: every term at the place, then the key.
+      return written.$and[1].$or.at(-1)?.$and?.at(-1);
+    };
+    testMatch.same(last([{ path: 'g', direction: 'asc' }]), { _id: { $gt: 'k1' } });
+    testMatch.same(last([{ path: 'g', direction: 'desc' }]), { _id: { $lt: 'k1' } });
+    testMatch.same(
+      last([
+        { path: 'g', direction: 'desc' },
+        { path: 'h', direction: 'asc' },
+      ]),
+      { _id: { $gt: 'k1' } },
+    );
+    testMatch.same(
+      last([
+        { path: 'g', direction: 'asc' },
+        { path: 'h', direction: 'desc' },
+      ]),
+      { _id: { $lt: 'k1' } },
+    );
+  });
+
   test('[document-t247] every condition is an exact $expr: its path never steps into arrays and a comparison checks the type first', () => {
     // The loose match before it only lets MongoDB use an index; the $expr decides.
     testMatch.same(new MongoFilter().filter([{ path: 'a.tags', op: 'eq', values: ['x'] }]), {

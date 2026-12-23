@@ -406,11 +406,11 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
     const where = query.where ?? [];
     const found = [...this.native]
       .filter(([, d]) => documentMatcher.matches(d.value, where))
-      // The key breaks ties, as in every store.
+      // The key breaks ties, in the direction of the last term, as in every store.
       .sort(
         ([ka, a], [kb, b]) =>
           documentMatcher.compare(a.value, b.value, query.orderBy ?? []) ||
-          (ka < kb ? -1 : ka > kb ? 1 : 0),
+          documentMatcher.compareKeys(ka, kb, query.orderBy ?? []),
       );
     // A keyset page: the documents strictly after the place, in the same order.
     const { after } = query;
@@ -419,7 +419,10 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
         ? found
         : found.filter(([key, d]) => {
             const order = documentMatcher.comparePlace(d.value, after, query.orderBy ?? []);
-            return order > 0 || (order === 0 && key > after.key);
+            return (
+              order > 0 ||
+              (order === 0 && documentMatcher.compareKeys(key, after.key, query.orderBy ?? []) > 0)
+            );
           });
     return Promise.resolve(
       documentMatcher

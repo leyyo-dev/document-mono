@@ -244,6 +244,10 @@ memory store always and on the real servers when their keys are set.
   ordered or windowed `aggregate`, so a list read page by page (records with one state, groups
   with one count) never repeats or loses an entry, on the memory store as on the servers
   (document-t319, document-t320; Firestore's own direction in document-t321).
+- A list shown newest first is the same list as oldest first, reversed: the key ends an order in
+  the direction of its last term in every store, so "previous page" of one direction is "next
+  page" of the other, and one index of the order paths and the key serves both (document-t330,
+  document-t331, document-t334).
 
 **document-u15**
 
@@ -490,8 +494,8 @@ for (;;) {
 - A mistake is said at once: `after` without an order, with an `offset`, or with a place of
   another shape is `leyyo.document.invalid-after`.
 
-document-t324, document-t325, document-t326, document-t327, document-t328, document-t329 (no
-use-case id assigned yet)
+document-t324, document-t325, document-t326, document-t327, document-t328, document-t329,
+document-t330, document-t331 (no use-case id assigned yet)
 
 ## At parity with NestJS
 

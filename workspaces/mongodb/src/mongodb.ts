@@ -753,12 +753,14 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       query.after === undefined
         ? conditions
         : { $and: [conditions, builder.after(query.orderBy ?? [], query.after)] };
-    // The key breaks ties, so pages of one order never overlap or skip a document.
+    // The key breaks ties, so pages of one order never overlap or skip a document; in the
+    // direction of the last term, so an index `{ path: 1, _id: 1 }` gives both directions.
     const sort = {
       ...Object.fromEntries(
         (query.orderBy ?? []).map((o) => [o.path, o.direction === 'asc' ? 1 : -1] as const),
       ),
-      _id: 1 as const,
+      _id:
+        documentMatcher.keyDirection(query.orderBy ?? []) === 'asc' ? (1 as const) : (-1 as const),
     };
     const found = await this._call(undefined, () =>
       this.native

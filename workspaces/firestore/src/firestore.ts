@@ -694,7 +694,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
   /** The document ids, by their UTF-8 bytes, in the direction of the last order field. */
   protected override compareKeys(a: string, b: string, orderBy: readonly DocumentOrder[]): number {
     const order = Buffer.compare(Buffer.from(idOf(a)), Buffer.from(idOf(b)));
-    return orderBy.at(-1)?.direction === 'desc' ? -order : order;
+    return documentMatcher.keyDirection(orderBy) === 'asc' ? order : -order;
   }
 
   /**

@@ -120,7 +120,14 @@ open throws `leyyo.document.not-open`.
 - Transactions need a replica set or a sharded cluster; a standalone server refuses them.
 - Sorting follows MongoDB: a list sorts by its least or greatest element, and types sort in BSON
   order.
-- Keyset pages (`after`) are read in the filter: an `$or` ladder over the order fields and `_id`,
+- The sort of a `find` ends with `_id` in the direction of its last field (`{ g: -1, _id: -1 }`),
+  so an index of the conditions' equality fields, the order fields and `_id`, all ascending, is
+  read forward for an ascending page and backward for a descending one, with no `SORT` stage
+  (document-t334). `ensureIndex` makes an index of its fields alone, without `_id`: an ordered
+  find on it sorts the matching documents in memory in both directions; an index that ends with
+  `_id` is made with `collection.native.createIndex` today.
+- Keyset pages (`after`) are read in the filter: an `$or` ladder over the order fields and `_id` (`$gt`, or
+  `$lt` when the last order field is descending; document-t333),
   written in MongoDB's own order (a missing field and `null` are one place, so both are written as
   `{ path: null }`; `$gt` and `$lt` stay inside a type, so the types that sort after or before
   are added by `$type`), behind a range of the first order field (`{ $not: { $lt: value }, $ne:

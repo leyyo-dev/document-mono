@@ -35,6 +35,18 @@ export interface DocumentMatcher {
    */
   compare(a: DocumentValue, b: DocumentValue, orderBy: readonly DocumentOrder[]): number;
   /**
+   * The direction in which the key ends the order of a find: that of the last `orderBy` term
+   * (ascending without one), in every store. So an order of one direction read backward is the
+   * same order reversed, document for document, and an index of the order paths that ends with
+   * the key serves it in both directions.
+   */
+  keyDirection(orderBy: readonly DocumentOrder[]): DocumentOrder['direction'];
+  /**
+   * The order of two keys at the end of the order of a find: by UTF-16 code unit, in the
+   * direction of `keyDirection`. The base's sort of a scan and the memory store end with it.
+   */
+  compareKeys(a: string, b: string, orderBy: readonly DocumentOrder[]): number;
+  /**
    * The place of a document in the order of a query, for the `after` of the next page
    * (`DocumentQuery.after`): its values at the `orderBy` paths (`undefined` for a missing field)
    * and its key. The document must hold the `orderBy` paths: one read with a `select` that leaves
@@ -96,6 +108,15 @@ class DocumentMatcherImpl implements DocumentMatcher {
       }
     }
     return 0;
+  }
+
+  keyDirection(orderBy: readonly DocumentOrder[]): DocumentOrder['direction'] {
+    return orderBy.at(-1)?.direction ?? 'asc';
+  }
+
+  compareKeys(a: string, b: string, orderBy: readonly DocumentOrder[]): number {
+    const [low, high] = this.keyDirection(orderBy) === 'asc' ? [a, b] : [b, a];
+    return low < high ? -1 : low > high ? 1 : 0;
   }
 
   position(

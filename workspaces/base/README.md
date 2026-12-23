@@ -60,9 +60,11 @@ const found = await products.find({
 
 A document is a JSON object; `null`, arrays and plain values are refused
 (`leyyo.document.invalid-value`). The key is the last sort key of every `find`, so pages of one
-order (`offset`, `limit`) never overlap or skip a document (document-t47, document-t125, document-t320); Firestore
-ends a native order with the document id in the direction of its last field (the driver writes it into the query, document-t321;
-so the ties of a descending order come in descending key order there, ascending everywhere else), and Cosmos DB adds the key to every sort (a sort by a path then needs a composite
+order (`offset`, `limit`) never overlap or skip a document (document-t47, document-t125, document-t320). The key runs
+in the direction of the last `orderBy` term, in every store (`documentMatcher.keyDirection`; Firestore's own rule, which the driver
+writes into the query, document-t321): the ties of a descending order come greater key first, a descending read of an order of one
+direction is the ascending read reversed, document for document, and an index of the order paths that ends with the key serves both
+directions without a sort (document-t330, document-t331, document-t334). Cosmos DB adds the key to every sort (a sort by a path then needs a composite
 index of the path and the key; without it the query is
 `leyyo.document.cosmos.missing-composite-index`, whose `fix` names the index). The groups of `aggregate` have the same rule: with an `orderBy`, a `limit` or an
 `offset`, the `groupBy` paths the order does not name end it, ascending, so pages of groups never overlap or skip a group and groups that are
@@ -74,8 +76,7 @@ those of every other call.
 
 A `find` with `after` gives the documents strictly after a place in the order of the query: the
 `orderBy` fields with their directions, then the key, exactly as the store writes that order (the
-key ascending; Firestore's own sort ends with the document id in the direction of the last order
-field). The place is the order values and the key of the last document read;
+key in the direction of the last order field, in every store). The place is the order values and the key of the last document read;
 `documentMatcher.position(record, orderBy)` makes it of a document the caller holds. Nothing that
 happens before the place moves the page: a document that leaves an earlier page (removed, or
 written out of the conditions), the document of the place itself being removed, an insert before

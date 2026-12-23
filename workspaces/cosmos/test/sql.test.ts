@@ -124,10 +124,27 @@ describe('sorts', () => {
     assert.equal(sql.orderBy(undefined), 'ORDER BY c.k ASC');
     assert.equal(
       sql.orderBy([{ path: 'o.n', direction: 'desc' }]),
-      'ORDER BY c["v"]["o"]["n"] DESC, c.k ASC',
+      'ORDER BY c["v"]["o"]["n"] DESC, c.k DESC',
+    );
+    // The key runs with the last path: descending is the reverse of the ascending index, which
+    // Cosmos DB reads backward, so one composite index serves both directions.
+    assert.equal(
+      sql.orderBy([{ path: 'o.n', direction: 'asc' }]),
+      'ORDER BY c["v"]["o"]["n"] ASC, c.k ASC',
+    );
+    assert.equal(
+      sql.orderBy([
+        { path: 'a', direction: 'desc' },
+        { path: 'b', direction: 'asc' },
+      ]),
+      'ORDER BY c["v"]["a"] DESC, c["v"]["b"] ASC, c.k ASC',
     );
     testMatch.same(sql.compositeIndex([{ path: 'o.first_name', direction: 'desc' }]), [
       { path: '/v/o/first_name', order: 'descending' },
+      { path: '/k', order: 'descending' },
+    ]);
+    testMatch.same(sql.compositeIndex([{ path: 'o.first_name', direction: 'asc' }]), [
+      { path: '/v/o/first_name', order: 'ascending' },
       { path: '/k', order: 'ascending' },
     ]);
   });
@@ -146,7 +163,7 @@ describe('sorts', () => {
     ]);
     // Descending: the smaller values, the types before it, and the items without the property.
     testMatch.same(place('desc', 'm'), [
-      `((${x} < @p0 OR IS_NULL(${x}) OR IS_BOOL(${x}) OR IS_NUMBER(${x}) OR NOT IS_DEFINED(${x}))) OR ((${x} = @p0) AND (c.k > @p1))`,
+      `((${x} < @p0 OR IS_NULL(${x}) OR IS_BOOL(${x}) OR IS_NUMBER(${x}) OR NOT IS_DEFINED(${x}))) OR ((${x} = @p0) AND (c.k < @p1))`,
       ['m', 'k1'],
     ]);
     // Null and a missing property are places of their own, the first two.
@@ -156,14 +173,14 @@ describe('sorts', () => {
     );
     assert.equal(
       place('desc', null)[0],
-      `((NOT IS_DEFINED(${x}))) OR ((IS_NULL(${x})) AND (c.k > @p0))`,
+      `((NOT IS_DEFINED(${x}))) OR ((IS_NULL(${x})) AND (c.k < @p0))`,
     );
     assert.equal(
       place('asc', undefined)[0],
       `((IS_NULL(${x}) OR IS_BOOL(${x}) OR IS_NUMBER(${x}) OR IS_STRING(${x}) OR IS_ARRAY(${x}) OR IS_OBJECT(${x}))) OR ((NOT IS_DEFINED(${x})) AND (c.k > @p0))`,
     );
     // Descending, nothing sorts after a missing property but its ties.
-    assert.equal(place('desc', undefined)[0], `((NOT IS_DEFINED(${x})) AND (c.k > @p0))`);
+    assert.equal(place('desc', undefined)[0], `((NOT IS_DEFINED(${x})) AND (c.k < @p0))`);
     assert.equal(
       place('asc', true)[0],
       `((${x} > @p0 OR IS_NUMBER(${x}) OR IS_STRING(${x}) OR IS_ARRAY(${x}) OR IS_OBJECT(${x}))) OR ((${x} = @p0) AND (c.k > @p1))`,

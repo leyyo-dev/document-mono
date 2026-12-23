@@ -701,7 +701,7 @@ export function documentSuite(_file: number, create: DocumentSuiteFactory): void
       );
     });
 
-    test(`[document-t320] a descending order with ties pages without overlap or skip, ties in the order of the key`, async () => {
+    test(`[document-t320] a descending order with ties pages without overlap or skip, ties by the key descending`, async () => {
       for (const [key, r] of [
         ['v:3', 2],
         ['v:1', 2],
@@ -726,14 +726,127 @@ export function documentSuite(_file: number, create: DocumentSuiteFactory): void
         });
         pages.push(...page.map((r) => r.key));
       }
-      // Most stores end the order with the key ascending; Firestore in the direction of the order.
-      const ties = pages.slice(1, 5);
+      // The key ends the order in the direction of its last term, in every store: the ties of a
+      // descending order come greater key first.
+      testMatch.same(pages, ['v:6', 'v:4', 'v:3', 'v:2', 'v:1', 'v:5']);
+    });
+
+    test(`[document-t330] the key ends an order in the direction of its last term: a descending read is the ascending one reversed, and pages by offset and by after equal the whole read in both directions, over ties cut by every page border`, async () => {
+      // Three order values of five documents each, so a page of 4 or 7 is cut inside the ties.
+      const ids = Array.from({ length: 15 }, (_v, i) => `kd:${String(i).padStart(2, '0')}`);
+      // Written in no order of the keys.
+      for (const i of ids.map((_id, n) => (n * 4 + 3) % ids.length)) {
+        await col.upsert(ids[i] ?? '', {
+          t: 'kd',
+          r: Math.floor(i / 5) + 1,
+          w: i % 2 === 0 ? 'a' : 'b',
+        });
+      }
+      const where: DocumentWhere[] = [
+        { path: 't', op: 'eq', values: ['kd'] },
+        { path: 'r', op: 'gte', values: [1] },
+        { path: 'w', op: 'in', values: ['a', 'b'] },
+      ];
+      const whole = async (orderBy: readonly DocumentOrder[]): Promise<string[]> =>
+        (await col.find({ where, orderBy, isConsistent: true })).map((r) => r.key);
+      const cases: (readonly [DocumentOrder[], DocumentOrder[]])[] = [
+        [[{ path: 'r', direction: 'asc' }], [{ path: 'r', direction: 'desc' }]],
+        [
+          [
+            { path: 'r', direction: 'asc' },
+            { path: 'w', direction: 'asc' },
+          ],
+          [
+            { path: 'r', direction: 'desc' },
+            { path: 'w', direction: 'desc' },
+          ],
+        ],
+      ];
+      for (const [ascending, descending] of cases) {
+        const up = await whole(ascending);
+        const down = await whole(descending);
+        testMatch.same([...up].sort(), ids);
+        // Record for record the reverse: the ties too.
+        testMatch.same(down, [...up].reverse());
+        for (const [orderBy, expected] of [
+          [ascending, up],
+          [descending, down],
+        ] as const) {
+          for (const limit of [1, 4, 7]) {
+            const byOffset: string[] = [];
+            for (let offset = 0; offset < ids.length; offset += limit) {
+              const page = await col.find({ where, orderBy, limit, offset, isConsistent: true });
+              byOffset.push(...page.map((r) => r.key));
+            }
+            testMatch.same(byOffset, expected);
+            testMatch.same(await pagedAfter(where, orderBy, limit), expected);
+          }
+        }
+      }
+      // The order itself: ascending by the key among equal values, so descending by it reversed.
+      testMatch.same(await whole([{ path: 'r', direction: 'asc' }]), ids);
+      testMatch.same(await whole([{ path: 'r', direction: 'desc' }]), [...ids].reverse());
+      // A place no document has (its document is gone): descending, the smaller keys of the tie
+      // come after it, then the smaller order values.
+      const gone = await col.find({
+        where,
+        orderBy: [{ path: 'r', direction: 'desc' }],
+        after: { values: [2], key: 'kd:07a' },
+        limit: 4,
+        isConsistent: true,
+      });
       testMatch.same(
-        pages,
-        ties[0] === 'v:1'
-          ? ['v:6', 'v:1', 'v:2', 'v:3', 'v:4', 'v:5']
-          : ['v:6', 'v:4', 'v:3', 'v:2', 'v:1', 'v:5'],
+        gone.map((r) => r.key),
+        ['kd:07', 'kd:06', 'kd:05', 'kd:04'],
       );
+    });
+
+    test(`[document-t331] of several terms in mixed directions the last one says the direction of the key, in pages by offset and by after too`, async () => {
+      // Four documents per pair of order values: the ties of the last term are four keys long.
+      const ids = Array.from({ length: 16 }, (_v, i) => `km:${String(i).padStart(2, '0')}`);
+      const body = (i: number): { t: string; r: number; w: string } => ({
+        t: 'km',
+        r: i < 8 ? 1 : 2,
+        w: i % 8 < 4 ? 'a' : 'b',
+      });
+      for (const i of ids.map((_id, n) => (n * 5 + 2) % ids.length)) {
+        await col.upsert(ids[i] ?? '', body(i));
+      }
+      const where: DocumentWhere[] = [
+        { path: 't', op: 'eq', values: ['km'] },
+        { path: 'r', op: 'gte', values: [1] },
+        { path: 'w', op: 'in', values: ['a', 'b'] },
+      ];
+      const sign = (direction: 'asc' | 'desc'): number => (direction === 'asc' ? 1 : -1);
+      for (const [first, last] of [
+        ['asc', 'desc'],
+        ['desc', 'asc'],
+      ] as const) {
+        const orderBy: DocumentOrder[] = [
+          { path: 'r', direction: first },
+          { path: 'w', direction: last },
+        ];
+        const expected = ids
+          .map((key, i) => ({ key, ...body(i) }))
+          .sort(
+            (a, b) =>
+              sign(first) * (a.r - b.r) ||
+              sign(last) * (a.w < b.w ? -1 : a.w > b.w ? 1 : 0) ||
+              sign(last) * (a.key < b.key ? -1 : 1),
+          )
+          .map((d) => d.key);
+        const whole = (await col.find({ where, orderBy, isConsistent: true })).map((r) => r.key);
+        testMatch.same(whole, expected);
+        for (const limit of [3, 5]) {
+          const byOffset: string[] = [];
+          for (let offset = 0; offset < ids.length; offset += limit) {
+            const page = await col.find({ where, orderBy, limit, offset, isConsistent: true });
+            byOffset.push(...page.map((r) => r.key));
+          }
+          testMatch.same(byOffset, expected);
+          testMatch.same(await pagedAfter(where, orderBy, limit), expected);
+        }
+      }
     });
 
     test(`[document-t324] pages by after hold every document once in the order of the query: over ties, mixed directions, missing and null values`, async () => {
@@ -823,7 +936,7 @@ export function documentSuite(_file: number, create: DocumentSuiteFactory): void
           testMatch.same(await pagedAfter(where, orderBy, limit), whole);
         }
       }
-      // Ascending, the ties come by the key ascending in every store.
+      // Ascending, the ties come by the key ascending in every store (descending: document-t330).
       testMatch.same(await pagedAfter(base, [{ path: 'r', direction: 'asc' }], 5), ids);
     });
 

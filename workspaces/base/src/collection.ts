@@ -281,18 +281,22 @@ export abstract class DocumentCollection<N = unknown> {
         orderBy,
         rest,
       );
-      // The key breaks ties, so pages of one order never overlap or skip a document.
+      // The key breaks ties, in the direction of the last term, so pages of one order never
+      // overlap or skip a document.
       found.sort(
         (a, b) =>
           documentMatcher.compare(a.value, b.value, orderBy) ||
-          (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+          documentMatcher.compareKeys(a.key, b.key, orderBy),
       );
       const kept =
         after === undefined
           ? found
           : found.filter((r) => {
               const order = documentMatcher.comparePlace(r.value, after, orderBy);
-              return order > 0 || (order === 0 && r.key > after.key);
+              return (
+                order > 0 ||
+                (order === 0 && documentMatcher.compareKeys(r.key, after.key, orderBy) > 0)
+              );
             });
       return projected(documentMatcher.window(kept, query.offset, query.limit));
     });
@@ -434,12 +438,16 @@ export abstract class DocumentCollection<N = unknown> {
   /**
    * The order of two keys as the store sorts them at the end of an ordered `readQuery` of this
    * order, for a keyset page the base reads past the place (`canSeek` false) when the document
-   * of the place is gone: by code point, ascending, whatever the order, by default.
+   * of the place is gone: by code point, in the direction of the last order term
+   * (`documentMatcher.keyDirection`), by default.
    * @see Unicode
    */
   protected compareKeys(a: string, b: string, orderBy: readonly DocumentOrder[]): number {
-    // Ascending after every order; a store that ends its order otherwise reads the last term.
-    return orderBy.length === 0 ? 0 : Buffer.compare(Buffer.from(a), Buffer.from(b));
+    if (orderBy.length === 0) {
+      return 0;
+    }
+    const order = Buffer.compare(Buffer.from(a), Buffer.from(b));
+    return documentMatcher.keyDirection(orderBy) === 'asc' ? order : -order;
   }
 
   /** Whether the store runs this query of groups itself; true when left out. */

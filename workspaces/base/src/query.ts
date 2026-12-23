@@ -189,8 +189,8 @@ export interface DocumentQuery {
   /**
    * A keyset page: only the documents strictly after this place in the total order of the query,
    * which is the `orderBy` terms in their directions and then the key, exactly as the store
-   * writes that order (the key ascending; Firestore's own sort ends with it in the direction of
-   * the last term). A loop that hands each page the place of its last document reads every
+   * writes that order (the key in the direction of the last term, in every store:
+   * `documentMatcher.keyDirection`). A loop that hands each page the place of its last document reads every
    * document that stays once, whatever is written or removed in between. Only with an `orderBy`,
    * never with an `offset`. A store that can seek reads from the place itself; elsewhere the base
    * reads in the order of the query past the place (`DocumentCollection.find`).

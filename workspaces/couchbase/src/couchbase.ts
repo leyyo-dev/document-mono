@@ -571,10 +571,11 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
 
   protected async readQuery(query: DocumentQuery): Promise<DocumentRecord[]> {
     const sql = new CouchbaseSql('d');
-    // The key breaks ties, so pages of one order never overlap or skip a document.
+    // The key breaks ties, so pages of one order never overlap or skip a document; in the
+    // direction of the last term, so one index of the paths and the id gives both directions.
     const order = [
       ...(query.orderBy ?? []).map((o) => `${sql.path(o.path)} ${o.direction.toUpperCase()}`),
-      'META(d).id ASC',
+      `META(d).id ${documentMatcher.keyDirection(query.orderBy ?? []).toUpperCase()}`,
     ];
     const statement = [
       // The CAS as a string: a number of JSON loses the low digits of the 64-bit value.

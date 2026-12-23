@@ -72,7 +72,10 @@ open throws `leyyo.document.not-open`.
 - `DocumentCouchbaseConfig` reads `DOCUMENT_COUCHBASE_URL`, `_USERNAME`, `_PASSWORD` (a secret),
   `_BUCKET`, `_SCOPE` (`_default`) and `_SCAN_LIMIT`; the SDK reads no variable of its own.
   `.native(...)` takes the SDK's connect options and the durability of transactions.
+- The `ORDER BY` of a `find` ends with `META(d).id` in the direction of its last field
+  (`g DESC, META(d).id DESC`), as in every store.
 - Keyset pages (`after`) are read in the statement: `(a > $v) OR (a = $v AND META(d).id > $key)`
+  (`META(d).id < $key` when the last order field is descending; document-t335)
   and so on per order field, for every value (SQL++ compares across types in the order it sorts
   by); a missing field and `null` are written as `IS MISSING`, `IS NULL` and `IS VALUED`, the two
   places before every value. An index of the conditions' equality fields, the order fields in

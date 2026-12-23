@@ -55,6 +55,30 @@
       "date": "2026-12-23",
       "result": "pass",
       "tests": 40
+    },
+    {
+      "package": "@leyyo/document-mongodb",
+      "target": "MongoDB 8 (mongo:8)",
+      "kind": "container",
+      "date": "2026-12-24",
+      "result": "pass",
+      "tests": 63
+    },
+    {
+      "package": "@leyyo/document-firestore",
+      "target": "Firestore emulator (gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators)",
+      "kind": "emulator",
+      "date": "2026-12-24",
+      "result": "pass",
+      "tests": 53
+    },
+    {
+      "package": "@leyyo/document-dynamodb",
+      "target": "DynamoDB Local (amazon/dynamodb-local:latest)",
+      "kind": "emulator",
+      "date": "2026-12-24",
+      "result": "pass",
+      "tests": 65
     }
   ]
 }

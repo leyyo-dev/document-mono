@@ -1,5 +1,6 @@
 import { DeveloperError } from '@leyyo/core';
 import {
+  documentMatcher,
   queryCheck,
   type DocumentAfter,
   type DocumentAny,
@@ -45,7 +46,8 @@ export class MongoFilter {
   }
 
   /**
-   * The documents strictly after a place in the sort `{ ...orderBy, _id: 1 }`, as a filter beside
+   * The documents strictly after a place in the sort `{ ...orderBy, _id }` (`_id` in the direction of the last
+   * term, `documentMatcher.keyDirection`), as a filter beside
    * the conditions: an `$or` ladder with one branch per term (the terms before it at the place,
    * this one beyond it), then `_id`. Written in the order MongoDB sorts by:
    *
@@ -70,7 +72,8 @@ export class MongoFilter {
       }
       same.push({ [order.path]: value === null ? null : { $eq: value } });
     }
-    branches.push({ $and: [...same, { _id: { $gt: after.key } }] });
+    const beyondKey = documentMatcher.keyDirection(orderBy) === 'asc' ? '$gt' : '$lt';
+    branches.push({ $and: [...same, { _id: { [beyondKey]: after.key } }] });
     const ladder = branches.length === 1 ? (branches[0] ?? {}) : { $or: branches };
     const bound = this._bound(orderBy[0], after.values[0] ?? null);
     return bound === undefined ? ladder : { $and: [bound, ladder] };

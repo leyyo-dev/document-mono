@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.48 (2026-12-24)
+
+the key ends an ordered find in the direction of the last order term in every document store (record-60)
+
 ## 2.0.47 (2026-12-23)
 
 keyset pages: after on DocumentQuery, native on MongoDB, Couchbase, Firestore and Cosmos DB (record-60)

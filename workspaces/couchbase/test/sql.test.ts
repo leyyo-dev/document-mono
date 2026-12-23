@@ -59,3 +59,29 @@ describe('list operators as SQL++', () => {
     testMatch.same(sql.parameters, { p0: ['k', 'j'], p1: ['k'] });
   });
 });
+
+describe('keyset pages as SQL++', () => {
+  test('[document-t335] a keyset page compares the id in the direction of the last order term', () => {
+    const last = (orderBy: Parameters<CouchbaseSql['after']>[0]): string => {
+      const sql = new CouchbaseSql('d');
+      const text = sql.after(orderBy, { values: orderBy.map(() => 5), key: 'k1' });
+      return text.slice(text.lastIndexOf('META'));
+    };
+    assert.match(last([{ path: 'g', direction: 'asc' }]), /^META\(d\)\.id > \$p\d+\)\)$/);
+    assert.match(last([{ path: 'g', direction: 'desc' }]), /^META\(d\)\.id < \$p\d+\)\)$/);
+    assert.match(
+      last([
+        { path: 'g', direction: 'desc' },
+        { path: 'h', direction: 'asc' },
+      ]),
+      /^META\(d\)\.id > /,
+    );
+    assert.match(
+      last([
+        { path: 'g', direction: 'asc' },
+        { path: 'h', direction: 'desc' },
+      ]),
+      /^META\(d\)\.id < /,
+    );
+  });
+});

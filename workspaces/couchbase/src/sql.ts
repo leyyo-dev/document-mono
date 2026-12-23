@@ -1,4 +1,5 @@
 import {
+  documentMatcher,
   queryCheck,
   type DocumentAfter,
   type DocumentAny,
@@ -78,7 +79,8 @@ export class CouchbaseSql {
   }
 
   /**
-   * The documents strictly after a place in the order `ORDER BY <orderBy>, META(d).id ASC`: one
+   * The documents strictly after a place in the order `ORDER BY <orderBy>, META(d).id` (the id in the
+   * direction of the last term, `documentMatcher.keyDirection`): one
    * branch per term (the terms before it at the place, this one beyond it), then the key. SQL++
    * compares values of different types in the collation order of `ORDER BY` (a number is below
    * every string, a string below every array), so `>` and `<` follow the sort for every valued
@@ -117,7 +119,8 @@ export class CouchbaseSql {
       );
     }
     const id = this._alias === undefined ? 'META().id' : `META(${this._alias}).id`;
-    branches.push(and([...same, `${id} > ${this.value(after.key)}`]));
+    const beyondKey = documentMatcher.keyDirection(orderBy) === 'asc' ? '>' : '<';
+    branches.push(and([...same, `${id} ${beyondKey} ${this.value(after.key)}`]));
     return branches.map((b) => `(${b})`).join(' OR ');
   }
 

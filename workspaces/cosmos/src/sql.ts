@@ -1,5 +1,6 @@
 import { DeveloperError } from '@leyyo/core';
 import {
+  documentMatcher,
   queryCheck,
   type DocumentAfter,
   type DocumentAny,
@@ -59,18 +60,21 @@ export class CosmosSql {
   }
 
   /**
-   * The sort of a query: its paths, then the key, so pages of one order never overlap or skip a
-   * document; without paths the key alone. A sort by a path takes two keys, which Cosmos DB serves
-   * only from a composite index of the container (`compositeIndex`).
+   * The sort of a query: its paths, then the key in the direction of the last path
+   * (`documentMatcher.keyDirection`), so pages of one order never overlap or skip a document;
+   * without paths the key alone. A sort by a path takes two keys, which Cosmos DB serves only from
+   * a composite index of the container (`compositeIndex`), in its order or in the exact reverse:
+   * the index of an ascending sort serves the descending one too.
    */
   orderBy(orderBy: readonly DocumentOrder[] | undefined): string {
     const keys = (orderBy ?? []).map((o) => `${this.path(o.path)} ${o.direction.toUpperCase()}`);
-    return `ORDER BY ${[...keys, `c.${KEY} ASC`].join(', ')}`;
+    const direction = documentMatcher.keyDirection(orderBy ?? []).toUpperCase();
+    return `ORDER BY ${[...keys, `c.${KEY} ${direction}`].join(', ')}`;
   }
 
   /**
-   * The items strictly after a place in the sort of `orderBy(...)` (the paths, then the key
-   * ascending): one branch per path (the paths before it at the place, this one beyond it), then
+   * The items strictly after a place in the sort of `orderBy(...)` (the paths, then the key in
+   * the direction of the last path): one branch per path (the paths before it at the place, this one beyond it), then
    * the key. Cosmos DB compares values of different types as undefined, so the types that sort
    * after or before the value's own (undefined, null, booleans, numbers, strings, lists, objects,
    * in that order) are added by their type checks. The place holds scalars only (`isSeekable`).
@@ -95,7 +99,8 @@ export class CosmosSql {
             : `${x} = ${bound}`,
       );
     }
-    branches.push(and([...same, `c.${KEY} > ${this.value(after.key)}`]));
+    const beyondKey = documentMatcher.keyDirection(orderBy) === 'asc' ? '>' : '<';
+    branches.push(and([...same, `c.${KEY} ${beyondKey} ${this.value(after.key)}`]));
     return branches.map((b) => `(${b})`).join(' OR ');
   }
 
@@ -108,7 +113,9 @@ export class CosmosSql {
   }
 
   /**
-   * The composite index a sort by paths needs: each path in its order, then the key ascending.
+   * The composite index a sort by paths needs: each path in its order, then the key in the direction
+   * of the last path. Cosmos DB reads a composite index in its order and in the exact reverse, so
+   * the one named for an ascending sort (`path ASC, k ASC`) is the one a descending sort needs.
    */
   compositeIndex(orderBy: readonly DocumentOrder[]): CosmosIndexPath[] {
     // Checked paths are letters, digits and _, which index paths take as they are.
@@ -117,7 +124,10 @@ export class CosmosSql {
         path: `/${[BODY, ...queryCheck.path(o.path)].join('/')}`,
         order: o.direction === 'asc' ? 'ascending' : 'descending',
       })),
-      { path: `/${KEY}`, order: 'ascending' },
+      {
+        path: `/${KEY}`,
+        order: documentMatcher.keyDirection(orderBy) === 'asc' ? 'ascending' : 'descending',
+      },
     ];
   }
 

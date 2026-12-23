@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-24)
+
+the key ends an ordered find in the direction of the last order term in every document store (record-60)
+
 ## 2.0.26 (2026-12-23)
 
 ranges raised
