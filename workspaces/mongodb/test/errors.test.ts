@@ -6,13 +6,17 @@ import { testTool } from '@leyyo/core/testing';
 import { DocumentTimeoutError, DocumentUnavailableError, documents } from '@leyyo/document';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
 import { mongodb } from '@leyyo/document-mongodb/sdk';
-import { mongodbSdk } from '../src/mongodb-sdk.ts';
 
-// The store maps the driver's errors once it loaded the driver (on the first open of a store);
-// some of these tests map errors without opening one.
+// The store maps the driver's errors once it loaded the driver, on the first open of a store. A
+// store that cannot open at a closed port loads it, in the sources and in the built package alike.
 beforeAll(async () => {
-  await mongodbSdk.load();
-});
+  const closed = DocumentMongodb.create('closed-port')
+    .configure({ url: 'mongodb://127.0.0.1:1', database: 'x' })
+    .native({ serverSelectionTimeoutMS: 200 })
+    .attach();
+  await assert.rejects(closed.connect(), DocumentUnavailableError);
+  documents.$testReset();
+}, 30_000);
 
 afterEach(() => {
   vi.restoreAllMocks();

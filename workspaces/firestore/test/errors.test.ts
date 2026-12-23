@@ -10,13 +10,16 @@ import {
   documents,
 } from '@leyyo/document';
 import { DocumentFirestore } from '@leyyo/document-firestore';
-import { firestoreSdk } from '../src/firestore-sdk.ts';
 
-// The driver maps the SDK's errors once it loaded the SDK (on the first open of a store); these
-// tests map errors without opening one.
+// The driver maps the SDK's errors once it loaded the SDK, on the first open of a store. A store
+// that cannot open at a closed port loads it, in the sources and in the built package alike.
 beforeAll(async () => {
-  await firestoreSdk.load();
-});
+  const closed = DocumentFirestore.create('closed-port')
+    .configure({ projectId: 'x', emulatorHost: '127.0.0.1:1', pingTimeoutMs: 200 })
+    .attach();
+  await assert.rejects(closed.connect(), DocumentUnavailableError);
+  documents.$testReset();
+}, 30_000);
 
 afterEach(() => {
   documents.$testReset();

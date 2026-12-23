@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.32 (2026-12-23)
+
+tests: the suite passes against the built packages (test:dist)
+
 ## 2.0.31 (2026-12-23)
 
 ranges raised

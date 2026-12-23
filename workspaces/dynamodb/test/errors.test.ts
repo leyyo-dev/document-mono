@@ -11,13 +11,17 @@ import {
   documents,
 } from '@leyyo/document';
 import { DocumentDynamodb } from '@leyyo/document-dynamodb';
-import { dynamodbSdk } from '../src/dynamodb-sdk.ts';
 
-// The tests of unprocessed keys stand in for an open store; the SDK it would have loaded is loaded
-// here.
+// The tests of unprocessed keys stand in for an open store, which would have loaded the SDK. A
+// store that cannot open at a closed port loads it, in the sources and in the built package alike.
 beforeAll(async () => {
-  await dynamodbSdk.load();
-});
+  const closed = DocumentDynamodb.create('closed-port')
+    .configure({ region: 'local', endpoint: 'http://127.0.0.1:1' })
+    .native({ maxAttempts: 1 })
+    .attach();
+  await assert.rejects(closed.connect(), DocumentUnavailableError);
+  documents.$testReset();
+}, 30_000);
 
 afterEach(() => {
   documents.$testReset();

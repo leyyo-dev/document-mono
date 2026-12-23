@@ -9,13 +9,17 @@ import {
 } from '@leyyo/document';
 import { DocumentCouchbase } from '@leyyo/document-couchbase';
 import { couchbase } from '@leyyo/document-couchbase/sdk';
-import { couchbaseSdk } from '../src/couchbase-sdk.ts';
 
-// The driver maps the SDK's errors once it loaded the SDK (on the first open of a store); these
-// tests map errors without opening one.
+// The driver maps the SDK's errors once it loaded the SDK, on the first open of a store. A store
+// that cannot open at a closed port loads it, in the sources and in the built package alike.
 beforeAll(async () => {
-  await couchbaseSdk.load();
-});
+  const closed = DocumentCouchbase.create('closed-port')
+    .configure({ url: 'couchbase://127.0.0.1:1', username: 'x', bucket: 'x' })
+    .native({ timeouts: { bootstrapTimeout: 500 } })
+    .attach();
+  await assert.rejects(closed.connect(), DocumentUnavailableError);
+  documents.$testReset();
+}, 30_000);
 
 afterEach(() => {
   documents.$testReset();
