@@ -14,6 +14,8 @@ export class FlakyMemory extends DocumentMemory {
   isDropped = false;
   /** Holds the next open until it settles, so first calls surely meet while it opens. */
   openGate: Promise<void> | undefined;
+  /** How many times the open ran to its end. */
+  opens = 0;
 
   static override create(name?: string): DocumentMemorySetup {
     return new DocumentMemorySetup(name, (settings, n) => new FlakyMemory(n, settings), undefined);
@@ -37,7 +39,8 @@ export class FlakyMemory extends DocumentMemory {
     const gate = this.openGate;
     this.openGate = undefined;
     await gate;
-    return super.open();
+    await super.open();
+    this.opens += 1;
   }
 
   protected override sendPing(): Promise<void> {

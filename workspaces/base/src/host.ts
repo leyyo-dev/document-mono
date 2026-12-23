@@ -5,10 +5,13 @@ import {
   type ConnectionSpec,
   logger,
   OnBootstrap,
+  OnReady,
   OnShutdown,
+  OnVerify,
   type HookCall,
   healthChecks,
 } from '@leyyo/core';
+import { documentAttachWatch } from './attach-watch.ts';
 import { DocumentUnavailableError } from './errors/document-unavailable.error.ts';
 import { documents } from './pool.ts';
 import type { DocumentBase } from './base.ts';
@@ -28,11 +31,18 @@ export const DOCUMENT_CLOSE_TIMEOUT_MS = 8_000;
  * Puts the document stores into the lifecycle: an eager store opens at bootstrap, any other on its
  * first call; all close at shutdown.
  * Every store gets a non-critical health check, `document-<name>`, through `healthChecks` of
- * `@leyyo/core`; it runs once the application plugs a health package into the core. Joins the
- * application when the package is imported; never call it yourself.
+ * `@leyyo/core`; it runs once the application plugs a health package into the core. A store
+ * attached after `connect` ran (inside a bootstrap hook that runs after it, or while the
+ * application runs) joins the same way as it is attached. Joins the application when the package
+ * is imported; never call it yourself.
  */
 @Injectable()
 export class DocumentHost {
+  /** The starts of the stores attached after `connect`, not waited for yet. */
+  private _late: Promise<unknown>[] = [];
+  /** Whether the start still waits for the late ones (`connectLate` at `verify` has not run). */
+  private _isStarting = true;
+
   /**
    * Attaches the setups left without `.attach()` and reads the config of every store (a wrong
    * config stops the start, opened or not), then opens the eager stores (`.configure({ eager: true
@@ -45,6 +55,12 @@ export class DocumentHost {
   async connect(): Promise<void> {
     documents.$leyyo.verify();
     const list = documents.list();
+    // From here on a store joins as it is attached (record-39).
+    this._late = [];
+    this._isStarting = true;
+    documentAttachWatch.watch((c) => {
+      this._startLate(c);
+    });
     // Read and checked at start, also for a store that opens later.
     list.forEach((c) => c.$leyyo.options());
     const specs = list.map((c) => {
@@ -54,6 +70,60 @@ export class DocumentHost {
     });
     await connections.startAll(specs);
     this._registerChecks();
+  }
+
+  /**
+   * Waits for the stores attached after `connect` (inside a bootstrap or a ready hook): the
+   * config of each was read as it was attached, and an eager one opens then. A wrong config or an
+   * eager required store that cannot open stops the start here, as in `connect`. Runs at
+   * `ready` and again at `verify`, after every ready hook; one attached later still opens on its
+   * first call (an eager one at once, its failure logged as an error).
+   * @throws {ConfigLoadError} and the errors of an eager store's open.
+   */
+  @OnReady()
+  @OnVerify()
+  async connectLate(call?: HookCall): Promise<void> {
+    try {
+      while (this._late.length > 0) {
+        const batch = this._late;
+        this._late = [];
+        const failed = (await Promise.allSettled(batch)).find((r) => r.status === 'rejected');
+        if (failed !== undefined) {
+          throw failed.reason;
+        }
+      }
+    } finally {
+      if (call?.stage !== 'ready') {
+        this._isStarting = false;
+      }
+    }
+  }
+
+  /**
+   * Brings a store attached after `connect` into the lifecycle: known to `connections` at
+   * once, so its first call opens it; its config read and an eager one opened in the background,
+   * waited for by `connectLate` during the start and logged as an error after it.
+   */
+  private _startLate(store: DocumentBase): void {
+    const spec = this._specOf(store, false);
+    store.$leyyo.setConnection(connections.register(spec));
+    this._registerChecks([store]);
+    const starting = Promise.resolve().then(() => {
+      store.$leyyo.options();
+      return connections.start(this._specOf(store));
+    });
+    if (this._isStarting) {
+      // `connectLate` reads the error; this copy keeps one nobody waits for from being unhandled.
+      starting.catch(() => undefined);
+      this._late.push(starting);
+      return;
+    }
+    starting.catch((e: unknown) => {
+      log.error('A document store attached after the start failed', e, {
+        store: store.name,
+        driver: store.tech,
+      });
+    });
   }
 
   /**
@@ -73,6 +143,8 @@ export class DocumentHost {
             DOCUMENT_CLOSE_TIMEOUT_MS,
             limit === undefined || !(limit.timeoutMs > 0) ? Infinity : limit.timeoutMs,
           );
+    documentAttachWatch.unwatch();
+    this._late = [];
     connections.stop('document');
     // A close builds nothing: a setup left without .attach() was never started.
     const list = documents.$leyyo.attached();
@@ -124,7 +196,7 @@ export class DocumentHost {
   }
 
   /** How `connections` opens a store, and when (its direction, whether it is eager). */
-  private _specOf(store: DocumentBase): ConnectionSpec {
+  private _specOf(store: DocumentBase, isEager = store.$leyyo.isEager()): ConnectionSpec {
     return {
       area: 'document',
       name: store.name,
@@ -133,13 +205,13 @@ export class DocumentHost {
       unavailable: () =>
         new DocumentUnavailableError({ connection: store.name, driver: store.tech, op: 'down' }),
       direction: store.direction,
-      isEager: store.$leyyo.isEager(),
+      isEager,
     };
   }
 
   /** A non-critical check per store, `document-<name>`, registered once per process. */
-  private _registerChecks(): void {
-    for (const connection of documents.list()) {
+  private _registerChecks(list: readonly DocumentBase[] = documents.list()): void {
+    for (const connection of list) {
       const name = `document-${connection.name}`;
       if (!healthChecks.has(name)) {
         healthChecks.register({

@@ -1,4 +1,5 @@
 import { dataSourcePools, DeveloperError, type DataSourcePool } from '@leyyo/core';
+import { documentAttachWatch } from './attach-watch.ts';
 import type { DocumentBase } from './base.ts';
 import { documentHooks, type DocumentHook } from './hooks.ts';
 
@@ -13,6 +14,10 @@ export type DocumentPool = DataSourcePool<DocumentBase, DocumentHook>;
 export const documents: DocumentPool = dataSourcePools.create<DocumentBase, DocumentHook>({
   hooks: documentHooks,
   resetKey: 'leyyo.document.documents',
+  // One attached after the host started joins the lifecycle too (record-39).
+  onAdd: (store) => {
+    documentAttachWatch.added(store);
+  },
   errors: {
     notFound: (name) =>
       new DeveloperError(

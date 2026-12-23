@@ -397,6 +397,27 @@ Every time setting of a store (`*Ms`) is a whole number of milliseconds from 0 (
   `DOCUMENT_MONGODB_EAGER` / `DOCUMENT_COUCHBASE_EAGER` through their fallback; their own key wins.
 - The migrations and seeds of `@leyyo/document-migrate` that run at start open only the stores they
   have steps for.
+- A store attached after `DocumentHost.connect` ran (decided 2026-12-23, record-39, the agent's own
+  decision, the same design as `SqlHost` of sql-mono and `RecordStoreHost` of record-mono): the
+  host opens what is attached late, instead of the application declaring `before: [DocumentHost]` on
+  its hook (which works, and stays allowed). Before, such a store was never registered with
+  `connections`, had no health check, was never opened when eager, and its first call failed as
+  unavailable. The pool tells the host of every attach through `onAdd` of its spec and
+  `documentAttachWatch` (`src/attach-watch.ts`, internal; the host watches from the moment it took its
+  list until its shutdown hook). The host registers it with `connections` in the attach itself and hands the store its `Connection` (`$leyyo.setConnection`, the only way a store reaches its state),
+  so its first call opens it (`ensureOpen`, one shared open) whichever hook uses it first, and
+  gives it its health check; reading its config and `connections.start` (the open of an eager one)
+  run in the background. `DocumentHost.connectLate`, a hook of `ready` and of `verify` (after every
+  ready hook), waits for them and throws the first failure, so a wrong config or an eager required
+  one that cannot open fails the start with its own error, never silently. After `verify` nothing
+  waits: the failure is logged as an error (`A document store attached after the start failed`) and the call fails with it; the next one
+  tries again. The shutdown hook closes everything attached, late ones included, and ends the
+  watch: one attached after it is not opened. Not covered: a host that is itself first loaded
+  inside a hook (a plain `import()` with no static import of `@leyyo/document` anywhere) has no
+  bootstrap hook in that start, so nothing watches. The helper shared by the hosts in
+  `@leyyo/core` is still open (record-39 of leyyo/common-mono). The
+  migrations and seeds of `@leyyo/document-migrate` run at bootstrap on the stores attached by
+  then; a store attached later gets none in that start.
 
 ## 8. Connection scope (sql-22 of leyyo/common-mono, 2026-11-28)
 

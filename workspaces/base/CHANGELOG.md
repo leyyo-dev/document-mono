@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.43 (2026-12-23)
+
+document: a source attached after the host's bootstrap is opened, checked and closed by the host (record-39)
+
 ## 2.0.42 (2026-12-18)
 
 Move the pool onto core's dataSourcePools (common-1980)
