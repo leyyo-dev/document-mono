@@ -60,10 +60,13 @@ const found = await products.find({
 
 A document is a JSON object; `null`, arrays and plain values are refused
 (`leyyo.document.invalid-value`). The key is the last sort key of every `find`, so pages of one
-order (`offset`, `limit`) never overlap or skip a document (document-t47, document-t125); Firestore orders by the document id
-last on its own, and Cosmos DB adds the key to every sort (a sort by a path then needs a composite
+order (`offset`, `limit`) never overlap or skip a document (document-t47, document-t125, document-t320); Firestore
+ends a native order with the document id in the direction of its last field (the driver writes it into the query, document-t321;
+so the ties of a descending order come in descending key order there, ascending everywhere else), and Cosmos DB adds the key to every sort (a sort by a path then needs a composite
 index of the path and the key; without it the query is
-`leyyo.document.cosmos.missing-composite-index`, whose `fix` names the index). An error thrown by the work of a transaction rolls it back and
+`leyyo.document.cosmos.missing-composite-index`, whose `fix` names the index). The groups of `aggregate` have the same rule: with an `orderBy`, a `limit` or an
+`offset`, the `groupBy` paths the order does not name end it, ascending, so pages of groups never overlap or skip a group and groups that are
+equal in the order come by their keys (document-t319); without all three the groups come as the store gives them. An error thrown by the work of a transaction rolls it back and
 comes out as it was thrown; errors of the store (its calls on `tx`, the commit) are mapped like
 those of every other call.
 

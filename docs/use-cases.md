@@ -240,6 +240,10 @@ memory store always and on the real servers when their keys are set.
 
 - Fast unit tests with the semantics of production.
 - A new driver is done when it passes the suite.
+- Pages are the same everywhere: the key ends every order of `find` and the group keys every
+  ordered or windowed `aggregate`, so a list read page by page (records with one state, groups
+  with one count) never repeats or loses an entry, on the memory store as on the servers
+  (document-t319, document-t320; Firestore's own direction in document-t321).
 
 **document-u15**
 

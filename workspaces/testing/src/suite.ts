@@ -584,6 +584,121 @@ export function documentSuite(_file: number, create: DocumentSuiteFactory): void
         testMatch.same(isOrdered ? pages : [...pages].sort(), ['p:1', 'p:2', 'p:3', 'p:4']);
       }
     });
+
+    test(`[document-t319] the group keys break ties of an order of groups, so pages of groups never overlap or skip`, async () => {
+      // Written so that no group comes first by its key, neither in the store nor in a scan.
+      for (const [i, [c, s]] of [
+        ['d', 2],
+        ['b', 1],
+        ['d', 1],
+        ['a', 2],
+        ['c', 1],
+        ['b', 2],
+        ['a', 1],
+        ['c', 2],
+      ].entries()) {
+        await col.upsert(`gt:${String(8 - i)}`, { t: 'gt', c, s });
+      }
+      const where = [{ path: 't', op: 'eq', values: ['gt'] }] as const;
+      const values = [{ as: 'lines', fn: 'count' }] as const;
+      const paged = async (
+        groupBy: readonly string[],
+        orderBy: readonly { by: string; direction: 'asc' | 'desc' }[],
+        size: number,
+      ): Promise<unknown[][]> => {
+        const keys: unknown[][] = [];
+        for (let offset = 0; offset < size; offset++) {
+          const page = await col.aggregate({
+            where,
+            groupBy,
+            values,
+            ...(orderBy.length === 0 ? {} : { orderBy }),
+            limit: 1,
+            offset,
+            isConsistent: true,
+          });
+          assert.equal(page.total, size);
+          keys.push(...page.groups.map((g) => [...g.keys]));
+        }
+        return keys;
+      };
+      // Every group has two lines: the order says nothing, the group key says all.
+      testMatch.same(await paged(['c'], [{ by: 'lines', direction: 'desc' }], 4), [
+        ['a'],
+        ['b'],
+        ['c'],
+        ['d'],
+      ]);
+      // The order names one of two group keys: the other one ends it, ascending.
+      testMatch.same(await paged(['c', 's'], [{ by: 'c', direction: 'desc' }], 8), [
+        ['d', 1],
+        ['d', 2],
+        ['c', 1],
+        ['c', 2],
+        ['b', 1],
+        ['b', 2],
+        ['a', 1],
+        ['a', 2],
+      ]);
+      // A window without an order is in the order of the group keys.
+      testMatch.same(await paged(['c'], [], 4), [['a'], ['b'], ['c'], ['d']]);
+      // An order without a window too.
+      const all = await col.aggregate({
+        where,
+        groupBy: ['s', 'c'],
+        values,
+        orderBy: [{ by: 'lines', direction: 'asc' }],
+        isConsistent: true,
+      });
+      testMatch.same(
+        all.groups.map((g) => g.keys),
+        [
+          [1, 'a'],
+          [1, 'b'],
+          [1, 'c'],
+          [1, 'd'],
+          [2, 'a'],
+          [2, 'b'],
+          [2, 'c'],
+          [2, 'd'],
+        ],
+      );
+    });
+
+    test(`[document-t320] a descending order with ties pages without overlap or skip, ties in the order of the key`, async () => {
+      for (const [key, r] of [
+        ['v:3', 2],
+        ['v:1', 2],
+        ['v:5', 1],
+        ['v:4', 2],
+        ['v:2', 2],
+        ['v:6', 3],
+      ] as const) {
+        await col.upsert(key, { t: 'v', r });
+      }
+      const pages: string[] = [];
+      for (let offset = 0; offset < 6; offset += 2) {
+        const page = await col.find({
+          where: [
+            { path: 't', op: 'eq', values: ['v'] },
+            { path: 'r', op: 'gte', values: [1] },
+          ],
+          orderBy: [{ path: 'r', direction: 'desc' }],
+          limit: 2,
+          offset,
+          isConsistent: true,
+        });
+        pages.push(...page.map((r) => r.key));
+      }
+      // Most stores end the order with the key ascending; Firestore in the direction of the order.
+      const ties = pages.slice(1, 5);
+      testMatch.same(
+        pages,
+        ties[0] === 'v:1'
+          ? ['v:6', 'v:1', 'v:2', 'v:3', 'v:4', 'v:5']
+          : ['v:6', 'v:4', 'v:3', 'v:2', 'v:1', 'v:5'],
+      );
+    });
   });
 
   describe(`transactions`, () => {

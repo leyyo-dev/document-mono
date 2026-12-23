@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.46 (2026-12-23)
+
+group pages end their order with the group keys; Firestore writes its implicit order out; the record key ends every ordered find (record-60)
+
 ## 2.0.45 (2026-12-23)
 
 the host uses the core's attach watch (record-39)

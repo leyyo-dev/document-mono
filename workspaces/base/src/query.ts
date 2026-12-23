@@ -205,6 +205,10 @@ export interface DocumentGroupQuery {
   readonly groupBy: readonly string[];
   readonly values: readonly DocumentGroupValue[];
   readonly having?: readonly DocumentHaving[];
+  /**
+   * With an order, a `limit` or an `offset`, the `groupBy` paths the order does not name end it,
+   * ascending: groups that are equal in the order come by their keys, so pages never overlap.
+   */
   readonly orderBy?: readonly DocumentGroupOrder[];
   readonly limit?: number;
   readonly offset?: number;

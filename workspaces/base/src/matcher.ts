@@ -49,6 +49,12 @@ export interface DocumentMatcher {
    * kept by HAVING, sorted and cut to the window, with how many groups match in all.
    */
   group(values: readonly DocumentValue[], query: DocumentGroupQuery): DocumentGroupResult;
+  /**
+   * Whether the groups of the query come in a total order: it has an `orderBy`, a `limit` or an
+   * `offset`. Then the `groupBy` paths the order does not name end it, ascending, in every store,
+   * so groups that are equal in the order never change places between two pages.
+   */
+  hasGroupOrder(query: DocumentGroupQuery): boolean;
 }
 
 class DocumentMatcherImpl implements DocumentMatcher {
@@ -150,10 +156,20 @@ class DocumentMatcherImpl implements DocumentMatcher {
       keys: Object.fromEntries(keys.map((k, i) => [`g${String(i)}`, k])),
       values: Object.fromEntries(query.values.map((v) => [v.as, this._value(docs, v)])),
     })) as DocumentValue[];
-    const orders = (query.orderBy ?? []).map((o) => {
+    const orders: DocumentOrder[] = (query.orderBy ?? []).map((o) => {
       const at = query.groupBy.indexOf(o.by);
       return { path: at === -1 ? `values.${o.by}` : `keys.g${String(at)}`, direction: o.direction };
     });
+    // The group keys name a group, so they end the order: the groups of a scan come in the order
+    // the store gave their first documents, which no store promises.
+    if (this.hasGroupOrder(query)) {
+      const named = new Set(orders.map((o) => o.path));
+      orders.push(
+        ...query.groupBy.flatMap((_p, i): DocumentOrder[] =>
+          named.has(`keys.g${String(i)}`) ? [] : [{ path: `keys.g${String(i)}`, direction: 'asc' }],
+        ),
+      );
+    }
     const having: DocumentCondition[] = (query.having ?? []).map((h) => ({
       path: `values.${h.as}`,
       op: h.op,
@@ -167,6 +183,12 @@ class DocumentMatcherImpl implements DocumentMatcher {
       values: r['values'] as Record<string, number | null>,
     }));
     return { groups, total: found.length };
+  }
+
+  hasGroupOrder(query: DocumentGroupQuery): boolean {
+    return (
+      (query.orderBy ?? []).length > 0 || query.limit !== undefined || query.offset !== undefined
+    );
   }
 
   /** The value at a dotted path, or `MISSING`. */

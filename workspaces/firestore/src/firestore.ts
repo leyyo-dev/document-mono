@@ -70,6 +70,9 @@ export class DocumentFirestoreSetup extends DocumentSetup<
 /** A Firestore filter: the field, the operator and the value. */
 type Filter = readonly [FieldPath, WhereFilterOp, unknown];
 
+// The filters after whose fields Firestore sorts a query when its order does not name them.
+const INEQUALITIES: ReadonlySet<WhereFilterOp> = new Set(['<', '<=', '>', '>=', '!=', 'not-in']);
+
 // The most values Firestore takes in `in` and `array-contains-any`, and in `not-in`.
 const MAX_IN = 30;
 const MAX_NOT_IN = 10;
@@ -709,8 +712,21 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
       return [];
     }
     let q = this._query(query.where ?? []);
-    for (const o of query.orderBy ?? []) {
+    const orderBy = query.orderBy ?? [];
+    for (const o of orderBy) {
       q = q.orderBy(this._path(o.path), o.direction);
+    }
+    // The order Firestore's Standard edition adds by itself, written out, since the Enterprise
+    // edition adds none: the fields of the inequality filters the order does not name, then the
+    // document id, all in the direction of the last field. So pages never overlap or skip a
+    // document on either edition, the ties come as before, and the index that serves the order
+    // is the same one.
+    const last = orderBy.at(-1);
+    if (last !== undefined) {
+      for (const path of this._unordered(query.where ?? [], orderBy)) {
+        q = q.orderBy(this._path(path), last.direction);
+      }
+      q = q.orderBy(firestoreSdk.get().FieldPath.documentId(), last.direction);
     }
     if (query.offset !== undefined) {
       q = q.offset(query.offset);
@@ -874,6 +890,33 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
       q = q.where(field, op, value);
     }
     return q;
+  }
+
+  /**
+   * The paths of the inequality filters that the order does not name, sorted as Firestore sorts
+   * the fields it adds to an order (by their segments).
+   */
+  private _unordered(where: readonly DocumentWhere[], orderBy: readonly DocumentOrder[]): string[] {
+    const named = new Set(orderBy.map((o) => o.path));
+    const paths = new Set(
+      where.flatMap((w) =>
+        'any' in w || 'or' in w || named.has(w.path)
+          ? []
+          : this._filters(w).some(([, op]) => INEQUALITIES.has(op))
+            ? [w.path]
+            : [],
+      ),
+    );
+    return [...paths].sort((a, b) => {
+      const [x, y] = [a.split('.'), b.split('.')];
+      for (let i = 0; i < Math.min(x.length, y.length); i++) {
+        const [p, r] = [x[i] ?? '', y[i] ?? ''];
+        if (p !== r) {
+          return p < r ? -1 : 1;
+        }
+      }
+      return x.length - y.length;
+    });
   }
 
   /** The Firestore filters of a native condition (see `splitWhere`). */

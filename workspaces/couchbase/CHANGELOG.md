@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-23)
+
+group pages end their order with the group keys; Firestore writes its implicit order out; the record key ends every ordered find (record-60)
+
 ## 2.0.26 (2026-12-23)
 
 document: Cosmos emulator's 500 for a taken key is DocumentExistsError; a Couchbase transaction read carries its CAS (document-312, record-53)

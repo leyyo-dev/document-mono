@@ -95,7 +95,14 @@ most a hook's time) and the client's channels are released before the process en
   `matches`, `not-starts`, `not-between`, `undefined`, `not-undefined`, `any`, object keys, a second
   `in` or `array-contains`, ...) runs on the scan path of the base, within the store's scan limit.
 - Firestore sorts only by paths a native condition has (it leaves out documents without the
-  field); other sorts run on the scan path too. It counts natively, and groups natively only the
+  field); other sorts run on the scan path too. A native order is sent whole: after its fields
+  come the fields of the inequality filters it does not name, then the document id
+  (`__name__`), all in the direction of its last field. That is the order the Standard edition
+  adds by itself, so the index of the query is the same one and the ties come as before
+  (descending order: descending id); the Enterprise edition adds none, so there only the written
+  order keeps pages apart (document-t321). The id is the escaped key, so keys with escaped
+  characters sort by their escaped form among ties. A find without `orderBy` is sent as it is:
+  its pages lean on the edition's own order. It counts natively, and groups natively only the
   whole collection with `count` and `avg`: its `sum` gives 0 where the base gives null.
 - `replace` and `patch` write under the update time they read, so a write in between is never
   lost (document-t248); a counter is changed in a transaction.

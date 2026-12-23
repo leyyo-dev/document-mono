@@ -606,12 +606,23 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
       ...query.groupBy.map((p, i) => `${sql.path(p)} AS g${String(i)}`),
       ...query.values.map((v, i) => `${sql.aggregate(v)} AS a${String(i)}`),
     ].join(', ');
+    const ordered = new Set<string>();
     const order = (query.orderBy ?? []).map((o) => {
       const at = query.groupBy.indexOf(o.by);
       const alias =
         at === -1 ? `a${String(query.values.findIndex((v) => v.as === o.by))}` : `g${String(at)}`;
+      ordered.add(alias);
       return `${alias} ${o.direction.toUpperCase()}`;
     });
+    // The group keys name a group, so they end an order or a window: SQL++ gives rows that are
+    // equal in the ORDER BY in any order, and pages of groups would skip or repeat one.
+    if (documentMatcher.hasGroupOrder(query)) {
+      order.push(
+        ...query.groupBy.flatMap((_p, i) =>
+          ordered.has(`g${String(i)}`) ? [] : [`g${String(i)} ASC`],
+        ),
+      );
+    }
     const statement = [
       grouped(sql, select),
       order.length > 0 ? `ORDER BY ${order.join(', ')}` : '',

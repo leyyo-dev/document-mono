@@ -618,3 +618,47 @@ equality on its partition key is a `Query` on it instead of a scan.
   global secondary indexes (a third and fourth field); a partial index's conditions (a sparse
   index); deleting an index; `Query` on the table's own key (conditions are on the body, never on
   the document key; `get` and `getMany` read by key).
+
+## 11. A total order for pages, also of groups (record-60 of leyyo/common-mono, 2026-12-23)
+
+Decided by proposal, by the session that works the todo, not by the user yet.
+
+- **The rule.** A window (`limit`, `offset`) is only as stable as its order is total. `find`
+  already ended every order with the key (MongoDB `_id`, Couchbase `META(d).id`, Cosmos DB
+  `c.id`, the base's sort of a scan). Two gaps were left.
+- **Groups.** An `aggregate` with an `orderBy`, a `limit` or an `offset` ends its order with the
+  `groupBy` paths the order does not name, ascending (`documentMatcher.hasGroupOrder`, one rule
+  for the base and the drivers). The group keys together name a group, so the order is total.
+  - Couchbase: SQL++ `ORDER BY` promises nothing among rows that are equal in it, and the groups
+    of a hash aggregate come in any order; the aliases `g{i}` are appended. On Couchbase 8 the
+    old statement repeated a group and lost another over four pages of one group each
+    (document-t319).
+  - MongoDB: `$sort` is not stable ("if the sort fields have duplicate values, the order of those
+    documents may differ between executions", the fix it names is a unique field at the end);
+    `_id.g{i}` is appended, which is unique after `$group`. Same failure on MongoDB (document-t319).
+  - The base (`documentMatcher.group`, used by the memory store and by every scan: Cosmos DB,
+    CouchDB, DynamoDB, and Firestore except its one whole-collection group) sorted stably over the
+    order in which the scan gave the first document of each group, which no store promises; it
+    appends the keys too. The Cosmos DB driver never groups natively (`canGroup` is false: the
+    store "has no HAVING and sorts no groups", as its code says), so it has no statement of its
+    own to change.
+  - Not only for a window: an order alone gets the keys as well, as `find` always gets the key.
+    An aggregate with none of the three stays unsorted. The cost is one more sort key over
+    groups that are already sorted, never an index.
+- **Firestore.** The Standard edition appends to every order the fields of the inequality filters
+  it does not name and then `__name__`, in the direction of the last order field; the Enterprise
+  edition promises no order beyond the one written. The driver now writes that order out itself
+  (`readQuery`), in the same direction, so today's results do not change: a descending order has
+  its ties in descending id order, unlike the ascending key of the other stores and of the
+  base's scan path. Ascending after a descending field was refused: it would need a composite
+  index (`field DESC, __name__ ASC`) for a query that single-field indexes serve today.
+  - Only `__name__` after the order, as first written, hung the emulator on a query with an
+    inequality filter on a field outside the order (the SDK retried a refused query): the
+    inequality fields have to come before it, as in the implicit order.
+  - Index: the written order equals the implicit one, so Firestore asks for no index it did not
+    ask for before. Checked for the results on the emulator (`ly-firestore-emulator`, same pages
+    with and without the written order, ties and two inequality fields); the emulator asks for
+    no composite index at all, so the index statement rests on Firestore's documentation, not on
+    a run against a real database, and no Enterprise database was at hand.
+  - Left: a native `find` with a window and no `orderBy` is sent without an order (the Standard
+    edition answers in `__name__` order, the Enterprise edition in none it promises).

@@ -811,16 +811,25 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
         in: builder.compare('$$x', h),
       },
     }));
-    const sort = Object.fromEntries(
-      (query.orderBy ?? []).map((o) => {
-        const at = query.groupBy.indexOf(o.by);
-        const field =
-          at === -1
-            ? `a${String(query.values.findIndex((v) => v.as === o.by))}`
-            : `_id.g${String(at)}`;
-        return [field, o.direction === 'asc' ? 1 : -1] as const;
-      }),
-    );
+    const sorts = (query.orderBy ?? []).map((o) => {
+      const at = query.groupBy.indexOf(o.by);
+      const field =
+        at === -1
+          ? `a${String(query.values.findIndex((v) => v.as === o.by))}`
+          : `_id.g${String(at)}`;
+      return [field, o.direction === 'asc' ? 1 : -1] as const;
+    });
+    // The group keys name a group, so they end an order or a window: `$sort` gives documents that
+    // are equal in its fields in any order, and pages of groups would skip or repeat one.
+    if (documentMatcher.hasGroupOrder(query)) {
+      const named = new Set(sorts.map(([field]) => field));
+      sorts.push(
+        ...query.groupBy.flatMap((_p, i) =>
+          named.has(`_id.g${String(i)}`) ? [] : [[`_id.g${String(i)}`, 1] as const],
+        ),
+      );
+    }
+    const sort = Object.fromEntries(sorts);
     const window: Document[] = [
       ...(Object.keys(sort).length === 0 ? [] : [{ $sort: sort }]),
       { $skip: query.offset ?? 0 },
