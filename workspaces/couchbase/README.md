@@ -98,6 +98,17 @@ open throws `leyyo.document.not-open`.
 - `collection.ensureCollection()` creates the collection in the store's scope and waits until it
   takes requests; queries need an index (a primary one at least), made by `ensureIndex` or a
   command. Run both from a command, never on connect.
+- `ensureIndex({ name, fields, where })` ends the index with `META().id`: `CREATE INDEX ix ON
+ks(t, g, META().id)` (document-t338). A page ordered by the fields **ascending** is then read from
+  the index in its order, without an `Order` operator. Couchbase (8.0.3) does not read an index backward
+  for an `ORDER BY`: a descending page sorts the ids that match, on this index too. For pages of the
+  newest first make one of your own with the order descending, `CREATE INDEX ix_desc ON
+ks(t, g DESC, META().id DESC)`. The index grows by the key's bytes per document; reads cost nothing
+  more. A list index does not get the id.
+- `IF NOT EXISTS` keeps an index of the name whatever its keys are. One with the declared fields
+  and no `META().id`, made before 2026-12-24, is kept and named once in the developer warning
+  `leyyo.document.keyless.index`: drop it in a maintenance window and run `ensureIndex` again
+  (document-t339). One of other fields is kept without a word, as before.
 - A list index (`isList: true`) is an array index over the elements,
   `CREATE INDEX ix ON ks(DISTINCT ARRAY v FOR v IN \`acl\`.\`tokens\` END)`. `intersects`compiles to`ANY v IN x SATISFIES v IN $values END`and`includes`puts the same`ANY`before its`EVERY`, the
 forms the index serves (an `IndexScan3`of it in`EXPLAIN`); `not-intersects`and`not-includes`

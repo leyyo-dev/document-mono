@@ -572,7 +572,7 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
   protected async readQuery(query: DocumentQuery): Promise<DocumentRecord[]> {
     const sql = new CouchbaseSql('d');
     // The key breaks ties, so pages of one order never overlap or skip a document; in the
-    // direction of the last term, so one index of the paths and the id gives both directions.
+    // direction of the last term, so one index gives it: the paths and the id in that direction.
     const order = [
       ...(query.orderBy ?? []).map((o) => `${sql.path(o.path)} ${o.direction.toUpperCase()}`),
       `META(d).id ${documentMatcher.keyDirection(query.orderBy ?? []).toUpperCase()}`,
@@ -671,25 +671,15 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
   }
 
   /**
-   * `CREATE INDEX ... IF NOT EXISTS`; a list index is an array index over the elements,
-   * `DISTINCT ARRAY v FOR v IN <field> END`, which `intersects` and `includes` use.
+   * `CREATE INDEX ... IF NOT EXISTS`, ended with `META().id` where it can be (`canEndWithKey`), so
+   * an ordered page is read from the index. The statement keeps an index of this name whatever its
+   * keys are, so an older one without the id is looked up and warned about.
    */
   protected async writeIndex(index: DocumentIndex): Promise<void> {
     const sql = new CouchbaseSql(undefined, true);
-    const fields =
-      index.isList === true
-        ? `DISTINCT ARRAY v FOR v IN ${sql.path(index.fields[0] ?? '')} END`
-        : index.fields.map((f) => sql.path(f)).join(', ');
-    const where =
-      index.where === undefined || index.where.length === 0
-        ? ''
-        : ` WHERE ${sql.where(index.where)}`;
+    const endsWithKey = this.canEndWithKey(index);
     try {
-      await this._query(
-        `CREATE INDEX \`${index.name}\` IF NOT EXISTS ON ${this.keyspace}(${fields})${where}`,
-        sql,
-        false,
-      );
+      await this._query(sql.createIndex(this.keyspace, index, endsWithKey), sql, false);
     } catch (e) {
       // Pods that start together race for the same indexes: while one builds an index of the
       // keyspace, GSI refuses another build ("Build Already In Progress") and finishes it in the
@@ -698,6 +688,32 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
         throw e;
       }
     }
+    if (endsWithKey && (await this._isWithoutKey(index))) {
+      this.warnIndexWithoutKey(index, 'META().id');
+    }
+  }
+
+  /**
+   * Whether the index of this name has the declared fields alone, without the id. One of other
+   * fields is not told apart here: `IF NOT EXISTS` keeps it as it always did. `false` as well when
+   * the user may not read the catalog; the index itself is there by now.
+   */
+  private async _isWithoutKey(index: DocumentIndex): Promise<boolean> {
+    const sql = new CouchbaseSql(undefined);
+    const statement = `SELECT RAW index_key FROM system:indexes WHERE ${this._indexNamed(sql, index.name)}`;
+    const [keys] = await this._query<string[]>(statement, sql, false).catch(() => []);
+    // The catalog writes a path as (`o`.`g`).
+    const paths = (keys ?? []).map((k) => k.replace(/[`()\s]/g, ''));
+    return paths.join('\n') === index.fields.join('\n');
+  }
+
+  /** The condition of an index of this collection in `system:indexes`. */
+  private _indexNamed(sql: CouchbaseSql, name: string): string {
+    const { bucket, scope } = this._store.connected;
+    return (
+      `bucket_id = ${sql.value(bucket.name)} AND scope_id = ${sql.value(scope.name)} ` +
+      `AND keyspace_id = ${sql.value(this.name)} AND name = ${sql.value(name)}`
+    );
   }
 
   /**
@@ -705,12 +721,8 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
    * past the wait is given back as there: the server goes on building it.
    */
   private async _awaitIndex(name: string): Promise<boolean> {
-    const { bucket, scope } = this._store.connected;
     const sql = new CouchbaseSql(undefined);
-    const statement =
-      `SELECT RAW state FROM system:indexes WHERE bucket_id = ${sql.value(bucket.name)} ` +
-      `AND scope_id = ${sql.value(scope.name)} AND keyspace_id = ${sql.value(this.name)} ` +
-      `AND name = ${sql.value(name)}`;
+    const statement = `SELECT RAW state FROM system:indexes WHERE ${this._indexNamed(sql, name)}`;
     for (let attempt = 1; ; attempt++) {
       const [state] = await this._query<string>(statement, sql, false);
       if (state === undefined) {

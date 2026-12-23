@@ -123,9 +123,17 @@ open throws `leyyo.document.not-open`.
 - The sort of a `find` ends with `_id` in the direction of its last field (`{ g: -1, _id: -1 }`),
   so an index of the conditions' equality fields, the order fields and `_id`, all ascending, is
   read forward for an ascending page and backward for a descending one, with no `SORT` stage
-  (document-t334). `ensureIndex` makes an index of its fields alone, without `_id`: an ordered
-  find on it sorts the matching documents in memory in both directions; an index that ends with
-  `_id` is made with `collection.native.createIndex` today.
+  (document-t334). `ensureIndex({ name, fields })` makes that index: it adds `_id: 1` to the
+  fields. It leaves `_id` out of a unique index, a list index, one whose fields have `_id`, and one
+  of 32 fields, the most MongoDB takes (document-t336). The index grows by the key's bytes per
+  document; reads cost nothing more.
+- An index of the name made before without `_id` is kept (MongoDB refuses other keys under the
+  name) and serves on; ordered finds on it sort in memory. The developer warning
+  `leyyo.document.keyless.index` names it once: drop it in a maintenance window
+  (`collection.native.dropIndex(name)`) and run `ensureIndex` again. The same warning names an
+  index made by hand with the fields and `_id` under another name (`other`), since MongoDB keeps
+  one index of the same keys. An index of the name with other fields or conditions is still
+  refused by the server (document-t337).
 - Keyset pages (`after`) are read in the filter: an `$or` ladder over the order fields and `_id` (`$gt`, or
   `$lt` when the last order field is descending; document-t333),
   written in MongoDB's own order (a missing field and `null` are one place, so both are written as

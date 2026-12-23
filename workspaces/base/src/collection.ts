@@ -1,4 +1,4 @@
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError, developerWarnings, logger } from '@leyyo/core';
 import { DocumentChangedError } from './errors/document-changed.error.ts';
 import { DocumentMissingError } from './errors/document-missing.error.ts';
 import { DocumentScanLimitError } from './errors/document-scan-limit.error.ts';
@@ -61,7 +61,11 @@ export interface DocumentIncrement {
   readonly initial?: number;
 }
 
-/** A secondary index: its fields in order and, for a partial one, its conditions. */
+/**
+ * A secondary index: its fields in order and, for a partial one, its conditions. MongoDB and
+ * Couchbase end it with the key unless it is `unique` or `isList`, so it serves the order of an
+ * ordered page.
+ */
 export interface DocumentIndex {
   readonly name: string;
   readonly fields: readonly string[];
@@ -578,6 +582,43 @@ export abstract class DocumentCollection<N = unknown> {
   protected abstract readGroups(query: DocumentGroupQuery): Promise<DocumentGroupResult>;
   /** Creates a checked index unless it exists. */
   protected abstract writeIndex(index: DocumentIndex): Promise<void>;
+
+  /**
+   * Whether a driver whose store sorts by an index ends this one with the key, so an ordered page
+   * is read from the index without a sort. Not a unique index (every document would be unique) and
+   * not a list index (its entries are the elements, which give no order of the documents).
+   */
+  protected canEndWithKey(index: DocumentIndex): boolean {
+    return index.unique !== true && index.isList !== true;
+  }
+
+  /**
+   * Says, as a developer warning (`leyyo.document.keyless.index`), that the index of this name
+   * exists with the declared fields alone, made before the driver ended indexes with the key. It
+   * goes on working and nothing here drops it; only an ordered page sorts what it matches.
+   * @param index The index as it was asked for.
+   * @param key The key as the store's index names it (`_id`, `META().id`).
+   * @param other Another index that has the fields and the key already, which keeps the store from
+   * making this one.
+   */
+  protected warnIndexWithoutKey(index: DocumentIndex, key: string, other?: string): void {
+    const names = [index.name, ...(other === undefined ? [] : [other])].map((n) => `"${n}"`);
+    developerWarnings.warn(
+      'leyyo.document.keyless.index',
+      `The index "${index.name}" of the collection "${this.name}" in the document store "${this.store.name}" (${this.store.tech}) does not end with the key`,
+      {
+        connection: this.store.name,
+        driver: this.store.tech,
+        collection: this.name,
+        index: index.name,
+        fields: index.fields,
+        key,
+        ...(other === undefined ? {} : { other }),
+        hint: `ensureIndex ends an index with ${key}, so a page in the order of the index is read from it without a sort. This index has the declared fields alone: it stays correct and in use, but an ordered page sorts what matches.${other === undefined ? '' : ` The store keeps one index of the same keys, and "${other}" has them.`}`,
+        fix: `In a maintenance window, drop ${names.join(' and ')} of "${this.name}" and call ensureIndex again (queries on it scan until it is built). Nothing drops an index for you.`,
+      },
+    );
+  }
 
   private _key(key: string): void {
     if (key === '' || Buffer.byteLength(key) > MAX_KEY_BYTES) {

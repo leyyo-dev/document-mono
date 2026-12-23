@@ -63,8 +63,9 @@ A document is a JSON object; `null`, arrays and plain values are refused
 order (`offset`, `limit`) never overlap or skip a document (document-t47, document-t125, document-t320). The key runs
 in the direction of the last `orderBy` term, in every store (`documentMatcher.keyDirection`; Firestore's own rule, which the driver
 writes into the query, document-t321): the ties of a descending order come greater key first, a descending read of an order of one
-direction is the ascending read reversed, document for document, and an index of the order paths that ends with the key serves both
-directions without a sort (document-t330, document-t331, document-t334). Cosmos DB adds the key to every sort (a sort by a path then needs a composite
+direction is the ascending read reversed, document for document, and an index of the order paths that ends with the key serves
+it without a sort: both directions on MongoDB, the direction of the index on Couchbase (document-t330, document-t331, document-t334, document-t339).
+`ensureIndex` makes such an index; see "Indexes and the key" below. Cosmos DB adds the key to every sort (a sort by a path then needs a composite
 index of the path and the key; without it the query is
 `leyyo.document.cosmos.missing-composite-index`, whose `fix` names the index). The groups of `aggregate` have the same rule: with an `orderBy`, a `limit` or an
 `offset`, the `groupBy` paths the order does not name end it, ascending, so pages of groups never overlap or skip a group and groups that are
@@ -236,6 +237,20 @@ try {
 On a store without unique indexes the value itself is the key of a document of its own
 (`insert` fails with `DocumentExistsError` when it is taken, `fields` empty): the service knows
 which field that key stands for.
+
+#### Indexes and the key
+
+MongoDB and Couchbase end an index of `ensureIndex` with the key (`_id`, `META().id`), ascending, so a
+page ordered by its fields is read from the index without a sort (document-t336, document-t339).
+A `unique` index and a list index never get it. The price is a larger index, the bytes of the key
+once per entry (4 000 documents with keys of 6 characters on MongoDB: 82 KB instead of 45 KB);
+a read pays nothing for it.
+
+An index of that name made earlier without the key stays as it is and in use: nothing is dropped
+and the call does not fail. It is named once per process in the developer warning
+`leyyo.document.keyless.index` (`collection`, `index`, `fields`, `key`, `hint`, `fix`). To get the
+new form, drop the index in a maintenance window and call `ensureIndex` again; queries scan until
+it is built (document-t337, document-t339).
 
 A list index (`isList: true`) indexes the elements of one list field, for `intersects` and
 `includes`: `ensureIndex({ name: 'ix_items_tags', fields: ['tags'], isList: true })`. It takes one

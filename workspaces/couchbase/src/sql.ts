@@ -5,6 +5,7 @@ import {
   type DocumentAny,
   type DocumentCondition,
   type DocumentGroupValue,
+  type DocumentIndex,
   type DocumentOrder,
   type DocumentScalar,
   type DocumentWhere,
@@ -76,6 +77,21 @@ export class CouchbaseSql {
     } finally {
       this._alias = outer;
     }
+  }
+
+  /**
+   * `CREATE INDEX ... IF NOT EXISTS` of an index (a builder for index definitions). With
+   * `endsWithKey` the last index key is `META().id`, so an ordered page is read from the index; a
+   * list index is an array index over the elements, `DISTINCT ARRAY v FOR v IN <field> END`, which
+   * `intersects` and `includes` use.
+   */
+  createIndex(keyspace: string, index: DocumentIndex, endsWithKey: boolean): string {
+    const keys =
+      index.isList === true
+        ? [`DISTINCT ARRAY v FOR v IN ${this.path(index.fields[0] ?? '')} END`]
+        : index.fields.map((f) => this.path(f));
+    const where = (index.where ?? []).length === 0 ? '' : ` WHERE ${this.where(index.where ?? [])}`;
+    return `CREATE INDEX \`${index.name}\` IF NOT EXISTS ON ${keyspace}(${[...keys, ...(endsWithKey ? ['META().id'] : [])].join(', ')})${where}`;
   }
 
   /**

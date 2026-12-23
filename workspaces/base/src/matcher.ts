@@ -38,7 +38,7 @@ export interface DocumentMatcher {
    * The direction in which the key ends the order of a find: that of the last `orderBy` term
    * (ascending without one), in every store. So an order of one direction read backward is the
    * same order reversed, document for document, and an index of the order paths that ends with
-   * the key serves it in both directions.
+   * the key serves both where the store reads an index backward (MongoDB; not Couchbase).
    */
   keyDirection(orderBy: readonly DocumentOrder[]): DocumentOrder['direction'];
   /**

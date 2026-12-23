@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.32 (2026-12-24)
+
+ensureIndex of MongoDB and Couchbase ends a plain or partial index with the key (record-60)
+
 ## 2.0.31 (2026-12-24)
 
 the key ends an ordered find in the direction of the last order term in every document store (record-60)

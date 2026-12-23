@@ -81,6 +81,11 @@ const RESERVED = ['_id', '_cas'];
 const DUPLICATE_KEY = 11000;
 // The collection exists already.
 const NAMESPACE_EXISTS = 48;
+// An index of the same keys has another name (IndexOptionsConflict), or one of the same name has
+// other keys or options (IndexKeySpecsConflict).
+const INDEX_CONFLICTS: readonly unknown[] = [85, 86];
+// The most fields MongoDB takes in one index ("too many compound keys" above it).
+const MAX_INDEX_KEYS = 32;
 // The server stopped an operation that ran out of its `maxTimeMS` (MaxTimeMSExpired).
 const MAX_TIME_EXPIRED = 50;
 // `$regexMatch` stopped by PCRE (`Error occurred while executing the regular expression in
@@ -879,21 +884,55 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     };
   }
 
-  /** An index of the fields; on a list field (`isList`) MongoDB makes it a multikey index itself. */
+  /**
+   * An index of the fields, ended with `_id` where it can be (`canEndWithKey`), so an ordered page
+   * is read from it in both directions; on a list field (`isList`) MongoDB makes it a multikey
+   * index itself. When the server refuses the index with `_id` because of one that exists, the
+   * declared fields alone are asked for, as before 2026-12-24: an older index of this name is kept
+   * with a warning, and one that differs in anything else fails as it always did.
+   */
   protected async writeIndex(index: DocumentIndex): Promise<void> {
     const filter = new MongoFilter();
     const partial = index.unique === true ? filter.uniquePartial(index) : filter.partial(index);
-    await this._call(undefined, () =>
-      this.native.createIndex(
-        Object.fromEntries(index.fields.map((f) => [f, 1])),
-        {
-          name: index.name,
-          ...(index.unique === true ? { unique: true } : {}),
-          ...(partial === undefined ? {} : { partialFilterExpression: partial }),
-        },
-        undefined,
-      ),
+    const options = {
+      name: index.name,
+      ...(index.unique === true ? { unique: true } : {}),
+      ...(partial === undefined ? {} : { partialFilterExpression: partial }),
+    };
+    const declared: Record<string, 1> = Object.fromEntries(
+      index.fields.map((f) => [f, 1 as const]),
     );
+    const make = (keys: Record<string, 1>): Promise<unknown> =>
+      this._call(undefined, () => this.native.createIndex(keys, options, undefined));
+    if (
+      !this.canEndWithKey(index) ||
+      declared['_id'] !== undefined ||
+      Object.keys(declared).length >= MAX_INDEX_KEYS
+    ) {
+      await make(declared);
+      return;
+    }
+    const keys: Record<string, 1> = { ...declared, _id: 1 };
+    try {
+      await make(keys);
+    } catch (e) {
+      if (!INDEX_CONFLICTS.includes((e as { code?: unknown }).code)) {
+        throw e;
+      }
+      await make(declared);
+      this.warnIndexWithoutKey(index, '_id', await this._indexOf(keys, index.name));
+    }
+  }
+
+  /**
+   * The name of another index of exactly these keys, for the warning; `undefined` without one, or
+   * when the user may not list the indexes (the index itself is there by now).
+   */
+  private async _indexOf(keys: Record<string, 1>, except: string): Promise<string | undefined> {
+    const wanted = JSON.stringify(Object.entries(keys));
+    const found = await this.native.indexes().catch(() => []);
+    return found.find((i) => i.name !== except && JSON.stringify(Object.entries(i.key)) === wanted)
+      ?.name;
   }
 
   /**

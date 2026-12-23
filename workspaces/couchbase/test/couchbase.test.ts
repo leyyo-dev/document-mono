@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, test } from 'vitest';
+import { afterAll, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { developerWarnings } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import type { CouchbaseCollection } from '@leyyo/document-couchbase';
 import {
@@ -7,6 +9,7 @@ import {
   type DocumentSuiteFactory,
 } from '@leyyo/document-testing';
 import { DocumentCouchbase } from '@leyyo/document-couchbase';
+import type { Cluster } from 'couchbase';
 import { vitestKit } from '@leyyo/test/vitest';
 import { CouchbaseSql } from '../src/sql.ts';
 
@@ -109,6 +112,58 @@ describe.skipIf(url === undefined)(
           found.map((r) => r.key),
           ['a'],
         );
+      });
+    });
+
+    describe('indexes that end with the key', () => {
+      let col: CouchbaseCollection;
+      let dispose: (() => Promise<void>) | undefined;
+      const native = (): Cluster => (col.store as DocumentCouchbase).native;
+      const keysOf = async (name: string): Promise<string[] | undefined> => {
+        const { rows } = await native().query<string[]>(
+          'SELECT RAW index_key FROM system:indexes WHERE keyspace_id = $1 AND name = $2',
+          { parameters: [col.name, name] },
+        );
+        return rows[0];
+      };
+
+      beforeAll(async () => {
+        const target = await create(`leyyo_key_${String(Date.now())}`);
+        col = target.collection as CouchbaseCollection;
+        dispose = target.dispose;
+      }, 120_000);
+
+      afterAll(async () => {
+        await dispose?.();
+      }, 120_000);
+
+      test('[document-t339] ensureIndex ends an index with META().id, and keeps an older one of the name without it, with one warning', async () => {
+        await native().query(`CREATE INDEX ix_old ON ${col.keyspace}(t, o.g)`);
+        await native().query(`CREATE INDEX ix_other ON ${col.keyspace}(z)`);
+        const warn = vi.spyOn(developerWarnings, 'warn');
+        try {
+          await col.ensureIndex({ name: 'ix_new', fields: ['t', 'g'] });
+          await col.ensureIndex({ name: 'ix_new', fields: ['t', 'g'] });
+          assert.deepEqual(await keysOf('ix_new'), ['`t`', '`g`', '(meta().`id`)']);
+          // Another index of the name is kept without a word, as `IF NOT EXISTS` always did.
+          await col.ensureIndex({ name: 'ix_other', fields: ['t'] });
+          assert.equal(warn.mock.calls.length, 0);
+          await col.ensureIndex({ name: 'ix_old', fields: ['t', 'o.g'] });
+          assert.deepEqual(await keysOf('ix_old'), ['`t`', '(`o`.`g`)']);
+          assert.equal(warn.mock.calls.length, 1);
+          const [key, message, params] = warn.mock.calls[0] ?? [];
+          assert.equal(key, 'leyyo.document.keyless.index');
+          assert.match(String(message), /"ix_old"/);
+          assert.equal(params?.['key'], 'META().id');
+        } finally {
+          warn.mockRestore();
+          developerWarnings.$testReset();
+        }
+        // The ascending page is read from the index, in its order, without an Order operator.
+        const sql = `EXPLAIN SELECT META(d).id FROM ${col.keyspace} AS d WHERE d.t = "a" ORDER BY d.g ASC, META(d).id ASC LIMIT 20 OFFSET 40`;
+        const plan = JSON.stringify((await native().query(sql)).rows);
+        assert.match(plan, /"index":"ix_new"/);
+        assert.doesNotMatch(plan, /"#operator":"Order"/);
       });
     });
   },

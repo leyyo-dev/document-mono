@@ -820,13 +820,9 @@ Decided by proposal (2026-12-24), by the session that works the todo, not by the
 IXSCAN forward`, 300 keys → `LIMIT > FETCH > SORT_MERGE > 3 × IXSCAN backward`, 21 keys
     (`SORT_MERGE` merges sorted index scans; it is no blocking sort). Ascending: unchanged,
     `IXSCAN forward`, 60 keys. document-t334 asserts the plan of the commands the driver sends.
-  - MongoDB, the index `ensureIndex` makes (`{ t: 1, g: 1 }`, no `_id`): `SORT` over the 400
-    matching in both directions, before and after; its entries are in no `_id` order among equal
-    values. So the gain needs an index that ends with `_id`, which `ensureIndex` does not make.
-    Left (not decided here): `ensureIndex` adding `_id` to an index that is not unique and not a
-    list index (and `META().id` on Couchbase), with what it does to an index of that name that
-    exists (MongoDB refuses the same name with other keys; Couchbase's `IF NOT EXISTS` keeps the
-    old one silently).
+  - MongoDB, an index without `_id` (`{ t: 1, g: 1 }`, what `ensureIndex` made until this day):
+    `SORT` over the 400 matching in both directions; its entries are in no `_id` order among equal
+    values. `ensureIndex` adds `_id` since; see "`ensureIndex` ends an index with the key" below.
   - DynamoDB: no plan to show. The driver orders nothing in the table (`canOrder` is false,
     section 10 "Order": the sort key orders encoded copies, not in the order of
     `documentMatcher`), so no `Query` carries the order and `ScanIndexForward` is never set; the
@@ -835,11 +831,13 @@ IXSCAN forward`, 300 keys → `LIMIT > FETCH > SORT_MERGE > 3 × IXSCAN backward
     which single-field indexes and one composite index serve; the emulator accepts it, as it
     accepts every query (it asks for no index at all), so the index statement rests on
     Firestore's documentation.
-  - Couchbase, Cosmos DB and CouchDB were not run for this change (heavy or not asked). Couchbase
-    and Cosmos DB: the statements are the same code with the direction turned, checked as text
-    (document-t335; document-t125, document-t329); the expected Couchbase plan is the index
-    `(t, g, META().id)` read backward for `g DESC, META(d).id DESC` where it sorted before,
-    not seen. CouchDB sorts on the scan path of the base, which the narrow memory store runs.
+  - Couchbase (`ly-couchbase`, 8.0.3): an index is read in its own direction only, never backward
+    for an `ORDER BY` (an earlier text of this section expected it to be). `(t, g, META().id)`
+    serves `g ASC, META(d).id ASC`; `g DESC, META(d).id DESC` is served by
+    `(t, g DESC, META().id DESC)` and sorts on the first one. Plans below.
+  - Cosmos DB and CouchDB were not run for this change (heavy or not asked). Cosmos DB: the
+    statement is the same code with the direction turned, checked as text (document-t125,
+    document-t329). CouchDB sorts on the scan path of the base, which the narrow memory store runs.
 - **Tests.** The shared suite, on the memory store, the narrow memory store (the scan path),
   MongoDB, the Firestore emulator and DynamoDB Local: document-t330 (descending is ascending
   reversed; pages by offset and by `after` equal the whole read in both directions, ties cut by
@@ -850,3 +848,71 @@ IXSCAN forward`, 300 keys → `LIMIT > FETCH > SORT_MERGE > 3 × IXSCAN backward
 - **Not covered.** The default `compareKeys` of `_readAfter` (a store that sorts but cannot
   seek, the document of the place gone, a descending last term) has no test of its own: MongoDB
   reaches that path only with a list or an object in the place.
+
+### `ensureIndex` ends an index with the key (2026-12-24)
+
+Decided by proposal (2026-12-24), by the session that works the todo, not by the user yet. To
+reverse it, let `DocumentCollection.canEndWithKey` answer `false`; indexes made meanwhile stay
+correct, but MongoDB then refuses the shorter keys under their names until they are dropped.
+
+`ensureIndex` of MongoDB and Couchbase ends a declared, ordinary index with the key (`_id`,
+`META().id`), ascending. `canEndWithKey` of the base says which index is ordinary, and
+`warnIndexWithoutKey` holds the one warning both drivers give.
+
+1. **Which indexes.** `ensureIndex` declares four kinds: a plain index, a partial one (`where`), a
+   unique one (`unique`, MongoDB only) and a list one (`isList`), always ascending. It declares no
+   TTL, text, geo, hashed, vector or wildcard index; those are made with the native client, which
+   this does not touch. Plain and partial ones get the key. A unique one does not (every document
+   would be unique), nor a list one (its entries are elements, which give no order of documents),
+   nor, on MongoDB, one whose fields have `_id`. On Couchbase no path can name `META().id`.
+2. **An index that exists.** Nothing is dropped, and a start does not fail because of this change.
+   - MongoDB answers another key under the same name with IndexKeySpecsConflict (86) and the same
+     keys under another name with IndexOptionsConflict (85). On either, the driver asks for the
+     declared fields alone, which is the call it made before: the old index is accepted by the
+     server itself, options included, and warned about; one of other fields or conditions fails
+     with the server's error as before.
+   - An index made by hand with the fields and `_id` under another name (the README advised it for
+     a day) gives 85: the declared index is made without `_id`, as before, and the warning names
+     the other one (`other`).
+   - Couchbase's `IF NOT EXISTS` keeps the old index silently, so the driver reads `index_key` of
+     `system:indexes` after the statement (one more query per call) and warns when the keys are the
+     declared fields alone. Other fields stay silent, as before.
+   - The warning is `leyyo.document.keyless.index`, once per process and index, with the
+     collection, the index and the fix (drop it in a maintenance window, call `ensureIndex` again).
+     This repository has no drift or schema command to show it in: `@leyyo/document-migrate` runs
+     steps, and a step that is done does not run again, so an index made by a migration gives no
+     warning until some code calls `ensureIndex`.
+   - While versions are mixed (a rolling deploy, a rollback), an older version that calls
+     `ensureIndex` on MongoDB is refused (86) on an index the new one made. Run it from a command.
+3. **Limits.** MongoDB takes 32 fields in an index (`32 + _id` is error 13103), so one of 32 stays
+   as declared. A partial index takes `_id`, and so does an index with one array field (a plain
+   index over a list is multikey); two array fields were refused before too. Couchbase took 33
+   fields and the id, and takes the id in a partial and in an array index (where it is not added).
+4. **The price.** The key's bytes once per entry, and nothing at read: on MongoDB 4 000 entries with
+   keys of 6 characters are 81 920 bytes instead of 45 056.
+
+**Siblings.** Cosmos DB: `ensureIndex` makes nothing, and the composite index its error names ends
+with `/k`. Firestore: `__name__` ends every index by itself. DynamoDB: the driver never takes an
+order from an index. CouchDB: `ensureIndex` makes a Mango index, but every `orderBy` sorts on the
+scan path of the base (`canOrder` is false), so the key would bring nothing.
+
+**Plans** (2026-12-24; 4 000 documents, 400 matching, 20 per page, `skip 40` or a place inside the
+ties; the index of `ensureIndex` before → after; keys read, or entries the scan gave):
+
+| Store     | Page               | Before       | After                                   |
+| --------- | ------------------ | ------------ | --------------------------------------- |
+| MongoDB   | ascending, offset  | `SORT`, 400  | `IXSCAN forward`, no `SORT`, 60         |
+| MongoDB   | ascending, keyset  | `SORT`, 362  | `IXSCAN forward`, no `SORT`, 31         |
+| MongoDB   | descending, offset | `SORT`, 400  | `IXSCAN backward`, no `SORT`, 60        |
+| MongoDB   | descending, keyset | `SORT`, 362  | `IXSCAN backward`, no `SORT`, 31        |
+| Couchbase | ascending, offset  | `Order`, 245 | index order, no `Order`, 20             |
+| Couchbase | ascending, keyset  | `Order`, 360 | index order, no `Order`, 20             |
+| Couchbase | descending, offset | `Order`, 400 | `Order`, 400 (20 on a descending index) |
+| Couchbase | descending, keyset | `Order`, 360 | `Order`, 350 (20 on a descending index) |
+
+**Left.** `DocumentIndex` has no direction, so on Couchbase an index for descending pages is made
+natively.
+
+**Tests.** document-t336 (which indexes get `_id`), document-t337 (the older index on MongoDB),
+document-t338 (Couchbase's statements), document-t339 (Couchbase's index, the older one and the
+ascending plan); document-t334 runs on the index `ensureIndex` makes.

@@ -1,7 +1,13 @@
-import { afterAll, beforeAll, describe, test } from 'vitest';
+import { afterAll, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
+import { developerWarnings } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { documentMatcher, documents, type DocumentQuery } from '@leyyo/document';
+import {
+  documentMatcher,
+  documents,
+  type DocumentIndex,
+  type DocumentQuery,
+} from '@leyyo/document';
 import { DocumentMongodb, type MongoCollection } from '@leyyo/document-mongodb';
 import { vitestKit } from '@leyyo/test/vitest';
 
@@ -43,8 +49,8 @@ describe.skipIf(url === undefined)('plans of ordered pages', () => {
         g: i % 200,
       })),
     );
-    // The index of the order: its paths, then the key, all ascending.
-    await col.native.createIndex({ t: 1, g: 1, _id: 1 }, { name: 'ix_plans_t_g_id' }, undefined);
+    // The index of the order: its paths, then the key, all ascending (document-t336).
+    await col.ensureIndex({ name: 'ix_plans_t_g', fields: ['t', 'g'] });
     store.native.on('commandStarted', (event) => {
       if (event.commandName === 'find') {
         commands.push(event.command);
@@ -120,5 +126,68 @@ describe.skipIf(url === undefined)('plans of ordered pages', () => {
       next.map((r) => r.key),
       whole.slice(50, 70).map((r) => r.key),
     );
+  });
+
+  // The keys of an index as the server has them.
+  const keysOf = async (name: string): Promise<unknown> =>
+    (await col.native.indexes()).find((x) => x.name === name)?.key;
+
+  test('[document-t336] ensureIndex ends an index with _id, and never a unique or a list one, one that has it, or one of 32 fields', async () => {
+    assert.deepEqual(Object.entries((await keysOf('ix_plans_t_g')) ?? {}), [
+      ['t', 1],
+      ['g', 1],
+      ['_id', 1],
+    ]);
+    const many = Array.from({ length: 32 }, (_v, i) => `f${String(i)}`);
+    const cases: [DocumentIndex, string[]][] = [
+      [
+        { name: 'ix_part', fields: ['p'], where: [{ path: 't', op: 'eq', values: ['a'] }] },
+        ['p', '_id'],
+      ],
+      [{ name: 'ux_u', fields: ['u'], unique: true }, ['u']],
+      [{ name: 'ix_tags', fields: ['tags'], isList: true }, ['tags']],
+      [{ name: 'ix_has', fields: ['h', '_id'] }, ['h', '_id']],
+      [{ name: 'ix_31', fields: many.slice(1) }, [...many.slice(1), '_id']],
+      [{ name: 'ix_32', fields: many }, many],
+    ];
+    for (const [index, keys] of cases) {
+      await col.ensureIndex(index);
+      await col.ensureIndex(index);
+      assert.deepEqual(Object.keys((await keysOf(index.name)) ?? {}), keys, index.name);
+    }
+  });
+
+  test('[document-t337] an index made without _id is kept, serves on and is named in one warning; one of other fields still fails', async () => {
+    await col.native.createIndex({ t: 1, w: 1 }, { name: 'ix_old' }, undefined);
+    await col.native.createIndex({ b: 1, _id: 1 }, { name: 'ix_by_hand' }, undefined);
+    const emit = vi.spyOn(developerWarnings, 'warn');
+    try {
+      const old = { name: 'ix_old', fields: ['t', 'w'] };
+      await col.ensureIndex(old);
+      assert.deepEqual(Object.keys((await keysOf('ix_old')) ?? {}), ['t', 'w']);
+      assert.equal(emit.mock.calls.length, 1);
+      const [key, message, params] = emit.mock.calls[0] ?? [];
+      assert.equal(key, 'leyyo.document.keyless.index');
+      assert.ok(String(message).includes('"ix_old"') && String(message).includes(col.name));
+      assert.equal(params?.['other'], undefined);
+      assert.match(String(params?.['fix']), /drop "ix_old" of/);
+      // An index of the fields and _id under another name: the declared one is made, as before.
+      await col.ensureIndex({ name: 'ix_b', fields: ['b'] });
+      assert.deepEqual(Object.keys((await keysOf('ix_b')) ?? {}), ['b']);
+      assert.equal(emit.mock.calls[1]?.[2]?.['other'], 'ix_by_hand');
+      // Other fields, or other conditions, under the name of an index: refused, as before.
+      await assert.rejects(col.ensureIndex({ name: 'ix_old', fields: ['z'] }));
+      await assert.rejects(
+        col.ensureIndex({ ...old, where: [{ path: 't', op: 'eq', values: ['a'] }] }),
+      );
+      assert.equal(emit.mock.calls.length, 2);
+    } finally {
+      emit.mockRestore();
+      developerWarnings.$testReset();
+    }
+    // Dropped and made again, it ends with _id.
+    await col.native.dropIndex('ix_old');
+    await col.ensureIndex({ name: 'ix_old', fields: ['t', 'w'] });
+    assert.deepEqual(Object.keys((await keysOf('ix_old')) ?? {}), ['t', 'w', '_id']);
   });
 });

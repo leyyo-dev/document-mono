@@ -1,6 +1,7 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
+import type { DocumentIndex } from '@leyyo/document';
 import { CouchbaseSql } from '../src/sql.ts';
 
 // The SQL++ of the list operators is checked as text; the shared suite checks what it returns and
@@ -82,6 +83,25 @@ describe('keyset pages as SQL++', () => {
         { path: 'h', direction: 'desc' },
       ]),
       /^META\(d\)\.id < /,
+    );
+  });
+});
+
+describe('indexes as SQL++', () => {
+  test('[document-t338] an index ends with META().id when asked, before its WHERE; a list index is the array index alone', () => {
+    const text = (index: DocumentIndex, endsWithKey: boolean): string =>
+      new CouchbaseSql(undefined, true).createIndex('`b`.`s`.`c`', index, endsWithKey);
+    assert.equal(
+      text({ name: 'ix', fields: ['t', 'o.g'] }, true),
+      'CREATE INDEX `ix` IF NOT EXISTS ON `b`.`s`.`c`(`t`, `o`.`g`, META().id)',
+    );
+    assert.equal(
+      text({ name: 'ix', fields: ['g'], where: [{ path: 't', op: 'eq', values: ['a'] }] }, true),
+      'CREATE INDEX `ix` IF NOT EXISTS ON `b`.`s`.`c`(`g`, META().id) WHERE (`t` = "a")',
+    );
+    assert.equal(
+      text({ name: 'ix', fields: ['acl.tokens'], isList: true }, false),
+      'CREATE INDEX `ix` IF NOT EXISTS ON `b`.`s`.`c`(DISTINCT ARRAY v FOR v IN `acl`.`tokens` END)',
     );
   });
 });
