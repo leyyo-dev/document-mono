@@ -7,6 +7,54 @@
       "date": "2026-12-16",
       "result": "pass",
       "tests": 39
+    },
+    {
+      "package": "@leyyo/document-mongodb",
+      "target": "MongoDB 8 (mongo:8)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 52
+    },
+    {
+      "package": "@leyyo/document-cosmos",
+      "target": "Azure Cosmos DB emulator (mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview)",
+      "kind": "emulator",
+      "date": "2026-12-23",
+      "result": "fail",
+      "tests": 41
+    },
+    {
+      "package": "@leyyo/document-couchdb",
+      "target": "CouchDB 3.5 (couchdb:3.5)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 38
+    },
+    {
+      "package": "@leyyo/document-firestore",
+      "target": "Firestore emulator (gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators)",
+      "kind": "emulator",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 42
+    },
+    {
+      "package": "@leyyo/document-dynamodb",
+      "target": "DynamoDB Local (amazon/dynamodb-local:latest)",
+      "kind": "emulator",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 55
+    },
+    {
+      "package": "@leyyo/document-couchbase",
+      "target": "Couchbase Server 8.0.3 (couchbase/server:8.0.3)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 39
     }
   ]
 }
