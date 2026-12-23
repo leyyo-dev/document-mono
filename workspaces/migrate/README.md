@@ -118,6 +118,17 @@ step stops the start (document-t318). A store attached while the application run
 itself, because no start is left to fail: the application runs them and handles the error,
 `await documentMigrate.migrate(['--mongodb', 'tenant-7'])`, then `documentMigrate.seed(...)`.
 
+The application is told so, once per store: a developer warning,
+`leyyo.document.migrate.late-source`, with the name (`store`), the `driver`, what the start would
+have run (`skipped`: `migrations`, `seeds`) and the call that runs it as its `fix`. It is logged
+when at least one of `DOCUMENT_MIGRATE_ON_START` and `DOCUMENT_SEED_ON_START` is on (with both off
+nothing runs at start either), never for one attached during the start, and never in a task.
+Nothing is run, nothing is opened and nothing is counted for it: the pending steps are known only
+from the history, which needs an open store. An application that attaches stores while it runs
+on purpose (a tenant per store) and migrates them itself silences the key in its settings
+(the warning settings of `@leyyo/core`). The warning needs `@leyyo/core` 2.0.270 or later, for `observe` of its attach watch (sql-t461, an id of the sql block; decided
+2026-12-23 by proposal, by the session that works the todo, not by the user yet).
+
 Where the migrations do not run at start (`DOCUMENT_MIGRATE_ON_START` off, and not a task),
 `DocumentMigrateHost` checks them instead (`DOCUMENT_MIGRATE_SHOULD_CHECK`, on by default;
 `documentMigrate.check()` from code): it reads `leyyo_migrations` of every store that has

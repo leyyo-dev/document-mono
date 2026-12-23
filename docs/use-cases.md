@@ -425,7 +425,10 @@ document-t304 … document-t311). With `@leyyo/document-migrate` its migrations 
 start follow it: a store attached inside a bootstrap hook has them before the ready stage, one
 attached inside a ready hook before the application runs, the migrations always first and a
 failing step stopping the start; a store attached while the application runs is migrated by the
-application itself, `documentMigrate.migrate(['--mongodb', name])` (2026-12-23, document-t318).
+application itself, `documentMigrate.migrate(['--mongodb', name])` (2026-12-23, document-t318). It
+is told once per store that the steps of the start did not run for it, with the call as the fix
+(the developer warning `leyyo.document.migrate.late-source`, 2026-12-23, sql-t461 of the sql
+block).
 
 ```ts
 DocumentMongodb.configure(DOCUMENT_MONGODB_CONFIG); // checked at start, opened by its first call

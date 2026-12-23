@@ -1,8 +1,10 @@
-import { config, testResets } from '@leyyo/core';
+import { config, developerWarnings, logger, testResets } from '@leyyo/core';
 import { migrateRunner } from '@leyyo/migrate';
 import { documents, type DocumentBase } from '@leyyo/document';
 import { documentArea } from './area.ts';
 import { DocumentMigrateConfig, DocumentSeedConfig } from './config.ts';
+
+const log = logger.named('leyyo.document-migrate.DocumentStartRuns');
 
 /**
  * The steps that run at start (`DOCUMENT_MIGRATE_ON_START`, `DOCUMENT_SEED_ON_START`), and which attached
@@ -11,8 +13,16 @@ import { DocumentMigrateConfig, DocumentSeedConfig } from './config.ts';
  * its seeds (record-39). Internal to `@leyyo/document-migrate`.
  */
 export interface DocumentStartRuns {
-  /** Forgets which stores had their steps; a start begins with it. */
+  /** Forgets which stores had their steps, and that a start ended; a start begins with it. */
   reset(): void;
+  /**
+   * Asks the pool to tell of every store attached from now on (`observe` of its watch): one
+   * attached once the start ended (`finish`) gets no steps, and is warned of once
+   * (`leyyo.document.migrate.late-source`). `DocumentHost` ends it as it stops.
+   */
+  watchLate(): void;
+  /** The last pass of the start ran: a store attached from now on gets no steps. */
+  finish(): void;
   /**
    * Applies the pending migrations of the attached stores that had no pass yet, when
    * `DOCUMENT_MIGRATE_ON_START` is on; checks them against the history otherwise
@@ -34,10 +44,55 @@ class DocumentStartRunsImpl implements DocumentStartRuns {
   /** The stores whose seeds ran in this start. */
   private readonly _seeded = new Set<DocumentBase>();
 
+  /** Whether the last pass of the start ran: nothing runs by itself from then on. */
+  private _isFinished = false;
+
   reset(): void {
     this._migrated.clear();
     this._seeded.clear();
+    this._isFinished = false;
   }
+
+  watchLate(): void {
+    documents.$leyyo.watch.observe(this._warnLate, (e) => {
+      log.error('The warning of a document store attached after the start failed', e);
+    });
+  }
+
+  finish(): void {
+    this._isFinished = true;
+  }
+
+  /**
+   * Says once per store that one attached while the application runs got none of the steps the
+   * start gives; nothing is run and nothing is opened for it. A field, so the same function
+   * observes once however often the host starts.
+   */
+  private readonly _warnLate = (store: DocumentBase): void => {
+    if (!this._isFinished) {
+      // Attached during the start: the next pass takes it.
+      return;
+    }
+    const skipped = [
+      ...(config.get(DocumentMigrateConfig).onStart ? ['migrations'] : []),
+      ...(config.get(DocumentSeedConfig).onStart ? ['seeds'] : []),
+    ];
+    if (skipped.length === 0) {
+      // Nothing runs at start either (the check of the history alone is not worth a warning).
+      return;
+    }
+    developerWarnings.warn(
+      'leyyo.document.migrate.late-source',
+      `The document store ${store.name} (${store.tech}) was attached after the start: its ${skipped.join(' and ')} did not run`,
+      {
+        store: store.name,
+        driver: store.tech,
+        skipped,
+        hint: 'The steps of the start (DOCUMENT_MIGRATE_ON_START, DOCUMENT_SEED_ON_START) run for the stores attached before the start ended; one attached while the application runs gets none, and nothing counted its pending steps: that needs its history, so an open store.',
+        fix: `Call await documentMigrate.migrate(['--${store.tech}', '${store.name}']) (and documentMigrate.seed with the same arguments) after the attach, or attach the store in a bootstrap or ready hook, where the start runs them.`,
+      },
+    );
+  };
 
   async migrate(): Promise<void> {
     const list = documents.list().filter((d) => !this._migrated.has(d));

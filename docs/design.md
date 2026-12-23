@@ -444,6 +444,20 @@ Every time setting of a store (`*Ms`) is a whole number of milliseconds from 0 (
   inside a hook (a plain `import()` with no static import of `@leyyo/document` anywhere) has no
   bootstrap hook in that start, so nothing watches. The helper shared by the hosts in
   `@leyyo/core` is still open (record-39 of leyyo/common-mono).
+- A store attached while the application runs is warned of (decided 2026-12-23 by proposal, by the
+  session that works the todo, not by the user yet; record-39, its first sub-item; the same in the
+  three migrate hosts). It still gets no steps by itself, as decided before; what changed is that it
+  is no longer silent: `documentStartRuns.watchLate()` (called by `DocumentMigrateHost.migrate`, not
+  in a task) observes the pool's watch (`observe` of `AttachWatch`, `@leyyo/core` 2.0.270:
+  told after `DocumentHost` took the store, cannot refuse or break the attach), and once
+  `DocumentSeedHost.seedLate` ran the last pass (`finish()`), an attach logs the developer warning
+  `leyyo.document.migrate.late-source` (`skipped`, `hint`, `fix`), once per name. Not a warning when
+  neither `DOCUMENT_MIGRATE_ON_START` nor `DOCUMENT_SEED_ON_START` is on: the check of the history
+  alone (`DOCUMENT_MIGRATE_SHOULD_CHECK`, on by default) would make every application that attaches
+  at runtime warn, for a step that only warns itself. No counts of pending steps: they need the
+  history, so an open store, and the warning opens nothing. `DocumentHost`'s `unwatch()` at shutdown
+  ends the observer, so nothing is said after the stop. The floor of `@leyyo/core` in the migrate package is 2.0.270 for it. Test id sql-t461 is of the sql block: one run of ids (sql-t457 …
+  sql-t462) was reserved for the tests of this work in every repository.
 - A store attached after `DocumentMigrateHost.migrate` ran (decided by proposal 2026-12-23, by the
   session that works the todo, not by the user yet; record-39; the same in `@leyyo/sql-migrate`
   and `@leyyo/search-migrate`). Before, it got no migrations in that start, and when it was

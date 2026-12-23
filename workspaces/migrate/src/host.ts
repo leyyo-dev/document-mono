@@ -12,8 +12,9 @@ import { documentStartRuns } from './start-runs.ts';
  * it ran gets the same during the start: one attached inside a later bootstrap hook before the
  * seeds, at the end of bootstrap; one attached inside a ready hook at `verify`, before the
  * application counts as running. One attached while the application runs gets none: the
- * application calls `documentMigrate.migrate(['--<tech>', name])` itself. A run of `leyyo run`
- * skips all of it; the task does its own work. Joins the application when the package is imported.
+ * application calls `documentMigrate.migrate(['--<tech>', name])` itself, and a developer warning
+ * says so once per store (`leyyo.document.migrate.late-source`). A run of `leyyo run` skips all of
+ * it; the task does its own work. Joins the application when the package is imported.
  */
 @Injectable()
 export class DocumentMigrateHost {
@@ -27,6 +28,7 @@ export class DocumentMigrateHost {
     if (tasks.isTask) {
       return;
     }
+    documentStartRuns.watchLate();
     await documentStartRuns.migrate();
   }
 
@@ -70,5 +72,7 @@ export class DocumentSeedHost {
   @OnVerify({ after: [DocumentMigrateHost], timeoutMs: DOCUMENT_MAX_TIMER_MS })
   async seedLate(): Promise<void> {
     await documentStartRuns.seed();
+    // The last pass: a store attached from here on is warned of, never migrated.
+    documentStartRuns.finish();
   }
 }

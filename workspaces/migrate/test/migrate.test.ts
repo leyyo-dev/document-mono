@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { config, connections, Injectable, Logger, OnBootstrap, OnReady, tasks } from '@leyyo/core';
+import {
+  config,
+  connections,
+  developerWarnings,
+  Injectable,
+  Logger,
+  OnBootstrap,
+  OnReady,
+  tasks,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { DocumentHost, documents, type DocumentBase } from '@leyyo/document';
 import { DocumentMemory } from '@leyyo/document/testing';
@@ -332,6 +341,81 @@ describe('at start', () => {
       assert.equal(failing.state, 'failed');
     } finally {
       connections.$testReset();
+    }
+  });
+  // The id comes from the sql block reserved for the tests of record-39's warning in every
+  // repository (sql-t457 … sql-t462), as the flow ids of a saga test: not an id of this repo.
+  test('[sql-t461] a store attached while the application runs is warned of once, with what did not run and how to run it; one attached during the start, or with nothing to run at start, is not', async () => {
+    @Injectable()
+    class ReadySetup {
+      /** Attaches one in the last stage the start still serves. */
+      @OnReady()
+      attach(): void {
+        DocumentMemory.create('ready').configure({}).attach();
+      }
+    }
+    const onStart = (value: string): void => {
+      config.$testReset();
+      config.load({
+        sources: [
+          testTool.source(
+            { DEPLOY_ENV: 'test', DOCUMENT_MIGRATE_ON_START: value, DOCUMENT_SEED_ON_START: value },
+            'env',
+          ),
+        ],
+      });
+    };
+    DocumentMemory.create().configure({}).attach();
+    onStart('true');
+    developerWarnings.$testReset();
+    const warn = vi.spyOn(developerWarnings, 'warn');
+    const lifecycle = testTool.lifecycle([
+      DocumentSeedHost,
+      ReadySetup,
+      DocumentMigrateHost,
+      DocumentHost,
+    ]);
+    await lifecycle.start();
+    try {
+      assert.equal(warn.mock.calls.length, 0);
+      const runtime = DocumentMemory.create('runtime').configure({ eager: false }).attach();
+      DocumentMemory.create('reports').configure({ eager: false }).attach();
+      const late = warn.mock.calls.filter((c) => c[0] === 'leyyo.document.migrate.late-source');
+      assert.deepEqual(
+        late.map((c) => c[2]?.['store']),
+        ['runtime', 'reports'],
+      );
+      testMatch.like(late[0]?.[2], {
+        store: 'runtime',
+        driver: 'memory',
+        skipped: ['migrations', 'seeds'],
+      });
+      assert.match(
+        String(late[0]?.[2]?.['fix']),
+        /documentMigrate\.migrate\(\['--memory', 'runtime'\]\)/,
+      );
+      // Nothing ran and nothing was opened for it.
+      assert.equal(runtime.isConnected, false);
+    } finally {
+      await lifecycle.stop();
+      connections.$testReset();
+    }
+    // Stopped: the host of the pool ended the watch, the observer with it.
+    DocumentMemory.create('after-stop').configure({}).attach();
+    assert.equal(warn.mock.calls.length, 2);
+    // Without steps at start nothing is skipped, so nothing is said.
+    documents.$testReset();
+    DocumentMemory.create().configure({}).attach();
+    onStart('false');
+    const quiet = testTool.lifecycle([DocumentSeedHost, DocumentMigrateHost, DocumentHost]);
+    await quiet.start();
+    try {
+      DocumentMemory.create('runtime').configure({}).attach();
+      assert.equal(warn.mock.calls.length, 2);
+    } finally {
+      await quiet.stop();
+      connections.$testReset();
+      developerWarnings.$testReset();
     }
   });
 });
