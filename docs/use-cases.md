@@ -289,13 +289,44 @@ of `@leyyo/entity`, on read).
 
 **document-u17** document-t274
 
-## DynamoDB queries through indexes (planned, todo [5])
+## DynamoDB queries through indexes (2026-12-23, todo document-5)
 
-Today DynamoDB answers with filtered scans, bounded by `scanLimit`. Queries on a global secondary
-index (`Query` instead of `Scan`) when a condition names its key are planned; until then
-`ensureIndex` creates nothing on DynamoDB.
+**Situation.** A DynamoDB table of a million orders is asked for the open ones of one customer.
+A scan reads and bills the whole table for it; DynamoDB answers such a question cheaply only
+through a `Query` on a key, and a document's fields are not keys.
 
-**document-u18**
+**In NestJS.** The team designs key attributes by hand, keeps them in step in every write, writes
+`KeyConditionExpression`s next to the filters and remembers which reads may be stale.
+
+**What Leyyo offers.** `ensureIndex({ name, fields })` creates a global secondary index on the
+first field (and the second as its sort key), keeps the key attributes of every document itself
+and fills them for the documents written before. A query with an equality on the first field is a
+`Query` on the index; a condition on the second narrows it; the rest stays the filter, so the
+answer is that of the scan.
+
+```ts
+await orders.ensureIndex({ name: 'ix_orders_owner_total', fields: ['owner.id', 'total'] });
+await orders.find({
+  where: [
+    { path: 'owner.id', op: 'eq', values: ['u1'] },
+    { path: 'total', op: 'gte', values: [100] },
+    { path: 'status', op: 'eq', values: ['open'] },
+  ],
+});
+```
+
+**What it brings.**
+
+- The same query code as on every other store; the driver chooses the index by a fixed rule (the
+  one that narrows most, then the name).
+- A read that asks for consistency (`isConsistent`) never goes to an index, which DynamoDB serves
+  eventually consistent only.
+- An index is used only once it is filled, so creating one on a live table hides no document.
+- Counts, sorted queries and groups read the index's key instead of the whole table.
+
+**document-u18** document-t276, document-t277, document-t278, document-t279, document-t280,
+document-t281, document-t282, document-t283, document-t284, document-t285, document-t286,
+document-t287, document-t288, document-t289
 
 ## "This e-mail is taken" as the error of its field (2026-11-26)
 

@@ -7,6 +7,7 @@ import {
   DocumentConflictError,
   DocumentExistsError,
   DocumentMissingError,
+  DocumentNotCounterError,
   DocumentSetup,
   type DocumentSettings,
   DocumentBase,
@@ -20,6 +21,7 @@ import {
   type DocumentCapabilities,
   type DocumentGroupQuery,
   type DocumentGroupResult,
+  type DocumentIndex,
   type DocumentOrder,
   type DocumentPatch,
   type DocumentQuery,
@@ -33,7 +35,9 @@ import {
 import type { DynamoDBClient, DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import type {
   DynamoDBDocumentClient,
+  QueryCommandInput,
   ScanCommandInput,
+  ScanCommandOutput,
   TransactWriteCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'node:crypto';
@@ -47,6 +51,15 @@ import {
 } from './config/dynamodb.config.ts';
 import { dynamodbSdk } from './dynamodb-sdk.ts';
 import { BODY, DynamoExpression, MAX_IN } from './expression.ts';
+import { dynamoIndexKey } from './index-key.ts';
+import { dynamoIndexPlanner } from './index-planner.ts';
+import {
+  DOCUMENT_DYNAMODB_DEFAULT_INDEX_REFRESH_MS,
+  DOCUMENT_DYNAMODB_DEFAULT_INDEX_WAIT_MS,
+  DynamoTableIndexes,
+  INDEX_MARKER,
+  type DynamoTableState,
+} from './table-indexes.ts';
 
 /**
  * The setup of `DocumentDynamodb`: `.configure(...)`, `.native(...)` with the SDK's client config (credentials, retries, ...), `.attach()`.
@@ -170,6 +183,11 @@ function newCas(): string {
   return randomUUID();
 }
 
+/** A read of a table: a `Query` on one of its indexes, or a `Scan`. */
+type ReadInput =
+  | { readonly kind: 'query'; readonly input: QueryCommandInput }
+  | { readonly kind: 'scan'; readonly input: ScanCommandInput };
+
 /** An item as a record. */
 function toRecord(item: Item): DocumentRecord {
   return { key: item.pk, value: item.v, cas: item.cas };
@@ -180,8 +198,10 @@ function toRecord(item: Item): DocumentRecord {
  * `DocumentDynamodb.create().configure(DOCUMENT_DYNAMODB_CONFIG).attach()` reads
  * `DOCUMENT_DYNAMODB_*`, `.configure({ region })` takes the options. A collection is a table with the key as
  * its partition key (`pk`), the body in `v` and the CAS in `cas`; `collection.ensureCollection()`
- * creates it. Queries run as scans with a filter: DynamoDB filters natively, but never sorts or
- * groups a scan, so those run on the scan path of the base.
+ * creates it. A query whose conditions hold an equality on the first field of an index made with
+ * `ensureIndex` (a global secondary index) is a `Query` on it; every other one is a scan. Both
+ * filter natively, but DynamoDB never sorts or groups them, so those run on the scan path of the
+ * base.
  */
 export class DocumentDynamodb extends DocumentBase<
   DynamoDBDocumentClient,
@@ -189,6 +209,13 @@ export class DocumentDynamodb extends DocumentBase<
 > {
   private readonly _library: DynamoDBClientConfig;
   private _connected: Connected | undefined;
+  private readonly _indexes = new DynamoTableIndexes(this, () => {
+    const options = this.resolved();
+    return {
+      waitMs: options.indexWaitMs ?? DOCUMENT_DYNAMODB_DEFAULT_INDEX_WAIT_MS,
+      refreshMs: options.indexRefreshMs ?? DOCUMENT_DYNAMODB_DEFAULT_INDEX_REFRESH_MS,
+    };
+  });
 
   /** The setup of a Dynamodb store. */
   static create(name?: string): DocumentDynamodbSetup {
@@ -271,6 +298,11 @@ export class DocumentDynamodb extends DocumentBase<
       );
     }
     return this._connected;
+  }
+
+  /** The global secondary indexes of the store's tables. */
+  get indexes(): DynamoTableIndexes {
+    return this._indexes;
   }
 
   /** Whether the connection is open. */
@@ -361,6 +393,7 @@ export class DocumentDynamodb extends DocumentBase<
   protected shut(): Promise<void> {
     const connected = this._connected;
     this._connected = undefined;
+    this._indexes.clear();
     connected?.raw.destroy();
     return Promise.resolve();
   }
@@ -421,8 +454,16 @@ export class DocumentDynamodb extends DocumentBase<
         },
       );
     }
+    // The copies of the indexed paths go with every written item.
+    const states = new Map<string, DynamoTableState>();
+    for (const write of writes) {
+      const table = (write.collection as DynamoCollection).table;
+      if (!states.has(table)) {
+        states.set(table, await this._indexes.of(table));
+      }
+    }
     const items = [
-      ...writes.map((w) => this._writeItem(w)),
+      ...writes.map((w) => this._writeItem(w, states)),
       ...reads.map((r) => this._checkItem(r)),
     ];
     try {
@@ -438,6 +479,7 @@ export class DocumentDynamodb extends DocumentBase<
   /** A write of a transaction, with its condition. */
   private _writeItem(
     write: BufferedWrite,
+    states: ReadonlyMap<string, DynamoTableState>,
   ): NonNullable<TransactWriteCommand['input']['TransactItems']>[number] {
     const table = (write.collection as DynamoCollection).table;
     const guard =
@@ -453,7 +495,12 @@ export class DocumentDynamodb extends DocumentBase<
     return {
       Put: {
         TableName: table,
-        Item: { pk: write.key, [BODY]: write.value ?? {}, cas: newCas() },
+        Item: {
+          ...dynamoIndexKey.copies(write.value ?? {}, states.get(table)?.paths ?? []),
+          pk: write.key,
+          [BODY]: write.value ?? {},
+          cas: newCas(),
+        },
         ...guard,
       },
     };
@@ -556,6 +603,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
         { client: raw, minDelay: 1, maxDelay: 5, maxWaitTime: 120 },
         { TableName: this.table },
       );
+    this._store.indexes.forget(this.table);
   }
 
   protected async readOne(key: string): Promise<DocumentRecord | undefined> {
@@ -617,11 +665,12 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
 
   protected async writeNew(key: string, value: DocumentValue): Promise<string | undefined> {
     const cas = newCas();
+    const item = await this._item(key, value, cas);
     try {
       await this.native.send(
         new (dynamodbSdk.get().lib.PutCommand)({
           TableName: this.table,
-          Item: { pk: key, [BODY]: value, cas },
+          Item: item,
           ConditionExpression: 'attribute_not_exists(pk)',
         }),
       );
@@ -643,11 +692,12 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
 
   protected async writeUpsert(key: string, value: DocumentValue): Promise<string | undefined> {
     const cas = newCas();
+    const item = await this._item(key, value, cas);
     await this._call(key, () =>
       this.native.send(
         new (dynamodbSdk.get().lib.PutCommand)({
           TableName: this.table,
-          Item: { pk: key, [BODY]: value, cas },
+          Item: item,
         }),
       ),
     );
@@ -678,8 +728,15 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     }
   }
 
-  /** A counter is a document `{ value }`, added to on the server, so it is atomic. */
+  /**
+   * A counter is a document `{ value }`, added to on the server, so it is atomic. When an index
+   * covers the path `value`, its copy cannot be computed on the server: the counter is then read
+   * and written back under its CAS, again when another caller got in between.
+   */
   protected async writeIncrement(key: string, delta: number, initial: number): Promise<number> {
+    if ((await this._store.indexes.of(this.table)).paths.includes('value')) {
+      return this._incrementCopied(key, delta, initial);
+    }
     for (;;) {
       try {
         const updated = await this.native.send(
@@ -717,6 +774,35 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     }
   }
 
+  /** A counter step as a read and a write under the CAS, so the copy of `value` follows it. */
+  private async _incrementCopied(key: string, delta: number, initial: number): Promise<number> {
+    for (;;) {
+      const found = await this.readOne(key);
+      try {
+        if (found === undefined) {
+          await this.writeNew(key, { value: initial });
+          return initial;
+        }
+        const current = found.value['value'];
+        if (typeof current !== 'number') {
+          throw new DocumentNotCounterError({ key, collection: this.name });
+        }
+        const next = current + delta;
+        await this._put(key, { ...found.value, value: next }, found.cas);
+        return next;
+      } catch (e) {
+        // Another caller made or changed the counter first: read it again.
+        if (
+          !(e instanceof DocumentExistsError) &&
+          !(e instanceof DocumentChangedError) &&
+          !(e instanceof DocumentMissingError)
+        ) {
+          throw e;
+        }
+      }
+    }
+  }
+
   /**
    * Every condition but `ends`, `matches` (and their `not-`), `any`, lists too long for `IN` and
    * an `or` holding one of them is a filter of the scan.
@@ -748,7 +834,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
   }
 
   /**
-   * The documents of the native conditions, page by page.
+   * The documents of the native conditions, page by page: a `Query` when an index fits them.
    * @yields {DocumentRecord} Each document that matches them.
    */
   protected override async *scan(
@@ -760,7 +846,11 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     }
   }
 
-  /** An unsorted query: the scan's pages, the window cut as they come. */
+  /**
+   * An unsorted query: the pages of the `Query` or the scan, the window cut as they come. DynamoDB
+   * cuts a page before it filters, so no `Limit` is sent: the pages are read until the window is
+   * full or the key runs out.
+   */
   protected async readQuery(query: DocumentQuery): Promise<DocumentRecord[]> {
     const offset = query.offset ?? 0;
     const found: DocumentRecord[] = [];
@@ -785,7 +875,10 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     return found;
   }
 
-  /** Counts on the server, page by page (`Select: COUNT`); it still reads the whole table. */
+  /**
+   * Counts on the server, page by page (`Select: COUNT`): the items of the index's key when an
+   * index fits the conditions, the whole table otherwise.
+   */
   protected async readCount(
     where: readonly DocumentWhere[],
     isConsistent: boolean,
@@ -793,14 +886,8 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     let count = 0;
     let start: Record<string, unknown> | undefined;
     do {
-      const page = await this._call(undefined, () =>
-        this.native.send(
-          new (dynamodbSdk.get().lib.ScanCommand)({
-            ...this._scanInput(where, isConsistent, start),
-            Select: 'COUNT',
-          }),
-        ),
-      );
+      const read = await this._readInput(where, isConsistent, start);
+      const page = await this._page({ ...read, input: { ...read.input, Select: 'COUNT' } });
       count += page.Count ?? 0;
       start = page.LastEvaluatedKey;
     } while (start !== undefined);
@@ -827,15 +914,35 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
   }
 
   /**
-   * Creates nothing: every query is a scan, which no secondary index speeds up. Queries through a
-   * global secondary index are a later phase.
+   * Creates a global secondary index: the first field is its partition key, the second (when
+   * there is one) its sort key; further fields and the index's conditions are left out, since an
+   * index only narrows what a query reads. A list index makes nothing (the scan answers those).
+   * It waits until the index is active (`indexWaitMs`), then gives the documents written before
+   * their copies; queries use the index after that.
+   * @throws {DeveloperError} `leyyo.document.dynamodb.invalid-index`,
+   * `leyyo.document.dynamodb.index-differs`.
+   * @throws {DocumentTimeoutError} When the index is not active in time; calling again goes on.
    */
-  protected writeIndex(): Promise<void> {
-    return Promise.resolve();
+  protected async writeIndex(index: DocumentIndex): Promise<void> {
+    if (index.isList === true) {
+      return;
+    }
+    await this._store.indexes.ensure(this.table, this.name, index);
   }
 
   /**
-   * The items of a scan with the native conditions as its filter, page by page.
+   * Writes the copies of the indexed paths of every document again (`ix.{path}`, the keys of the
+   * indexes). `ensureIndex` does it for a new index; this is for a table that was written to by a
+   * process that did not know the index yet (it learns a new one within `indexRefreshMs`).
+   * It reads the whole table.
+   */
+  async fillIndexes(): Promise<void> {
+    await this._store.indexes.fill(this.table, this.name);
+  }
+
+  /**
+   * The items of the native conditions, page by page: those of a `Query` when an index fits the
+   * conditions, of a scan otherwise, with the conditions as the filter.
    * @yields {Item} Each item that matches them.
    */
   private async *_items(
@@ -845,13 +952,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
   ): AsyncIterable<Item> {
     let start: Record<string, unknown> | undefined;
     do {
-      const page = await this._call(undefined, () =>
-        this.native.send(
-          new (dynamodbSdk.get().lib.ScanCommand)(
-            this._scanInput(where, isConsistent, start, select),
-          ),
-        ),
-      );
+      const page = await this._page(await this._readInput(where, isConsistent, start, select));
       for (const item of (page.Items ?? []) as Item[]) {
         yield item;
       }
@@ -859,14 +960,77 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     } while (start !== undefined);
   }
 
-  private _scanInput(
+  /** Sends one page of a read. */
+  private _page(
+    read: ReadInput,
+  ): Promise<Pick<ScanCommandOutput, 'Items' | 'Count' | 'LastEvaluatedKey'>> {
+    const { lib } = dynamodbSdk.get();
+    return this._call(undefined, () =>
+      read.kind === 'query'
+        ? this.native.send(new lib.QueryCommand(read.input))
+        : this.native.send(new lib.ScanCommand(read.input)),
+    );
+  }
+
+  /**
+   * The input of a read. A global secondary index is only eventually consistent (DynamoDB refuses
+   * `ConsistentRead` on one), so a consistent read is always a scan of the table. Otherwise the
+   * planner chooses an index that is ready (`dynamoIndexPlanner`); its key conditions only narrow
+   * the read, and every condition stays in the filter, so a `Query` answers what the scan would.
+   */
+  private async _readInput(
     where: readonly DocumentWhere[],
     isConsistent: boolean,
     start: Record<string, unknown> | undefined,
     select?: readonly string[],
-  ): ScanCommandInput {
+  ): Promise<ReadInput> {
+    const plan = isConsistent
+      ? undefined
+      : dynamoIndexPlanner.plan(where, (await this._store.indexes.of(this.table)).usable);
     const expression = new DynamoExpression();
+    if (plan === undefined) {
+      // The marker item of the indexes is not a document.
+      const marker = `${expression.attribute('pk')} <> ${expression.value(INDEX_MARKER)}`;
+      const conditions = expression.filter(where);
+      return {
+        kind: 'scan',
+        input: {
+          ...this._input(expression, start, select),
+          ConsistentRead: isConsistent,
+          FilterExpression: conditions === undefined ? marker : `(${marker}) AND ${conditions}`,
+        },
+      };
+    }
+    const hash = `${expression.attribute(plan.hash.attribute)} = ${expression.value(plan.hash.value)}`;
+    const { range } = plan;
+    const sort = range === undefined ? undefined : expression.attribute(range.attribute);
+    const [first, second] = (range?.values ?? []).map((v) => expression.value(v));
+    const key =
+      range === undefined || sort === undefined
+        ? hash
+        : range.op === 'eq'
+          ? `${hash} AND ${sort} = ${first ?? ''}`
+          : range.op === 'between'
+            ? `${hash} AND ${sort} BETWEEN ${first ?? ''} AND ${second ?? ''}`
+            : `${hash} AND begins_with(${sort}, ${first ?? ''})`;
     const filter = expression.filter(where);
+    return {
+      kind: 'query',
+      input: {
+        ...this._input(expression, start, select),
+        IndexName: plan.index,
+        KeyConditionExpression: key,
+        ...(filter === undefined ? {} : { FilterExpression: filter }),
+      },
+    };
+  }
+
+  /** What a `Query` and a scan share; call it after the expressions used their placeholders. */
+  private _input(
+    expression: DynamoExpression,
+    start: Record<string, unknown> | undefined,
+    select?: readonly string[],
+  ): ScanCommandInput {
     // The key and the CAS, and the selected paths of the body.
     const projection =
       select === undefined
@@ -876,28 +1040,32 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
           );
     return {
       TableName: this.table,
-      ConsistentRead: isConsistent,
       ...(start === undefined ? {} : { ExclusiveStartKey: start }),
-      ...(filter === undefined ? {} : { FilterExpression: filter }),
       ...(projection === undefined ? {} : { ProjectionExpression: projection }),
-      // DynamoDB refuses a name the expressions do not use: an empty select names no path.
-      ...(filter === undefined && (select ?? []).length === 0
-        ? {}
-        : { ExpressionAttributeNames: expression.names }),
-      ...(Object.keys(expression.values).length === 0
-        ? {}
-        : { ExpressionAttributeValues: expression.values }),
+      ExpressionAttributeNames: expression.names,
+      ExpressionAttributeValues: expression.values,
     };
+  }
+
+  /** The item of a document: the key, the body, the CAS and the copies of the indexed paths. */
+  private async _item(
+    key: string,
+    value: DocumentValue,
+    cas: string,
+  ): Promise<Record<string, unknown>> {
+    const { paths } = await this._store.indexes.of(this.table);
+    return { ...dynamoIndexKey.copies(value, paths), pk: key, [BODY]: value, cas };
   }
 
   /** Writes the whole body of an existing document, under a CAS when one is given. */
   private async _put(key: string, value: DocumentValue, cas: string | undefined): Promise<string> {
     const next = newCas();
+    const item = await this._item(key, value, next);
     try {
       await this.native.send(
         new (dynamodbSdk.get().lib.PutCommand)({
           TableName: this.table,
-          Item: { pk: key, [BODY]: value, cas: next },
+          Item: item,
           ...this._guard(cas),
           ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
         }),

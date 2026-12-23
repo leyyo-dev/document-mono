@@ -34,6 +34,19 @@ export interface DocumentDynamodbOptions extends DocumentOptions, AwsCredentials
    */
   readonly requestTimeoutMs?: number | undefined;
   /**
+   * The longest `ensureIndex` waits for a global secondary index to become active, in
+   * milliseconds; DynamoDB builds one from the whole table, which takes minutes on a large one.
+   * Past it the call fails with `DocumentTimeoutError`, and calling it again goes on waiting.
+   * 600000 (10 minutes) when missing.
+   */
+  readonly indexWaitMs?: number | undefined;
+  /**
+   * How long the store keeps what it read of a table's indexes (`DescribeTable`), in
+   * milliseconds: a process learns an index made by another one within this time. 60000 when
+   * missing.
+   */
+  readonly indexRefreshMs?: number | undefined;
+  /**
    * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback an `http://` `endpoint` is refused unless the store has
    * `insecure: { reason }`.
    * The reason is required in `staging` and `production`.

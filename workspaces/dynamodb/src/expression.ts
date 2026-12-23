@@ -19,7 +19,7 @@ export const MAX_IN = 100;
  */
 export class DynamoExpression {
   /** `ExpressionAttributeNames`. */
-  readonly names: Record<string, string> = { '#v': BODY };
+  readonly names: Record<string, string> = {};
   /** `ExpressionAttributeValues`. */
   readonly values: Record<string, unknown> = {};
   private readonly _namesBySegment = new Map<string, string>();
@@ -55,7 +55,14 @@ export class DynamoExpression {
 
   /** The document path of a dotted path in the body: `#v.#n0.#n1`. */
   path(path: string): string {
+    // DynamoDB refuses a name no expression uses, so the body is named when a path first is.
+    this.names['#v'] = BODY;
     return ['#v', ...queryCheck.path(path).map((s) => this._name(s))].join('.');
+  }
+
+  /** The placeholder of a top-level attribute (the key, a copy of an index), whatever its name. */
+  attribute(name: string): string {
+    return this._name(name);
   }
 
   /** One condition; `any`, `ends`, `matches` and an `or` holding them are never native (see the driver's split). */

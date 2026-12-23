@@ -40,7 +40,7 @@ transactions. Each workspace versions on its own.
 | couchbase | `workspaces/couchbase` | `@leyyo/document-couchbase` | the Couchbase driver: KV, SQL++ and transactions                   |
 | mongodb   | `workspaces/mongodb`   | `@leyyo/document-mongodb`   | the MongoDB driver: filters, aggregations, transactions            |
 | firestore | `workspaces/firestore` | `@leyyo/document-firestore` | the Firestore driver: native filters, the rest scanned             |
-| dynamodb  | `workspaces/dynamodb`  | `@leyyo/document-dynamodb`  | the DynamoDB driver: filtered scans, conditional transactions      |
+| dynamodb  | `workspaces/dynamodb`  | `@leyyo/document-dynamodb`  | the DynamoDB driver: index queries, filtered scans, transactions   |
 | cosmos    | `workspaces/cosmos`    | `@leyyo/document-cosmos`    | the Azure Cosmos DB (NoSQL API) driver                             |
 | couchdb   | `workspaces/couchdb`   | `@leyyo/document-couchdb`   | the Apache CouchDB driver: Mango queries, the rest scanned         |
 | migrate   | `workspaces/migrate`   | `@leyyo/document-migrate`   | migrations and seeds of the stores, on `@leyyo/migrate`            |

@@ -454,3 +454,57 @@ Built at the user's request and run against CouchDB 3.5 (`ly-couchdb`, one node)
   aborted write is ambiguous (`isAmbiguous: true`), as in the other drivers.
 - **Left out.** Views and map/reduce (counts and groups through design documents), the changes
   feed, attachments and partitioned databases: nothing of the base asks for them yet.
+
+## 10. DynamoDB through indexes (document-5 of leyyo/common-mono, 2026-12-23)
+
+`ensureIndex` of the DynamoDB driver creates a global secondary index, and a query with an
+equality on its partition key is a `Query` on it instead of a scan.
+
+- **Keys are copies.** A key of an index is a top-level `S`, `N` or `B` attribute; a document's
+  body is the map `v`. Each indexed path has a copy, the attribute `ix.{path}`, written with every
+  put of the item (`_item`), in transactions too. The copy is always a text (`dynamoIndexKey`):
+  `s:` + the text cut to 250 code points, `n:` + the bits of the double made sortable (sign bit
+  flipped; all bits for a negative), `b:0` / `b:1`. So an index needs no type from its caller
+  (`DocumentIndex` has none), one index serves a path of mixed types, and DynamoDB never refuses a
+  write for a key of the wrong type or an empty text. A path without a scalar has no copy: the
+  item is absent from the index.
+- **The key conditions only narrow.** Cutting and encoding keep the order inside a type, so
+  `= copy`, `BETWEEN` (bounds inclusive, a missing side being the end of the type's prefix) and
+  `begins_with` find at least the documents of the condition on the body. Every condition stays in
+  the `FilterExpression` on `v`, which decides: a `Query` answers what the scan answers, including
+  for texts that share their first 250 code points and for `gt` / `lt` (the filter drops the
+  bound). Only an equality on the partition key uses an index, and it never matches a document
+  that lacks the field, so the missing items cost nothing.
+- **The rule of choice** (`dynamoIndexPlanner`): fitting indexes are scored 2 (equality on the
+  sort key), 1 (a range or a prefix on it), 0 (partition key alone); the highest wins, the name
+  ascending breaks a tie. The conditions looked at are the top-level ones only.
+- **Consistency.** DynamoDB refuses `ConsistentRead` on a global secondary index. The contract
+  says `isConsistent` reads its own writes, so such a read keeps the table path (a consistent
+  scan); it is not refused.
+- **Order.** Not taken from the index: the sort key orders copies (numbers before texts, texts by
+  code point, documents without the field absent), which is not the order of `documentMatcher`.
+  A sorted query reads through the index (`scan`) and the base sorts.
+- **Paging.** No `Limit` is sent on either path: DynamoDB cuts a page (by `Limit` and by 1 MB)
+  before the filter, so the driver reads pages until the window is full or `LastEvaluatedKey` is
+  gone. The other drivers hand the window to their store together with the whole filter (MongoDB,
+  Couchbase, Cosmos DB, Firestore, CouchDB's `_find`), so none shares that trap.
+- **Three steps, and readiness.** Created (`UpdateTable`; billing mode of the table; projection
+  `ALL`), active (polled with `DescribeTable`, 100 ms doubling to 5 s, at most `indexWaitMs`),
+  filled (a consistent scan; each item whose copies differ is updated under its CAS, which stays).
+  Then the index's name goes into the `ready` set of a marker item of the table. Readers use an
+  index only when it is `ACTIVE` and ready; without the marker an index that DynamoDB reports
+  active while the older documents still lack their copies would hide them. Table tags would have
+  carried the mark, but DynamoDB Local has no tagging; the marker's key is 256 bytes, longer than
+  any document key (250), and scans filter it out (`pk <> marker`).
+- **One at a time.** DynamoDB creates one global secondary index of a table at a time. Calls of
+  one process for a table run in a queue; `ResourceInUseException` and `LimitExceededException` of
+  `UpdateTable` (another process, or the table updating) are waited out by the same loop.
+- **What a store knows.** `DescribeTable` (and the marker when the table has indexes of the
+  driver) on the first use of a table, kept for `indexRefreshMs` (60 s). Every write needs it, to
+  know the paths to copy. A writer that has not yet seen a new index writes no copies for it:
+  documented, with `fillIndexes()` as the repair; closing that window would need every writer to
+  read the table's description on every write.
+- **Left out.** Native order and groups; `in` as several queries; the multi-attribute keys of
+  global secondary indexes (a third and fourth field); a partial index's conditions (a sparse
+  index); deleting an index; `Query` on the table's own key (conditions are on the body, never on
+  the document key; `get` and `getMany` read by key).

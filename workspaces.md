@@ -7,7 +7,7 @@ Drivers planned, in order. Each one stores JSON documents by key and answers the
 - @leyyo/document-mongodb # done; also AWS DocumentDB, Azure Cosmos DB (MongoDB API), FerretDB
 - @leyyo/document-firestore # done; Google Firebase
 - @leyyo/document-cosmos # done; Azure Cosmos DB, NoSQL API; no transactions; the suite not run yet
-- @leyyo/document-dynamodb # done; AWS, filtered scans
+- @leyyo/document-dynamodb # done; AWS; queries on global secondary indexes, filtered scans for the rest
 - @leyyo/document-couchdb # done; Apache CouchDB 3, through nano; no transactions
 
 Not planned: relational databases (PostgreSQL, MySQL, MSSQL, Oracle) are not document stores; they

@@ -89,20 +89,22 @@ open throws `leyyo.document.not-open`.
 - A collection is a table `{tablePrefix}{name}`: the key is its partition key `pk`, the body is in
   `v` and the CAS in `cas`. `collection.ensureCollection()` creates it (on demand capacity) and waits
   until it is active; run it from a command, never on connect.
-- Every query is a scan with a filter. DynamoDB filters every operator except `ends`, `matches`
+- A query is a `Query` on a global secondary index when one fits it (see "Indexes" below), and a
+  scan with a filter otherwise. DynamoDB filters every operator except `ends`, `matches`
   (and their `not-`), `any` and an `in` of more than 100 values; those run on the scan path of the
   base. Its `<>` and `NOT` are true for a missing or null attribute, so the filters check the type
   first, and a comparison never matches another type (document-t34).
-- A scan has no order and no groups: a sorted query and every `aggregate` run on the scan path of
-  the base, within the store's scan limit. `count` counts on the server, but still reads the whole
-  table; an unsorted `find` stops reading at the end of its window.
-- Every read is strongly consistent. `replace`, `patch` and `remove` are conditional writes; a
-  counter is added to on the server.
+- Neither a `Query` nor a scan sorts or groups here: a sorted query and every `aggregate` run on
+  the scan path of the base, within the store's scan limit (through the index when one fits, so
+  the limit counts only the documents of its key). `count` counts on the server: the documents of
+  the index's key, or the whole table. An unsorted `find` stops reading at the end of its window;
+  no `Limit` is sent, since DynamoDB cuts a page before it filters (document-t284).
+- `get`, `getMany` and every scan of the table are strongly consistent; a `Query` on an index is
+  eventually consistent. `replace`, `patch` and `remove` are conditional writes; a counter is
+  added to on the server.
 - Transactions run on `BufferedTransaction`: one `TransactWriteItems` of the writes, each under
   the CAS it read, and a check of what was only read. At most 100 documents
   (`leyyo.document.dynamodb.transaction-too-large`).
-- `ensureIndex` creates nothing: no secondary index speeds up a scan. Queries through a global
-  secondary index are a later phase.
 - An item is at most 400 KB.
 - `getMany` reads with `BatchGetItem`, 100 keys a call; keys a throttled table leaves unprocessed
   are asked again after a growing wait (50 ms doubling up to 1 s, 8 times again at most, with
@@ -114,6 +116,78 @@ open throws `leyyo.document.not-open`.
   ```bash
   docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile dynamodb up -d
   ```
+
+## Indexes
+
+`collection.ensureIndex({ name, fields })` creates a global secondary index of the table
+(`UpdateTable`): the first field is its partition key, the second (when there is one) its sort
+key. Run it from a command or a migration, never on connect.
+
+```ts
+await orders.ensureIndex({ name: 'ix_orders_status_total', fields: ['status', 'total'] });
+
+// A Query on the index: status is its partition key, total narrows its sort key.
+await orders.find({
+  where: [
+    { path: 'status', op: 'eq', values: ['open'] },
+    { path: 'total', op: 'gte', values: [100] },
+    { path: 'owner.id', op: 'eq', values: ['u1'] }, // the filter
+  ],
+});
+```
+
+**Which index a query uses.** An index fits when the conditions (the top level, joined with AND)
+hold an equality (`eq`, `true`, `false`) on its first field. A condition on its second field
+narrows the query too: `eq`, `gt`, `gte`, `lt`, `lte`, `between` (a lower and an upper bound make
+one range) and `starts`. Among several fitting indexes the one that narrows most wins: an equality
+on the sort key, then a range on it, then the partition key alone; the name (ascending) breaks a
+tie. Every condition stays in the `FilterExpression`, so a `Query` answers exactly what the scan
+would. Without a fitting index, inside an `or` or an `any`, and for `in`, the query is a scan as
+before.
+
+**What an index changes.**
+
+- A `Query` on an index is eventually consistent: DynamoDB refuses `ConsistentRead` on a global
+  secondary index. A read that asks for consistency (`isConsistent: true`) never uses an index: it
+  scans the table, as before (document-t283).
+- A document whose field is missing, `null`, a list or an object is not in the index. Only an
+  equality on the first field uses it, and that never matches such a document, so nothing is
+  lost; a query that must find them (`undefined`, `null`, `not-eq`) scans (document-t281).
+- The index is created with the projection `ALL`: it holds a copy of every item, and writes cost
+  one more write per index. `select` still projects.
+- The order never comes from the index: a sorted query reads through the index and is sorted by
+  the base, like every sorted query of this driver (document-t286).
+- The billing mode is the table's: on demand, or the table's read and write capacity for the
+  index of a provisioned table (document-t288).
+- A third field and the conditions of a partial index (`where`) are left out: the index only
+  narrows what is read. A list index (`isList`) makes nothing; `unique` is refused.
+
+**How it is kept.** A key of an index must be a top-level text or number, and a body is a map
+(`v`), so each indexed path has a copy next to it, `ix.{path}`, written with every write of the
+item (also in transactions). The copy is a text for every scalar, so one index serves a path
+whatever its documents hold: `s:` and the text (cut to 250 code points), `n:` and the number in a
+form that sorts as numbers do, `b:0` / `b:1`. A counter whose `value` is indexed is read and
+written back under its CAS instead of being added to on the server.
+
+`ensureIndex` creates the index, waits until it is `ACTIVE` (`indexWaitMs`, 10 minutes; past it
+`DocumentTimeoutError`, and the next call goes on), gives the documents written before their
+copies (a scan of the whole table, a conditional write per document) and then marks the index
+ready in an item of the table (`leyyo.indexes…`, longer than any document key; no query returns
+it). Queries use an index only once it is ready, so a half-filled one never hides documents. An
+index that exists with the same fields is left alone (one `DescribeTable`); one of the same name
+with other fields is `leyyo.document.dynamodb.index-differs`. DynamoDB builds one index of a table
+at a time: calls for the same table run one after the other, and a table that is busy is asked
+again until `indexWaitMs`.
+
+- A store reads a table's indexes (`DescribeTable`, and the ready item when it has indexes) on its
+  first read or write of the table and again every `indexRefreshMs` (60 s), so the role needs
+  `dynamodb:DescribeTable`; `ensureIndex` also needs `dynamodb:UpdateTable`.
+- A process that was already writing when another one created an index writes without its copies
+  until it reads the indexes again, and those documents are missing from the index. Create indexes
+  before the writers start (a migration does), or run `collection.fillIndexes()` afterwards: it
+  writes the copies of every document again.
+- An index made by other code (its keys are not `ix.…` attributes) is never used and never
+  touched.
 
 <!-- lists:start -->
 
@@ -164,6 +238,8 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | Code                                            | Message                                                                       |
 | ----------------------------------------------- | ----------------------------------------------------------------------------- |
 | `leyyo.document.dynamodb.no-groups`             | DynamoDB groups nothing; the base does                                        |
+| `leyyo.document.dynamodb.invalid-index`         | DynamoDB cannot make the index "<index>" of the collection "<collection>"     |
+| `leyyo.document.dynamodb.index-differs`         | The index "<index>" of the collection "<collection>" exists with another key  |
 | `leyyo.document.dynamodb.transaction-too-large` | A transaction of the DynamoDB store "<store>" holds more than 100 documents   |
 | `leyyo.document.dynamodb.not-loaded`            | The AWS SDK of DynamoDB is loaded when a DynamoDB store opens                 |
 | `leyyo.document.not-open`                       | The DynamoDB client of the store "<store>" exists once the store is connected |
