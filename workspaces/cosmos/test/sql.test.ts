@@ -132,6 +132,48 @@ describe('sorts', () => {
     ]);
   });
 
+  test('[document-t329] a keyset page is written in the order of the sort: the place by the types Cosmos DB sorts, then the key; a list or an object is left to the base', () => {
+    const place = (direction: 'asc' | 'desc', value: unknown): [string, unknown[]] => {
+      const sql = new CosmosSql();
+      const text = sql.after([{ path: 'o.n', direction }], { values: [value], key: 'k1' });
+      return [text, sql.parameters.map((p) => p.value)];
+    };
+    const x = 'c["v"]["o"]["n"]';
+    // Ascending: the larger values of the type, the types that sort after it, then the ties.
+    testMatch.same(place('asc', 5), [
+      `((${x} > @p0 OR IS_STRING(${x}) OR IS_ARRAY(${x}) OR IS_OBJECT(${x}))) OR ((${x} = @p0) AND (c.k > @p1))`,
+      [5, 'k1'],
+    ]);
+    // Descending: the smaller values, the types before it, and the items without the property.
+    testMatch.same(place('desc', 'm'), [
+      `((${x} < @p0 OR IS_NULL(${x}) OR IS_BOOL(${x}) OR IS_NUMBER(${x}) OR NOT IS_DEFINED(${x}))) OR ((${x} = @p0) AND (c.k > @p1))`,
+      ['m', 'k1'],
+    ]);
+    // Null and a missing property are places of their own, the first two.
+    assert.equal(
+      place('asc', null)[0],
+      `((IS_BOOL(${x}) OR IS_NUMBER(${x}) OR IS_STRING(${x}) OR IS_ARRAY(${x}) OR IS_OBJECT(${x}))) OR ((IS_NULL(${x})) AND (c.k > @p0))`,
+    );
+    assert.equal(
+      place('desc', null)[0],
+      `((NOT IS_DEFINED(${x}))) OR ((IS_NULL(${x})) AND (c.k > @p0))`,
+    );
+    assert.equal(
+      place('asc', undefined)[0],
+      `((IS_NULL(${x}) OR IS_BOOL(${x}) OR IS_NUMBER(${x}) OR IS_STRING(${x}) OR IS_ARRAY(${x}) OR IS_OBJECT(${x}))) OR ((NOT IS_DEFINED(${x})) AND (c.k > @p0))`,
+    );
+    // Descending, nothing sorts after a missing property but its ties.
+    assert.equal(place('desc', undefined)[0], `((NOT IS_DEFINED(${x})) AND (c.k > @p0))`);
+    assert.equal(
+      place('asc', true)[0],
+      `((${x} > @p0 OR IS_NUMBER(${x}) OR IS_STRING(${x}) OR IS_ARRAY(${x}) OR IS_OBJECT(${x}))) OR ((${x} = @p0) AND (c.k > @p1))`,
+    );
+    const sql = new CosmosSql();
+    assert.equal(sql.isSeekable({ values: [1, 'a', null, undefined, false], key: 'k' }), true);
+    assert.equal(sql.isSeekable({ values: [[1]], key: 'k' }), false);
+    assert.equal(sql.isSeekable({ values: [{ a: 1 }], key: 'k' }), false);
+  });
+
   test('[document-t126] a sort no composite index serves is a developer error that names the index', () => {
     const sql = new CosmosSql();
     const orderBy = [{ path: 'n', direction: 'asc' }] as const;

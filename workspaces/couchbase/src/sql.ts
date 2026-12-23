@@ -1,8 +1,10 @@
 import {
   queryCheck,
+  type DocumentAfter,
   type DocumentAny,
   type DocumentCondition,
   type DocumentGroupValue,
+  type DocumentOrder,
   type DocumentScalar,
   type DocumentWhere,
 } from '@leyyo/document';
@@ -73,6 +75,50 @@ export class CouchbaseSql {
     } finally {
       this._alias = outer;
     }
+  }
+
+  /**
+   * The documents strictly after a place in the order `ORDER BY <orderBy>, META(d).id ASC`: one
+   * branch per term (the terms before it at the place, this one beyond it), then the key. SQL++
+   * compares values of different types in the collation order of `ORDER BY` (a number is below
+   * every string, a string below every array), so `>` and `<` follow the sort for every valued
+   * value, lists and objects too; MISSING and NULL, which compare as neither, are the two places
+   * before all of them and are written out (`IS MISSING`, `IS NULL`, `IS VALUED`).
+   */
+  after(orderBy: readonly DocumentOrder[], after: DocumentAfter): string {
+    const branches: string[] = [];
+    const same: string[] = [];
+    const and = (parts: readonly string[]): string => parts.map((p) => `(${p})`).join(' AND ');
+    for (const [i, order] of orderBy.entries()) {
+      const x = this.path(order.path);
+      const value = after.values[i];
+      const bound = value === undefined || value === null ? '' : this.value(value);
+      const beyond =
+        order.direction === 'asc'
+          ? value === undefined
+            ? `${x} IS NOT MISSING`
+            : value === null
+              ? `${x} IS VALUED`
+              : `${x} > ${bound}`
+          : value === undefined
+            ? undefined
+            : value === null
+              ? `${x} IS MISSING`
+              : `${x} < ${bound} OR ${x} IS NOT VALUED`;
+      if (beyond !== undefined) {
+        branches.push(and([...same, beyond]));
+      }
+      same.push(
+        value === undefined
+          ? `${x} IS MISSING`
+          : value === null
+            ? `${x} IS NULL`
+            : `${x} = ${bound}`,
+      );
+    }
+    const id = this._alias === undefined ? 'META().id' : `META(${this._alias}).id`;
+    branches.push(and([...same, `${id} > ${this.value(after.key)}`]));
+    return branches.map((b) => `(${b})`).join(' OR ');
   }
 
   /** One condition, with the semantics of `DocumentCondition`. */

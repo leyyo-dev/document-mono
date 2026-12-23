@@ -682,6 +682,22 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
   }
 
   /**
+   * A place is a cursor of the order the query is written with (`startAfter` of the order values
+   * and the document id), unless that order holds a field the place does not: the field of an
+   * inequality filter that the `orderBy` does not name comes between the order values and the id.
+   * Then the base reads in that order past the place.
+   */
+  protected override canSeek(query: DocumentQuery): boolean {
+    return this._unordered(query.where ?? [], query.orderBy ?? []).length === 0;
+  }
+
+  /** The document ids, by their UTF-8 bytes, in the direction of the last order field. */
+  protected override compareKeys(a: string, b: string, orderBy: readonly DocumentOrder[]): number {
+    const order = Buffer.compare(Buffer.from(idOf(a)), Buffer.from(idOf(b)));
+    return orderBy.at(-1)?.direction === 'desc' ? -order : order;
+  }
+
+  /**
    * Firestore groups only the whole collection, with `count` of documents and `avg`; its `sum`
    * gives 0 where the base gives null.
    */
@@ -727,6 +743,23 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
         q = q.orderBy(this._path(path), last.direction);
       }
       q = q.orderBy(firestoreSdk.get().FieldPath.documentId(), last.direction);
+    }
+    // A keyset page: a cursor of the order values and the document id, the order written above.
+    const { after } = query;
+    if (after !== undefined) {
+      const missing = after.values.findIndex((v) => v === undefined);
+      if (missing === -1) {
+        q = q.startAfter(...after.values, this._ref(after.key));
+      } else if (orderBy[missing]?.direction === 'asc') {
+        // A missing field is before every value Firestore sorts, `null` first among them: the
+        // documents at the place so far all come after it.
+        q = q.startAt(...after.values.slice(0, missing), null);
+      } else if (missing === 0) {
+        // Descending, a missing field is the last place: nothing comes after it.
+        return [];
+      } else {
+        q = q.startAfter(...after.values.slice(0, missing));
+      }
     }
     if (query.offset !== undefined) {
       q = q.offset(query.offset);

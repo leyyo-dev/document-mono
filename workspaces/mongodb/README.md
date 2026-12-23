@@ -120,6 +120,13 @@ open throws `leyyo.document.not-open`.
 - Transactions need a replica set or a sharded cluster; a standalone server refuses them.
 - Sorting follows MongoDB: a list sorts by its least or greatest element, and types sort in BSON
   order.
+- Keyset pages (`after`) are read in the filter: an `$or` ladder over the order fields and `_id`,
+  written in MongoDB's own order (a missing field and `null` are one place, so both are written as
+  `{ path: null }`; `$gt` and `$lt` stay inside a type, so the types that sort after or before
+  are added by `$type`), behind a range of the first order field (`{ $not: { $lt: value }, $ne:
+null }` ascending, `{ $not: { $gt: value } }` descending) that lets an index of the conditions,
+  the order fields and `_id` start its scan at the place. A place whose value is a list or an
+  object is read by the base past the place (document-t324, document-t328).
 - Tests: `DOCUMENT_MONGODB_URL='mongodb://127.0.0.1:57017/?directConnection=true' npm test` runs the shared
   suite in a collection of its own in `leyyo_test`, dropped at the end. It needs a single-node
   replica set: `ly-mongo` of the leyyo catalog (leyyo/docker-compose, `test-containers/README.md`),

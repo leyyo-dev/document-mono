@@ -1,10 +1,12 @@
 import { DeveloperError } from '@leyyo/core';
 import {
   queryCheck,
+  type DocumentAfter,
   type DocumentAny,
   type DocumentCondition,
   type DocumentGroupValue,
   type DocumentIndex,
+  type DocumentOrder,
   type DocumentScalar,
   type DocumentWhere,
 } from '@leyyo/document';
@@ -14,6 +16,10 @@ import type { Document } from 'mongodb';
 type Expr = unknown;
 
 const NONE = '$$REMOVE';
+
+// The BSON types a JSON document holds, in the order MongoDB sorts them (after null and missing,
+// which it sorts as one place).
+const SORTED_TYPES = ['number', 'string', 'object', 'array', 'bool'] as const;
 
 /**
  * Builds MongoDB filters from checked conditions. Every condition becomes an exact `$expr` with the
@@ -36,6 +42,83 @@ export class MongoFilter {
       return match === undefined ? [] : [match];
     });
     return { $and: [...loose, { $expr: this.exact(where, '$$CURRENT') }] };
+  }
+
+  /**
+   * The documents strictly after a place in the sort `{ ...orderBy, _id: 1 }`, as a filter beside
+   * the conditions: an `$or` ladder with one branch per term (the terms before it at the place,
+   * this one beyond it), then `_id`. Written in the order MongoDB sorts by:
+   *
+   * - A missing field and `null` are one place, the first: `{ path: null }` is "at it" for both,
+   *   `{ path: { $ne: null } }` everything after it; so a place with a missing value and one with
+   *   `null` are written alike.
+   * - `$gt` and `$lt` compare only inside the type of their value, so the types that sort after
+   *   (numbers, strings, objects, lists, booleans, in that order) or before it are added by
+   *   `$type`.
+   *
+   * The place holds scalars only (`isSeekable`). A range of the first term goes before the ladder
+   * (`_bound`).
+   */
+  after(orderBy: readonly DocumentOrder[], after: DocumentAfter): Document {
+    const branches: Document[] = [];
+    const same: Document[] = [];
+    for (const [i, order] of orderBy.entries()) {
+      const value = after.values[i] ?? null;
+      const beyond = this._beyond(order, value);
+      if (beyond !== undefined) {
+        branches.push(same.length === 0 ? beyond : { $and: [...same, beyond] });
+      }
+      same.push({ [order.path]: value === null ? null : { $eq: value } });
+    }
+    branches.push({ $and: [...same, { _id: { $gt: after.key } }] });
+    const ladder = branches.length === 1 ? (branches[0] ?? {}) : { $or: branches };
+    const bound = this._bound(orderBy[0], after.values[0] ?? null);
+    return bound === undefined ? ladder : { $and: [bound, ladder] };
+  }
+
+  /**
+   * A range of the first term that holds every document of the ladder, said once more as one
+   * condition: the planner gives an `$or` no bounds on the index that serves the sort and reads
+   * it from its start, while this range starts the scan at the first order value of the place.
+   * `$not` is the one comparison that is not kept inside a type: "not below the value" is the
+   * value's type from it on and every type after it (`null` and a missing field are taken out,
+   * they come first); "not above it" is everything down from it.
+   */
+  private _bound(order: DocumentOrder | undefined, value: unknown): Document | undefined {
+    if (order === undefined || value === null) {
+      return undefined;
+    }
+    return {
+      [order.path]:
+        order.direction === 'asc' ? { $not: { $lt: value }, $ne: null } : { $not: { $gt: value } },
+    };
+  }
+
+  /**
+   * Whether `after` can write the place: every value is missing, `null`, a boolean, a number or
+   * a string. MongoDB sorts a list by one of its elements and compares it whole, so no filter
+   * says "after this list"; an object is left to the base with it.
+   */
+  isSeekable(after: DocumentAfter): boolean {
+    return after.values.every((v) => v === undefined || v === null || typeof v !== 'object');
+  }
+
+  /** The documents beyond a value in the order of one term, or `undefined` when there are none. */
+  private _beyond(order: DocumentOrder, value: unknown): Document | undefined {
+    const { path } = order;
+    const isAscending = order.direction === 'asc';
+    if (value === null) {
+      return isAscending ? { [path]: { $ne: null } } : undefined;
+    }
+    const type = typeof value === 'boolean' ? 'bool' : (typeof value as 'number' | 'string');
+    const at = SORTED_TYPES.indexOf(type);
+    const types = isAscending ? SORTED_TYPES.slice(at + 1) : SORTED_TYPES.slice(0, at);
+    const parts: Document[] = [
+      { [path]: { [isAscending ? '$gt' : '$lt']: value } },
+      ...(types.length === 0 ? [] : [{ [path]: { $type: [...types] } }]),
+      ...(isAscending ? [] : [{ [path]: null }]),
+    ];
+    return parts.length === 1 ? parts[0] : { $or: parts };
   }
 
   /** The conditions joined with AND, on the object at `root`. */

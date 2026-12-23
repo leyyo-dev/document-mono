@@ -7,6 +7,7 @@ import { documentMatcher } from './matcher.ts';
 import { documentPatcher } from './patcher.ts';
 import {
   queryCheck,
+  type DocumentAfter,
   type DocumentCondition,
   type DocumentGroupQuery,
   type DocumentGroupResult,
@@ -24,6 +25,13 @@ const MAX_PATCH_TRIES = 5;
  * long list of keys never opens a request or a socket per key at the same moment.
  */
 export const DOCUMENT_READ_CONCURRENCY = 32;
+
+// A keyset page the base reads past the place: how many documents more than the page the first
+// read takes, and how much larger each next read is.
+const SEEK_SLACK = 100;
+const SEEK_GROWTH = 4;
+// A key no object is asked for: `exists` and `not-exists` of it are every object together.
+const ANY_KEY = '_';
 
 /** The body of a document: a JSON object. */
 export type DocumentValue = Record<string, unknown>;
@@ -233,31 +241,60 @@ export abstract class DocumentCollection<N = unknown> {
     return this._run('increment', () => this.writeIncrement(key, delta, initial));
   }
 
-  /** The documents that match the query. */
+  /**
+   * The documents that match the query. With `after`, only those strictly after the place in the
+   * order of the query (`DocumentQuery.after`): read from the place by a store that can seek
+   * (`canSeek`), else read by the base in the order of the query past the place, never refused.
+   */
   async find(query: DocumentQuery = {}): Promise<DocumentRecord[]> {
     queryCheck.query(query);
-    const { native, rest } = this.splitWhere(query.where ?? []);
+    const where = query.where ?? [];
+    const { native, rest } = this.splitWhere(where);
     const orderBy = query.orderBy ?? [];
-    const select = query.select;
+    const { select, after } = query;
     // A driver may project in the store; the base projects again, so every store answers alike.
     const projected = (records: DocumentRecord[]): DocumentRecord[] =>
       select === undefined
         ? records
         : records.map((r) => ({ ...r, value: documentMatcher.project(r.value, select) }));
     if (rest.length === 0 && (this.canOrder?.(orderBy, native) ?? true)) {
+      const read = { ...query, where: native };
       return this._run('find', async () =>
-        projected(await this.readQuery({ ...query, where: native })),
+        projected(
+          after === undefined || this.canSeek?.(read) === true
+            ? await this.readQuery(read)
+            : await this._readAfter(read, after),
+        ),
       );
     }
+    // The scan of a keyset page leaves out what is surely before the place, where the store can.
+    const scanned =
+      after === undefined
+        ? { native, rest }
+        : this.splitWhere([...where, ...this._fromPlace(orderBy[0], after.values[0])]);
     return this._run('find', async () => {
-      const found = await this._scan('find', native, rest, query.isConsistent === true, orderBy);
+      const found = await this._scan(
+        'find',
+        scanned.native,
+        scanned.rest,
+        query.isConsistent === true,
+        orderBy,
+        rest,
+      );
       // The key breaks ties, so pages of one order never overlap or skip a document.
       found.sort(
         (a, b) =>
           documentMatcher.compare(a.value, b.value, orderBy) ||
           (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
       );
-      return projected(documentMatcher.window(found, query.offset, query.limit));
+      const kept =
+        after === undefined
+          ? found
+          : found.filter((r) => {
+              const order = documentMatcher.comparePlace(r.value, after, orderBy);
+              return order > 0 || (order === 0 && r.key > after.key);
+            });
+      return projected(documentMatcher.window(kept, query.offset, query.limit));
     });
   }
 
@@ -373,6 +410,37 @@ export abstract class DocumentCollection<N = unknown> {
    * conditions it runs with; true when left out.
    */
   protected canOrder?(orderBy: readonly DocumentOrder[], native: readonly DocumentWhere[]): boolean;
+
+  /**
+   * Whether `readQuery` reads this keyset page itself, in the store (`DocumentQuery.after`, the
+   * query with its native conditions); false when left out. Then the base never hands an `after`
+   * to `readQuery`: it reads the documents from the first order value of the place on, in the
+   * order of the query (one read; a larger one when the page is not full), and leaves out those
+   * up to the place: the same documents as a seek, at the price of reading the documents that
+   * share the first order value and come before the place. A driver may say no for one place only
+   * (a value its store cannot seek by).
+   */
+  protected canSeek?(query: DocumentQuery): boolean;
+
+  /**
+   * An order value as the store sorts it, where two values that differ come at one place of its
+   * order; the value itself by default. A keyset page the base reads past the place (`canSeek`
+   * false) compares the place and the documents by it when the document of the place is gone.
+   */
+  protected orderValue(value: unknown): unknown {
+    return value;
+  }
+
+  /**
+   * The order of two keys as the store sorts them at the end of an ordered `readQuery` of this
+   * order, for a keyset page the base reads past the place (`canSeek` false) when the document
+   * of the place is gone: by code point, ascending, whatever the order, by default.
+   * @see Unicode
+   */
+  protected compareKeys(a: string, b: string, orderBy: readonly DocumentOrder[]): number {
+    // Ascending after every order; a store that ends its order otherwise reads the last term.
+    return orderBy.length === 0 ? 0 : Buffer.compare(Buffer.from(a), Buffer.from(b));
+  }
 
   /** Whether the store runs this query of groups itself; true when left out. */
   protected canGroup?(query: DocumentGroupQuery): boolean;
@@ -535,6 +603,98 @@ export abstract class DocumentCollection<N = unknown> {
   }
 
   /**
+   * A keyset page of a store that sorts the query but cannot seek: the documents from the first
+   * order value of the place on, in the order of the query, without those up to the place. One
+   * read gives the page when few documents share that value before the place; else a larger read
+   * follows, again from the start, so no document that moves between two reads is skipped.
+   */
+  private async _readAfter(query: DocumentQuery, after: DocumentAfter): Promise<DocumentRecord[]> {
+    const orderBy = query.orderBy ?? [];
+    const { limit, select } = query;
+    // Narrowed only where the store still answers the whole query itself.
+    const narrowed = this.splitWhere([
+      ...(query.where ?? []),
+      ...this._fromPlace(orderBy[0], after.values[0]),
+    ]);
+    const isNarrowed =
+      narrowed.rest.length === 0 && (this.canOrder?.(orderBy, narrowed.native) ?? true);
+    const read: DocumentQuery = {
+      where: isNarrowed ? narrowed.native : (query.where ?? []),
+      orderBy,
+      ...(query.isConsistent === undefined ? {} : { isConsistent: query.isConsistent }),
+      // The order values place a document, so they are read with the selected paths.
+      ...(select === undefined
+        ? {}
+        : { select: [...new Set([...select, ...orderBy.map((o) => o.path)])] }),
+    };
+    if (limit === undefined) {
+      return this._afterPlace(await this.readQuery(read), after, orderBy);
+    }
+    for (let size = limit + SEEK_SLACK; ; size *= SEEK_GROWTH) {
+      const records = await this.readQuery({ ...read, limit: size });
+      const found = this._afterPlace(records, after, orderBy);
+      if (found.length >= limit || records.length < size) {
+        return found.slice(0, limit);
+      }
+    }
+  }
+
+  /**
+   * The documents of an ordered read that come strictly after the place. Where the document of
+   * the place is among them, as it was (same order values), the ones behind it: the order of the
+   * store itself, whatever it is. Else (the document is gone, or was written) by the order values
+   * as the store sorts them (`orderValue`), and for equal ones by the keys (`compareKeys`).
+   */
+  private _afterPlace(
+    records: readonly DocumentRecord[],
+    after: DocumentAfter,
+    orderBy: readonly DocumentOrder[],
+  ): DocumentRecord[] {
+    const sortAs = (value: unknown): unknown => this.orderValue(value);
+    const at = records.findIndex(
+      (r) =>
+        r.key === after.key && documentMatcher.comparePlace(r.value, after, orderBy, sortAs) === 0,
+    );
+    if (at !== -1) {
+      return records.slice(at + 1);
+    }
+    return records.filter((r) => {
+      const order = documentMatcher.comparePlace(r.value, after, orderBy, sortAs);
+      return order > 0 || (order === 0 && this.compareKeys(r.key, after.key, orderBy) > 0);
+    });
+  }
+
+  /**
+   * The conditions that leave out the documents surely before a value in the order of one term:
+   * those of the value's own type that sort before it. Only a number and a string have such
+   * (`gte`, `lte`); the documents of every other type stay, wherever the store sorts them, each
+   * type by the operator of `DocumentCondition` that matches it alone. It only narrows a read:
+   * the comparison with the place decides.
+   */
+  private _fromPlace(order: DocumentOrder | undefined, value: unknown): DocumentWhere[] {
+    if (order === undefined || (typeof value !== 'number' && typeof value !== 'string')) {
+      return [];
+    }
+    const { path } = order;
+    const one = (op: DocumentCondition['op'], ...values: (string | number)[]): DocumentWhere[] => [
+      values.length === 0 ? { path, op } : { path, op, values },
+    ];
+    const others: DocumentWhere[][] = [
+      one('undefined'),
+      one('null'),
+      one('false'),
+      one('true'),
+      // Every string; every number (as two halves: no store has to hold the largest number).
+      ...(typeof value === 'number' ? [one('starts', '')] : [one('lt', 0), one('gte', 0)]),
+      one('empty-array'),
+      one('not-empty-array'),
+      one('exists', ANY_KEY),
+      one('not-exists', ANY_KEY),
+    ];
+    return [{ or: [one(order.direction === 'asc' ? 'gte' : 'lte', value), ...others] }];
+  }
+
+  /**
    * The documents of the scan that match the rest.
    * @throws {DocumentScanLimitError} When it reads more than the store's scan limit.
    * @throws {DeveloperError} `leyyo.document.no-scan` when the driver has no scan.
@@ -545,6 +705,7 @@ export abstract class DocumentCollection<N = unknown> {
     rest: readonly DocumentWhere[],
     isConsistent: boolean,
     orderBy: readonly DocumentOrder[] = [],
+    shown: readonly DocumentWhere[] = rest,
   ): Promise<DocumentRecord[]> {
     const limit = this.store.scanLimit;
     const params = {
@@ -571,7 +732,7 @@ export abstract class DocumentCollection<N = unknown> {
         },
       );
     }
-    this._announce(op, rest, orderBy);
+    this._announce(op, shown, orderBy);
     const found: DocumentRecord[] = [];
     let read = 0;
     for await (const record of this.scan(native, isConsistent)) {

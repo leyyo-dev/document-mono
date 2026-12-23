@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.28 (2026-12-23)
+
+keyset pages: after on DocumentQuery, native on MongoDB, Couchbase, Firestore and Cosmos DB (record-60)
+
 ## 2.0.27 (2026-12-23)
 
 group pages end their order with the group keys; Firestore writes its implicit order out; the record key ends every ordered find (record-60)

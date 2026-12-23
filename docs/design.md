@@ -676,3 +676,100 @@ Decided by proposal, by the session that works the todo, not by the user yet.
     a run against a real database, and no Enterprise database was at hand.
   - Left: a native `find` with a window and no `orderBy` is sent without an order (the Standard
     edition answers in `__name__` order, the Enterprise edition in none it promises).
+
+## 12. Keyset pages: `after` (record-60 of leyyo/common-mono, 2026-12-23)
+
+Decided by proposal, by the session that works the todo, not by the user yet.
+
+- **The contract.** `DocumentQuery.after` is `{ values, key }`: the values of a document at the
+  `orderBy` paths (`undefined` for a missing field) and its key; `documentMatcher.position` makes
+  it. A find with it gives the documents strictly after that place in the total order of
+  section 11, as the store really writes it: the order fields in their directions, then the key
+  ascending, on Firestore's native path the document id in the direction of the last field. Only
+  with an `orderBy`; with an `offset`, without an order, or with a place that is not one of the
+  order it is the developer error `leyyo.document.invalid-after` (`queryCheck.query`). It is the
+  contract `@leyyo/record` got the same day (`StoreAfter`), so its document-backed stores hand
+  the place through.
+- **Never refused; three ways to answer** (`DocumentCollection.find`).
+  1. The store sorts the query and says the place itself: `canSeek(query)` of the driver, false
+     when left out, asked per query so a driver can say no for one place.
+  2. The base sorts a scan (the query has conditions or an order the store does not run): the
+     place is compared in the base's own order (`documentMatcher.comparePlace`, then the key by
+     UTF-16 code unit, as that sort) before the window. The scan is narrowed: a place whose first
+     value is a number or a string adds "this field from the value on, or any other type" to the
+     conditions, which the driver's `splitWhere` takes natively where it can (DynamoDB does,
+     CouchDB leaves the `or` to the base).
+  3. The store sorts the query but cannot say the place: one shared fallback, `_readAfter`, the
+     one `@leyyo/record` had for all document stores. It reads in the order of the query from the
+     first order value of the place on (the same narrowing, only while the store still answers
+     the whole query), `limit + 100` documents, four times more while the page is not full, and
+     keeps what comes behind the document of the place where it is still in the read, else what
+     compares after the place by the order values as the store sorts them (`orderValue`: MongoDB
+     reads a missing field as `null`) and then by the keys (`compareKeys`: code points; Firestore
+     the escaped ids in the direction of the last field). Cost: the documents that share the
+     place's first order value and come before it are read on every page.
+- **Per driver.**
+  - MongoDB, native: `{ $and: [conditions, range, ladder] }`. The ladder is
+    `$or: [beyond(a), { a at place, beyond(b) }, ..., { all at place, _id: { $gt: key } }]` in
+    BSON order. Missing and `null` are one place there (the sort treats them alike), written as
+    `{ a: null }` ("at it") and `{ a: { $ne: null } }` (after it, ascending); descending, nothing
+    is after it but its ties. `$gt` and `$lt` match only inside the type of their value, so the
+    types that sort after (ascending) or before (descending, with `{ a: null }`) are added by
+    `$type`, in the order number, string, object, list, boolean. The range: with the ladder
+    alone MongoDB 8 read the index that serves the sort from its start (bounds `[MinKey, MaxKey]`,
+    1300 keys for a page of 100 at the 1200th document, as an offset does) or, when the index did
+    not give the order, the three ranges of the `$or` and a blocking sort of everything after the
+    place. `{ a: { $not: { $lt: v }, $ne: null } }` (ascending; `{ a: { $not: { $gt: v } } }`
+    descending) holds every document of the ladder and is the one comparison not kept inside a
+    type, so the same index is scanned from the place's first order value: bounds
+    `[18, MaxKey]`, 127 keys for the same page (201 descending, 100 of them
+    ties read before the place). So the ties before the place are read in the index, not skipped; the `$or`
+    alone would skip them but lose the order. A place with a list or an object is the fallback:
+    MongoDB sorts a list by an element and compares it whole, so no filter says "after it".
+    Known limit: a document with a list in an order field among documents with other values
+    there may be placed by the ladder differently than by the sort.
+  - Couchbase, native for every place: `(a > $v) OR (a = $v AND b < $w) OR (... AND META(d).id >
+$key)`. SQL++ compares values of different types in the collation order of `ORDER BY` (checked
+    on Couchbase 8: `1 < "a"`, `"a" < [1]`, `[1] < {"a":1}`, `TRUE < 1` are all true, lists and
+    objects compare whole), so one operator follows the sort for every valued value. MISSING and
+    NULL compare as neither and are the first two places: `IS MISSING` / `IS NULL` for "at it",
+    `IS NOT MISSING` / `IS VALUED` after it ascending, `x < $v OR x IS NOT VALUED` descending.
+    With an index `(t, g, META().id)` the page is one `IndexScan3` with the spans `g > $v` and
+    `g = $v, id > $key`, the order and the limit pushed into the index, no `Order` operator, 100
+    index entries for a page of 100; `(t, g DESC, META().id)` does the same for the descending
+    order. With `(t, g)` alone the scan still starts at the place but an `Order` sorts
+    everything after it (1325 entries for the same page).
+  - Firestore, native where it sorts the query itself (every order path has a native
+    condition): `startAfter(...values, ref)` on the order `readQuery` writes, so the id is
+    compared in the direction of the last field with no code for it. A missing value has no
+    cursor value: ascending it is `startAt(...values before it, null)` (everything at the place
+    so far comes after a missing field), descending `startAfter(...values before it)`, or no
+    document when it is the first term. The fields the driver adds for inequality filters
+    (section 11) sit between the order values and the id, and the place does not hold them: such
+    a query is the fallback. Known limit there: when the document of the place is gone and
+    others share its order values, they are placed by their ids alone, not by the added field;
+    naming the field in the `orderBy` avoids it. Other orders run on the scan path.
+  - Cosmos DB, native where it sorts the query itself (one path with a condition): the same
+    comparison over the path and `c.k`, the types written out (`IS_NULL`, `IS_BOOL`,
+    `IS_NUMBER`, `IS_STRING`, `IS_ARRAY`, `IS_OBJECT`, `NOT IS_DEFINED`), since it compares values
+    of different types as undefined. A place with a list or an object is the fallback. Checked
+    as text only (document-t329): the emulator is too heavy for the Docker host and no account
+    was at hand, so neither the results nor the use of the composite index are seen.
+  - DynamoDB: the scan path. The driver sorts nothing in the table (`canOrder` is false for
+    every order), and `ExclusiveStartKey` is a place in the key order of one `Query` or `Scan`,
+    not in an `orderBy`; it would fit only an order that is the range key of the index a query
+    runs on, which the driver does not plan as an order today. The narrowing goes into the
+    filter expression: fewer items returned, the same items read.
+  - CouchDB: the scan path, as every `orderBy` (section 9). A Mango `bookmark` is a place in one
+    result set of one selector and sort, not in an order of values. A selector ladder would
+    need Mango's own sort, which the driver does not use (ICU collation, documents without the
+    field left out, an index per sort).
+  - The memory store compares the place before the window (`canSeek` is true); its narrow form
+    goes through the scan path.
+- **Refused: a capability in `DocumentCapabilities`.** A caller never has to check before it
+  uses `after`, since every store answers it; the cost per store is in the READMEs.
+- **Left.** The Cosmos DB statement against a server. A range for the ties on MongoDB (a bound
+  on `_id` inside the first order value needs the `$or`, which loses the index order). The base
+  sorts keys by UTF-16 code unit on the scan path and compares them by code point in the
+  fallback, as the stores do; they differ only for keys with characters outside the BMP next to
+  ones in U+E000..U+FFFF.

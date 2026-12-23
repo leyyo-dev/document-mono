@@ -564,6 +564,11 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     );
   }
 
+  /** SQL++ compares every value in the order it sorts by: every place is read in the statement. */
+  protected override canSeek(): boolean {
+    return true;
+  }
+
   protected async readQuery(query: DocumentQuery): Promise<DocumentRecord[]> {
     const sql = new CouchbaseSql('d');
     // The key breaks ties, so pages of one order never overlap or skip a document.
@@ -574,6 +579,8 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     const statement = [
       // The CAS as a string: a number of JSON loses the low digits of the 64-bit value.
       `SELECT META(d).id AS k, TOSTRING(META(d).cas) AS c, ${query.select === undefined ? 'd' : this._selected(sql, query.select)} AS v FROM ${this.keyspace} AS d WHERE ${sql.where(query.where ?? [])}`,
+      // A keyset page: strictly after the place, in the order written below.
+      query.after === undefined ? '' : `AND (${sql.after(query.orderBy ?? [], query.after)})`,
       `ORDER BY ${order.join(', ')}`,
       query.limit === undefined ? '' : `LIMIT ${sql.value(query.limit)}`,
       query.offset === undefined ? '' : `OFFSET ${sql.value(query.offset)}`,

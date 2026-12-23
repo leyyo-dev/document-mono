@@ -728,12 +728,31 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     return found?.['value'] as number;
   }
 
+  /**
+   * A place of scalars is read by a filter (`MongoFilter.after`); one with a list or an object is
+   * left to the base, which reads in the order of the sort past the place.
+   */
+  protected override canSeek(query: DocumentQuery): boolean {
+    return query.after !== undefined && new MongoFilter().isSeekable(query.after);
+  }
+
+  /** MongoDB sorts a missing field and `null` as one place. */
+  protected override orderValue(value: unknown): unknown {
+    return value ?? null;
+  }
+
   protected async readQuery(query: DocumentQuery): Promise<DocumentRecord[]> {
     // MongoDB reads a limit of 0 as no limit.
     if (query.limit === 0) {
       return [];
     }
-    const filter = new MongoFilter().filter(query.where ?? []);
+    const builder = new MongoFilter();
+    const conditions = builder.filter(query.where ?? []);
+    // A keyset page: strictly after the place, in the order of the sort below.
+    const filter =
+      query.after === undefined
+        ? conditions
+        : { $and: [conditions, builder.after(query.orderBy ?? [], query.after)] };
     // The key breaks ties, so pages of one order never overlap or skip a document.
     const sort = {
       ...Object.fromEntries(

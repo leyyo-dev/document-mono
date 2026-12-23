@@ -1,6 +1,7 @@
 import { DeveloperError } from '@leyyo/core';
 import {
   queryCheck,
+  type DocumentAfter,
   type DocumentAny,
   type DocumentCondition,
   type DocumentOrder,
@@ -14,6 +15,10 @@ export const BODY = 'v';
 
 /** The property of an item holding the document's key; the last key of every sort. */
 const KEY = 'k';
+
+// The type checks of the values a body holds, in the order `ORDER BY` sorts their types (after
+// undefined, the first place).
+const SORTED_TYPES = ['IS_NULL', 'IS_BOOL', 'IS_NUMBER', 'IS_STRING', 'IS_ARRAY', 'IS_OBJECT'];
 
 /** Cosmos DB's answer to a sort that no composite index serves (status 400). */
 const NO_COMPOSITE_INDEX = /composite index/i;
@@ -64,6 +69,45 @@ export class CosmosSql {
   }
 
   /**
+   * The items strictly after a place in the sort of `orderBy(...)` (the paths, then the key
+   * ascending): one branch per path (the paths before it at the place, this one beyond it), then
+   * the key. Cosmos DB compares values of different types as undefined, so the types that sort
+   * after or before the value's own (undefined, null, booleans, numbers, strings, lists, objects,
+   * in that order) are added by their type checks. The place holds scalars only (`isSeekable`).
+   */
+  after(orderBy: readonly DocumentOrder[], after: DocumentAfter): string {
+    const branches: string[] = [];
+    const same: string[] = [];
+    const and = (parts: readonly string[]): string => parts.map((p) => `(${p})`).join(' AND ');
+    for (const [i, order] of orderBy.entries()) {
+      const x = this.path(order.path);
+      const value = after.values[i];
+      const bound = value === undefined || value === null ? '' : this.value(value);
+      const beyond = this._beyond(x, order.direction === 'asc', value, bound);
+      if (beyond !== undefined) {
+        branches.push(and([...same, beyond]));
+      }
+      same.push(
+        value === undefined
+          ? `NOT IS_DEFINED(${x})`
+          : value === null
+            ? `IS_NULL(${x})`
+            : `${x} = ${bound}`,
+      );
+    }
+    branches.push(and([...same, `c.${KEY} > ${this.value(after.key)}`]));
+    return branches.map((b) => `(${b})`).join(' OR ');
+  }
+
+  /**
+   * Whether `after` can write the place: every value is missing, `null`, a boolean, a number or
+   * a string. A list or an object has no comparison in the SQL of Cosmos DB that follows its sort.
+   */
+  isSeekable(after: DocumentAfter): boolean {
+    return after.values.every((v) => v === undefined || v === null || typeof v !== 'object');
+  }
+
+  /**
    * The composite index a sort by paths needs: each path in its order, then the key ascending.
    */
   compositeIndex(orderBy: readonly DocumentOrder[]): CosmosIndexPath[] {
@@ -104,6 +148,34 @@ export class CosmosSql {
         fix: `Add this composite index to the indexing policy of the container ${target.container} (portal, CLI or Bicep), once:\n"compositeIndexes": [${JSON.stringify(index)}]`,
       },
     );
+  }
+
+  /** The items beyond a value in the order of one path, or `undefined` when there are none. */
+  private _beyond(
+    x: string,
+    isAscending: boolean,
+    value: unknown,
+    bound: string,
+  ): string | undefined {
+    const check =
+      value === null
+        ? 'IS_NULL'
+        : typeof value === 'boolean'
+          ? 'IS_BOOL'
+          : typeof value === 'number'
+            ? 'IS_NUMBER'
+            : 'IS_STRING';
+    // Undefined is before every type; it has no type check of its own.
+    const at = value === undefined ? -1 : SORTED_TYPES.indexOf(check);
+    const types = (
+      isAscending ? SORTED_TYPES.slice(at + 1) : SORTED_TYPES.slice(0, Math.max(at, 0))
+    ).map((t) => `${t}(${x})`);
+    const parts = [
+      ...(bound === '' ? [] : [`${x} ${isAscending ? '>' : '<'} ${bound}`]),
+      ...types,
+      ...(isAscending || value === undefined ? [] : [`NOT IS_DEFINED(${x})`]),
+    ];
+    return parts.length === 0 ? undefined : parts.join(' OR ');
   }
 
   /** A path in bracket form: `c["v"]["a"]["b"]`. */

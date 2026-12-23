@@ -451,6 +451,48 @@ DocumentCouchbase.create('archive').configure(DOCUMENT_COUCHBASE_CONFIG).attach(
 
 **document-u213** document-t208, document-t209, document-t210, document-t211, document-t212
 
+## Pages that survive what happens between them: keyset pages by `after` (2026-12-23, todo record-60)
+
+**The need.** A job walks a set that changes while it walks: expired uploads it removes page by
+page, runs it moves to another state, an export that takes minutes while users write. By
+`offset`, every document that leaves an earlier page moves the later ones up, and the loop skips
+as many as left; an insert before the page repeats one.
+
+**The solution.** `find({ orderBy, limit, after })` reads the documents strictly after a place
+in the order of the query, and `documentMatcher.position(last, orderBy)` makes the place of the
+last document read. The order is the total one every ordered find already has (the order
+fields, then the key), so a place is the order values and the key.
+
+```ts
+const orderBy = [{ path: 'expiresAtMs', direction: 'asc' }] as const;
+let after: DocumentAfter | undefined;
+for (;;) {
+  const page = await uploads.find({ where, orderBy, limit: 100, ...(after ? { after } : {}) });
+  const last = page.at(-1);
+  if (last === undefined) break;
+  await purge(page); // removes them: the next page is not moved by it
+  after = documentMatcher.position(last, orderBy);
+}
+```
+
+**What it brings.**
+
+- Every document that stays is read once, whatever is removed, rewritten or inserted between two
+  pages; the document of the place itself may be gone.
+- One call in every store, never refused: MongoDB, Couchbase, Firestore and Cosmos DB read from
+  the place in the store (a filter, a statement, a cursor); DynamoDB and CouchDB, which sort on
+  the scan path of the base, have the place compared there.
+- With an index of the conditions, the order and the key, a page costs its own documents on
+  Couchbase and MongoDB, however deep it is: 100 index entries for the 13th page of 100 on
+  Couchbase, 127 keys on MongoDB, against 1300 by `offset`.
+- A place is plain data (`{ values, key }`), so it can be kept between runs or handed to a
+  client as a cursor; a missing field is `undefined` there, which JSON would write as `null`.
+- A mistake is said at once: `after` without an order, with an `offset`, or with a place of
+  another shape is `leyyo.document.invalid-after`.
+
+document-t324, document-t325, document-t326, document-t327, document-t328, document-t329 (no
+use-case id assigned yet)
+
 ## At parity with NestJS
 
 - MongoDB itself: `@nestjs/mongoose` gives a mature model layer on MongoDB (schemas, populate,

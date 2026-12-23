@@ -65,6 +65,7 @@ export {
   type DocumentHaving,
   type DocumentOrder,
   type DocumentPattern,
+  type DocumentAfter,
   type DocumentQuery,
   type DocumentScalar,
   type DocumentWhere,

@@ -157,6 +157,23 @@ export interface DocumentOrder {
   readonly direction: 'asc' | 'desc';
 }
 
+/**
+ * A place in the order of a query, for a keyset page (`DocumentQuery.after`): the values of a
+ * document at the `orderBy` paths, in their order, and its key. `documentMatcher.position` makes
+ * it of a document the caller holds.
+ */
+export interface DocumentAfter {
+  /**
+   * The values at the `orderBy` paths, one per term, as the document has them: any JSON value,
+   * and `undefined` for a missing field. A missing field and a `null` one are two places of the
+   * order (MongoDB alone sorts them as one), so a caller that sends the place as JSON keeps the
+   * `undefined` apart: JSON writes it as `null`.
+   */
+  readonly values: readonly unknown[];
+  /** The key of the document. */
+  readonly key: string;
+}
+
 /** What `find` reads: conditions joined with AND (`DocumentOr` for OR), the order and the window. */
 export interface DocumentQuery {
   readonly where?: readonly DocumentWhere[];
@@ -169,6 +186,16 @@ export interface DocumentQuery {
   readonly orderBy?: readonly DocumentOrder[];
   readonly limit?: number;
   readonly offset?: number;
+  /**
+   * A keyset page: only the documents strictly after this place in the total order of the query,
+   * which is the `orderBy` terms in their directions and then the key, exactly as the store
+   * writes that order (the key ascending; Firestore's own sort ends with it in the direction of
+   * the last term). A loop that hands each page the place of its last document reads every
+   * document that stays once, whatever is written or removed in between. Only with an `orderBy`,
+   * never with an `offset`. A store that can seek reads from the place itself; elsewhere the base
+   * reads in the order of the query past the place (`DocumentCollection.find`).
+   */
+  readonly after?: DocumentAfter;
   /** Reads its own writes made just before (slower); for tests and read-after-write flows. */
   readonly isConsistent?: boolean;
 }
@@ -313,9 +340,9 @@ export interface QueryCheck {
    */
   path(path: string): string[];
   /**
-   * Checks the conditions, the order and the window of a query.
+   * Checks the conditions, the order, the window and the place (`after`) of a query.
    * @throws {DeveloperError} `leyyo.document.invalid-path`, `leyyo.document.invalid-condition`,
-   * `leyyo.document.invalid-window`.
+   * `leyyo.document.invalid-window`, `leyyo.document.invalid-after`.
    */
   query(query: DocumentQuery): void;
   /**
@@ -399,6 +426,9 @@ class QueryCheckImpl implements QueryCheck {
           },
         );
       }
+    }
+    if (query.after !== undefined) {
+      this._after(query, query.after);
     }
   }
 
@@ -652,6 +682,76 @@ class QueryCheckImpl implements QueryCheck {
       atomicSource: this._atomic(value),
       test: (text) => wildcardLines(value, text),
     };
+  }
+
+  /** Checks the place of a keyset page against the order and the window of its query. */
+  private _after(query: DocumentQuery, after: DocumentAfter): void {
+    const orderBy = query.orderBy ?? [];
+    const fail = (reason: string, hint: string, fix: string): never => {
+      throw new DeveloperError('leyyo.document.invalid-after', reason, {
+        orderBy: orderBy.map((o) => o.path),
+        ...(query.offset === undefined ? {} : { offset: query.offset }),
+        hint,
+        fix,
+      });
+    };
+    const example =
+      "{ orderBy: [{ path: 'createdAt', direction: 'asc' }], limit: 100, after: documentMatcher.position(last, orderBy) }";
+    if (orderBy.length === 0) {
+      fail(
+        'after needs an orderBy',
+        'after is a place in the order of the query; without an orderBy a query promises no order, so no place in it.',
+        `Give the order the pages are read in: ${example}.`,
+      );
+    }
+    if (query.offset !== undefined) {
+      fail(
+        'after and offset never come together',
+        'after says where the page starts by the place of a document, offset by a count of documents; together they would mean two starts.',
+        `Leave the offset out and hand each page the place of the last document of the one before: ${example}.`,
+      );
+    }
+    const values: unknown = (after as Partial<DocumentAfter> | null)?.values;
+    const key: unknown = (after as Partial<DocumentAfter> | null)?.key;
+    if (!Array.isArray(values) || values.length !== orderBy.length) {
+      fail(
+        'after has one value per orderBy term',
+        'The values of after are the values of the last document at the orderBy paths, in their order (undefined for a missing field).',
+        `Make it of the last document with documentMatcher.position(last, orderBy): ${example}.`,
+      );
+    }
+    if (typeof key !== 'string' || key === '') {
+      fail(
+        'after has the key of a document',
+        'The key ends the order of every ordered query, so the place of a document is its order values and its key.',
+        `Make it of the last document with documentMatcher.position(last, orderBy): ${example}.`,
+      );
+    }
+    if (!(values as unknown[]).every((v) => v === undefined || this._isJson(v))) {
+      fail(
+        'the values of after are JSON values, or undefined for a missing field',
+        'A place holds what a document has at the orderBy paths: null, a boolean, a finite number, a string, a list or an object.',
+        `Make it of the last document with documentMatcher.position(last, orderBy): ${example}.`,
+      );
+    }
+  }
+
+  /** Whether a value is one a document holds: JSON, with finite numbers. */
+  private _isJson(value: unknown): boolean {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+      return true;
+    }
+    if (typeof value === 'number') {
+      return Number.isFinite(value);
+    }
+    if (Array.isArray(value)) {
+      return value.every((v) => this._isJson(v));
+    }
+    return (
+      typeof value === 'object' &&
+      Object.getPrototypeOf(value) === Object.prototype &&
+      Object.values(value).every((v) => this._isJson(v))
+    );
   }
 
   /** The `atomicSource` of a wildcard pattern. */

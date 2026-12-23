@@ -1,6 +1,7 @@
-import type { DocumentValue } from './collection.ts';
+import type { DocumentRecord, DocumentValue } from './collection.ts';
 import {
   queryCheck,
+  type DocumentAfter,
   type DocumentCondition,
   type DocumentGroup,
   type DocumentGroupQuery,
@@ -33,6 +34,28 @@ export interface DocumentMatcher {
    * false, true, numbers, strings (by UTF-16 code unit), arrays, objects.
    */
   compare(a: DocumentValue, b: DocumentValue, orderBy: readonly DocumentOrder[]): number;
+  /**
+   * The place of a document in the order of a query, for the `after` of the next page
+   * (`DocumentQuery.after`): its values at the `orderBy` paths (`undefined` for a missing field)
+   * and its key. The document must hold the `orderBy` paths: one read with a `select` that leaves
+   * them out has no place.
+   */
+  position(
+    record: Pick<DocumentRecord, 'key' | 'value'>,
+    orderBy: readonly DocumentOrder[],
+  ): DocumentAfter;
+  /**
+   * The order of a document and a place by the sort keys alone, as `compare`: negative when the
+   * document comes before the place, 0 when its order values are at the place (a tie, which the
+   * keys decide). With `sortAs`, both sides are compared as it gives them (`undefined` for a
+   * missing field): for a store that sorts two values at one place.
+   */
+  comparePlace(
+    value: DocumentValue,
+    after: DocumentAfter,
+    orderBy: readonly DocumentOrder[],
+    sortAs?: (value: unknown) => unknown,
+  ): number;
   /**
    * The selected paths as a tree: a leaf (`true`) takes the whole value, a branch its own
    * selected paths. A path inside another one adds nothing: `['a', 'a.b']` is `{ a: true }`.
@@ -67,12 +90,39 @@ class DocumentMatcherImpl implements DocumentMatcher {
 
   compare(a: DocumentValue, b: DocumentValue, orderBy: readonly DocumentOrder[]): number {
     for (const order of orderBy) {
-      const x = this._valueAt(a, order.path);
-      const y = this._valueAt(b, order.path);
-      let result = this._rank(x) - this._rank(y);
-      if (result === 0 && (typeof x === 'number' || typeof x === 'string')) {
-        result = x < (y as typeof x) ? -1 : x > (y as typeof x) ? 1 : 0;
+      const result = this._order(this._valueAt(a, order.path), this._valueAt(b, order.path));
+      if (result !== 0) {
+        return order.direction === 'asc' ? result : -result;
       }
+    }
+    return 0;
+  }
+
+  position(
+    record: Pick<DocumentRecord, 'key' | 'value'>,
+    orderBy: readonly DocumentOrder[],
+  ): DocumentAfter {
+    return {
+      values: orderBy.map((o) => {
+        const value = this._valueAt(record.value, o.path);
+        return value === MISSING ? undefined : structuredClone(value);
+      }),
+      key: record.key,
+    };
+  }
+
+  comparePlace(
+    value: DocumentValue,
+    after: DocumentAfter,
+    orderBy: readonly DocumentOrder[],
+    sortAs: (value: unknown) => unknown = (v) => v,
+  ): number {
+    const seen = (v: unknown): unknown => {
+      const sorted = sortAs(v === MISSING ? undefined : v);
+      return sorted === undefined ? MISSING : sorted;
+    };
+    for (const [i, order] of orderBy.entries()) {
+      const result = this._order(seen(this._valueAt(value, order.path)), seen(after.values[i]));
       if (result !== 0) {
         return order.direction === 'asc' ? result : -result;
       }
@@ -343,6 +393,15 @@ class DocumentMatcherImpl implements DocumentMatcher {
       this._patterns.set(condition, pattern);
     }
     return pattern;
+  }
+
+  /** The order of two values (or `MISSING`) in the collation of `compare`, ascending. */
+  private _order(x: unknown, y: unknown): number {
+    const result = this._rank(x) - this._rank(y);
+    if (result === 0 && (typeof x === 'number' || typeof x === 'string')) {
+      return x < (y as typeof x) ? -1 : x > (y as typeof x) ? 1 : 0;
+    }
+    return result;
   }
 
   /** The collation rank of SQL++: missing, null, false, true, numbers, strings, arrays, objects. */

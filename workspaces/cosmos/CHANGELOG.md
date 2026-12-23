@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.25 (2026-12-23)
+
+keyset pages: after on DocumentQuery, native on MongoDB, Couchbase, Firestore and Cosmos DB (record-60)
+
 ## 2.0.24 (2026-12-23)
 
 document: Cosmos emulator's 500 for a taken key is DocumentExistsError; a Couchbase transaction read carries its CAS (document-312, record-53)

@@ -776,6 +776,14 @@ export class CosmosCollection extends DocumentCollection<Container> {
     );
   }
 
+  /**
+   * A place of scalars is read in the statement (`CosmosSql.after`); one with a list or an object
+   * is left to the base, which reads in the order of the sort past the place.
+   */
+  protected override canSeek(query: DocumentQuery): boolean {
+    return query.after !== undefined && new CosmosSql().isSeekable(query.after);
+  }
+
   /** Cosmos DB has no HAVING and sorts no groups: the base groups a scan. */
   protected override canGroup(): boolean {
     return false;
@@ -815,6 +823,8 @@ export class CosmosCollection extends DocumentCollection<Container> {
     const isWindowed = query.offset !== undefined || query.limit !== undefined;
     const statement = [
       `SELECT ${query.select === undefined ? '*' : `c.id, c.k, c._etag, ${this._selected(sql, query.select)} AS ${BODY}`} FROM c WHERE ${scope} AND ${sql.where(query.where ?? [])}`,
+      // A keyset page: strictly after the place, in the order written below.
+      query.after === undefined ? '' : `AND (${sql.after(orderBy, query.after)})`,
       sql.orderBy(orderBy),
       // Cosmos DB takes OFFSET only with LIMIT.
       isWindowed

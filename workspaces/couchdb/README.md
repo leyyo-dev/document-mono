@@ -93,6 +93,9 @@ over both. `.native` before the open throws `leyyo.document.not-open`.
   - no native sort: Mango sorts strings by ICU collation (`'a' < 'B'`), leaves out the documents
     that lack the sort path and needs an index per sort, so every `orderBy` runs on the scan path
     of the base (document-t251);
+  - keyset pages (`after`) run on that scan path too: the base compares the place before the
+    window. Mango's `bookmark` is a place in one result set, not in an order, so it is no place
+    (document-t324);
   - no groups: `aggregate` runs on the scan path of the base;
   - no count: `count` pages through the matching ids (1000 at a time), without the scan limit.
 - Mango indexes are brought up to date when they are read, so every query sees every write.

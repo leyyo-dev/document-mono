@@ -10,7 +10,10 @@ import {
   DocumentRegexRefusedError,
   DocumentRegexUnsafeError,
   DocumentUnavailableError,
+  documentMatcher,
+  type DocumentAfter,
   type DocumentCollection,
+  type DocumentOrder,
   type DocumentWhere,
 } from '@leyyo/document';
 
@@ -35,6 +38,39 @@ export function documentSuite(_file: number, create: DocumentSuiteFactory): void
 
   const keys = async (...where: DocumentWhere[]): Promise<string[]> =>
     (await col.find({ where, isConsistent: true })).map((r) => r.key).sort();
+
+  // The keys of a query read page by page with `after`, each page from the place of the last
+  // document of the one before; `between` runs after every page with its keys.
+  const pagedAfter = async (
+    where: readonly DocumentWhere[],
+    orderBy: readonly DocumentOrder[],
+    limit: number,
+    between?: (page: readonly string[], round: number) => Promise<void>,
+  ): Promise<string[]> => {
+    const found: string[] = [];
+    let after: DocumentAfter | undefined;
+    for (let round = 0; round < 100; round++) {
+      const page = await col.find({
+        where,
+        orderBy,
+        limit,
+        ...(after === undefined ? {} : { after }),
+        isConsistent: true,
+      });
+      const last = page.at(-1);
+      if (last === undefined) {
+        return found;
+      }
+      assert.ok(page.length <= limit);
+      found.push(...page.map((r) => r.key));
+      after = documentMatcher.position(last, orderBy);
+      await between?.(
+        page.map((r) => r.key),
+        round,
+      );
+    }
+    return found;
+  };
 
   beforeAll(async () => {
     target = await create(`suite_${String(process.pid)}_${String(Date.now())}`);
@@ -698,6 +734,260 @@ export function documentSuite(_file: number, create: DocumentSuiteFactory): void
           ? ['v:6', 'v:1', 'v:2', 'v:3', 'v:4', 'v:5']
           : ['v:6', 'v:4', 'v:3', 'v:2', 'v:1', 'v:5'],
       );
+    });
+
+    test(`[document-t324] pages by after hold every document once in the order of the query: over ties, mixed directions, missing and null values`, async () => {
+      // In the order of `g` ascending (missing, null, the numbers), ties by key. One type per
+      // field: how values of different types sort among each other is the store's own.
+      const g = [undefined, undefined, null, null, 1, 1, 1, 2, 2, 3, 3, 4];
+      const s = ['x', 'y', 'y', 'x', undefined, 'x', 'y', null, 'x', 'y', 'x', 'x'];
+      const ids = g.map((_v, i) => `ks:${String(i).padStart(2, '0')}`);
+      // Written in no order of the keys.
+      for (const i of ids.map((_id, n) => (n * 5 + 2) % ids.length)) {
+        await col.upsert(ids[i] ?? '', {
+          t: 'ks',
+          ...(g[i] === undefined ? {} : { g: g[i] }),
+          ...(s[i] === undefined ? {} : { s: s[i] }),
+        });
+      }
+      const where = [{ path: 't', op: 'eq', values: ['ks'] }] as const;
+      const orders: DocumentOrder[][] = [
+        [{ path: 'g', direction: 'asc' }],
+        [{ path: 'g', direction: 'desc' }],
+        [
+          { path: 'g', direction: 'asc' },
+          { path: 's', direction: 'desc' },
+        ],
+        [
+          { path: 'g', direction: 'desc' },
+          { path: 's', direction: 'asc' },
+        ],
+        [
+          { path: 's', direction: 'desc' },
+          { path: 'g', direction: 'asc' },
+        ],
+      ];
+      for (const orderBy of orders) {
+        const whole = (await col.find({ where, orderBy, isConsistent: true })).map((r) => r.key);
+        testMatch.same([...whole].sort(), ids);
+        for (const limit of [1, 5]) {
+          // The pages, one after the other, are the whole read: none skipped, none repeated.
+          testMatch.same(await pagedAfter(where, orderBy, limit), whole);
+        }
+      }
+      // The order itself: a missing value first, the key last, ascending.
+      testMatch.same(await pagedAfter(where, orders[0] ?? [], 5), ids);
+    });
+
+    test(`[document-t325] pages by after follow the order the store itself writes: fields with conditions, descending ties, an inequality on a field the order does not name`, async () => {
+      // Every document has the order fields, and the conditions name them: the stores that sort
+      // only such fields themselves (Firestore, Cosmos DB) answer these pages in the store.
+      const ids = Array.from({ length: 12 }, (_v, i) => `kn:${String(i).padStart(2, '0')}`);
+      for (const i of ids.map((_id, n) => (n * 7 + 3) % ids.length)) {
+        await col.upsert(ids[i] ?? '', {
+          t: 'kn',
+          r: Math.floor(i / 4) + 1,
+          w: i % 3 === 0 ? 'b' : 'a',
+          n: i,
+        });
+      }
+      const base: DocumentWhere[] = [
+        { path: 't', op: 'eq', values: ['kn'] },
+        { path: 'r', op: 'gte', values: [1] },
+      ];
+      const named: DocumentWhere[] = [...base, { path: 'w', op: 'in', values: ['a', 'b'] }];
+      const cases: (readonly [DocumentWhere[], DocumentOrder[]])[] = [
+        [base, [{ path: 'r', direction: 'asc' }]],
+        [base, [{ path: 'r', direction: 'desc' }]],
+        [
+          named,
+          [
+            { path: 'r', direction: 'desc' },
+            { path: 'w', direction: 'asc' },
+          ],
+        ],
+        [
+          named,
+          [
+            { path: 'w', direction: 'asc' },
+            { path: 'r', direction: 'desc' },
+          ],
+        ],
+        // An inequality on `n`, which the order does not name: Firestore sorts by it before the id.
+        [[...base, { path: 'n', op: 'gte', values: [2] }], [{ path: 'r', direction: 'desc' }]],
+      ];
+      for (const [where, orderBy] of cases) {
+        const whole = (await col.find({ where, orderBy, isConsistent: true })).map((r) => r.key);
+        assert.ok(whole.length >= 10);
+        for (const limit of [1, 3, 20]) {
+          testMatch.same(await pagedAfter(where, orderBy, limit), whole);
+        }
+      }
+      // Ascending, the ties come by the key ascending in every store.
+      testMatch.same(await pagedAfter(base, [{ path: 'r', direction: 'asc' }], 5), ids);
+    });
+
+    test(`[document-t326] a document that leaves an earlier page, or the document of the place itself, moves no page by after: nothing skipped, nothing repeated`, async () => {
+      const ids = Array.from({ length: 14 }, (_v, i) => `kl:${String(i).padStart(2, '0')}`);
+      for (const i of ids.map((_id, n) => (n * 3 + 1) % ids.length)) {
+        // Two order values of seven documents each: every page is cut inside a run of equal ones.
+        await col.upsert(ids[i] ?? '', { t: 'kl', rank: i < 7 ? 1 : 2 });
+      }
+      const where: DocumentWhere[] = [
+        { path: 't', op: 'eq', values: ['kl'] },
+        { path: 'rank', op: 'gte', values: [1] },
+      ];
+      const orderBy = [{ path: 'rank', direction: 'asc' }] as const;
+      const found = await pagedAfter(where, orderBy, 4, async (page, round) => {
+        if (round === 0) {
+          // The first document read is removed, and the second leaves the conditions.
+          await col.remove(page[0] ?? '');
+          await col.upsert(page[1] ?? '', { t: 'gone', rank: 1 });
+        }
+        if (round === 1) {
+          // The document of the place itself is removed: the next page still starts behind it.
+          await col.remove(page.at(-1) ?? '');
+        }
+        if (round === 2) {
+          // A document written before the place is not read; one behind it is.
+          await col.upsert('kl:00a', { t: 'kl', rank: 1 });
+          await col.upsert('kl:99', { t: 'kl', rank: 2 });
+        }
+      });
+      // Every document of the start once, in order, and the one written behind the place.
+      testMatch.same(found, [...ids, 'kl:99']);
+      // By offset the same loop skips documents: the ones that left moved the others up.
+      const byOffset: string[] = [];
+      for (let offset = 0; offset < 20; offset += 4) {
+        const page = await col.find({ where, orderBy, limit: 4, offset, isConsistent: true });
+        byOffset.push(...page.map((r) => r.key));
+        if (offset === 0) {
+          await col.remove(page[0]?.key ?? '');
+        }
+      }
+      assert.ok(!byOffset.includes('kl:05'), byOffset.join(', '));
+    });
+
+    test(`[document-t327] after is refused without an orderBy, with an offset, and with a place that is not one of the order; the place of a document holds its order values, undefined for a missing one, and its key`, async () => {
+      const orderBy = [{ path: 'rank', direction: 'asc' }] as const;
+      const after = { values: [1], key: 'kl:02' };
+      const refused = async (query: Parameters<DocumentCollection['find']>[0]): Promise<void> => {
+        const error = await col.find(query).then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        assert.ok(error instanceof DeveloperError);
+        assert.equal(error.code, 'leyyo.document.invalid-after');
+      };
+      await refused({ after });
+      await refused({ orderBy, after, offset: 0 });
+      await refused({ orderBy, after, limit: 5, offset: 10 });
+      // One value per order term, and a key.
+      await refused({ orderBy, after: { values: [], key: 'kl:02' } });
+      await refused({ orderBy, after: { values: [1, 2], key: 'kl:02' } });
+      await refused({ orderBy, after: { values: [1], key: '' } });
+      await refused({ orderBy, after: { values: [Number.NaN], key: 'kl:02' } });
+      await refused({ orderBy, after: { values: [new Date(0)], key: 'kl:02' } });
+      // The helper: the place of a document, and a document against a place.
+      const terms: DocumentOrder[] = [
+        { path: 'rank', direction: 'asc' },
+        { path: 'at.day', direction: 'desc' },
+        { path: 'none', direction: 'asc' },
+        { path: 'tags', direction: 'asc' },
+      ];
+      const tags = ['a'];
+      const place = documentMatcher.position(
+        { key: 'a', value: { rank: 2, at: { day: null }, tags } },
+        terms,
+      );
+      testMatch.same(place, { values: [2, null, undefined, ['a']], key: 'a' });
+      // A copy: the place does not change with the document.
+      tags.push('b');
+      testMatch.same(place.values[3], ['a']);
+      // A document against a place, by the order values alone: before, at, after.
+      const at = (value: Record<string, unknown>): number =>
+        Math.sign(documentMatcher.comparePlace(value, place, terms.slice(0, 3)));
+      assert.equal(at({ rank: 1 }), -1);
+      assert.equal(at({ rank: 2, at: { day: null } }), 0);
+      // Descending, a value comes before null and a missing field after it.
+      assert.equal(at({ rank: 2, at: { day: 5 } }), -1);
+      assert.equal(at({ rank: 2 }), 1);
+      assert.equal(at({ rank: 2, at: { day: null }, none: 0 }), 1);
+      assert.equal(at({ rank: 3 }), 1);
+    });
+
+    test(`[document-t328] after reads to the end without a limit, keeps a select, takes a place no document has, and one whose value is a list or an object`, async () => {
+      const ids = Array.from({ length: 8 }, (_v, i) => `kp:${String(i)}`);
+      for (const i of [5, 2, 7, 0, 3, 6, 1, 4]) {
+        await col.upsert(ids[i] ?? '', {
+          t: 'kp',
+          r: Math.floor(i / 2) * 10,
+          s: `s${String(i)}`,
+          list: [1, 2],
+          box: { a: 1 },
+        });
+      }
+      const where: DocumentWhere[] = [
+        { path: 't', op: 'eq', values: ['kp'] },
+        { path: 'r', op: 'gte', values: [0] },
+      ];
+      const orderBy = [{ path: 'r', direction: 'asc' }] as const;
+      const all = await col.find({ where, orderBy, isConsistent: true });
+      testMatch.same(
+        all.map((r) => r.key),
+        ids,
+      );
+      // The last place of all has nothing after it.
+      const last = all.at(-1);
+      assert.ok(last !== undefined);
+      testMatch.same(
+        await col.find({
+          where,
+          orderBy,
+          after: documentMatcher.position(last, orderBy),
+          isConsistent: true,
+        }),
+        [],
+      );
+      // Without a limit: every document after the place. With a select: only its paths come, the
+      // place needs no order value of the documents read.
+      const third = all[2];
+      assert.ok(third !== undefined);
+      const rest = await col.find({
+        where,
+        orderBy,
+        after: documentMatcher.position(third, orderBy),
+        select: ['s'],
+        isConsistent: true,
+      });
+      testMatch.same(
+        rest.map((r) => [r.key, r.value]),
+        ids.slice(3).map((id, i) => [id, { s: `s${String(i + 3)}` }]),
+      );
+      // A place no document has: between two order values, before all, a key between two keys.
+      const from = async (after: DocumentAfter, limit?: number): Promise<string[]> =>
+        (
+          await col.find({
+            where,
+            orderBy,
+            after,
+            ...(limit === undefined ? {} : { limit }),
+            isConsistent: true,
+          })
+        ).map((r) => r.key);
+      testMatch.same(await from({ values: [15], key: 'zz' }, 3), ['kp:4', 'kp:5', 'kp:6']);
+      testMatch.same(await from({ values: [-1], key: 'zz' }, 2), ['kp:0', 'kp:1']);
+      testMatch.same(await from({ values: [10], key: 'kp:2x' }, 2), ['kp:3', 'kp:4']);
+      testMatch.same(await from({ values: [10], key: 'a' }, 2), ['kp:2', 'kp:3']);
+      testMatch.same(await from({ values: [30], key: 'kp:7' }), []);
+      // A list and an object as order values, the same in every document, so the keys decide.
+      for (const path of ['list', 'box']) {
+        const order: DocumentOrder[] = [{ path, direction: 'asc' }];
+        const only: DocumentWhere[] = [{ path: 't', op: 'eq', values: ['kp'] }];
+        for (const limit of [3, 8]) {
+          testMatch.same(await pagedAfter(only, order, limit), ids);
+        }
+      }
     });
   });
 

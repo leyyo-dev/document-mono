@@ -112,6 +112,11 @@ open throws `leyyo.document.not-open`.
 "/k", "order": "ascending" }]`, added to its indexing policy by a command. Without it the query
   fails with `leyyo.document.cosmos.missing-composite-index`, whose `index` param and `fix` name
   the index to add; the store never falls back to a scan for it (document-t126).
+- Keyset pages (`after`) of a native sort are read in the statement: the comparison of the path
+  and `c.k` (`path > @v OR <the types that sort after> OR (path = @v AND c.k > @key)`), since
+  Cosmos DB compares values of different types as undefined; a place with a list or an object is
+  read by the base past the place. Checked as text only (document-t329): not run against an
+  account or the emulator yet.
 - Transactions (`hasTransactions: true`) are transactional batches: they may span collections,
   but only documents of one partition key value (otherwise
   `leyyo.document.cosmos.cross-partition`), at most 100 documents and 2 MB

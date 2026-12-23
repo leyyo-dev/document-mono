@@ -412,9 +412,18 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
           documentMatcher.compare(a.value, b.value, query.orderBy ?? []) ||
           (ka < kb ? -1 : ka > kb ? 1 : 0),
       );
+    // A keyset page: the documents strictly after the place, in the same order.
+    const { after } = query;
+    const kept =
+      after === undefined
+        ? found
+        : found.filter(([key, d]) => {
+            const order = documentMatcher.comparePlace(d.value, after, query.orderBy ?? []);
+            return order > 0 || (order === 0 && key > after.key);
+          });
     return Promise.resolve(
       documentMatcher
-        .window(found, query.offset, query.limit)
+        .window(kept, query.offset, query.limit)
         .map(([key, d]) => ({ key, value: copy(d.value), cas: d.cas })),
     );
   }
@@ -440,6 +449,11 @@ export class MemoryCollection extends DocumentCollection<Map<string, Stored>> {
 
   protected override canOrder(): boolean {
     return !this._store.isNarrow;
+  }
+
+  /** The place is compared before the window, in the order of `readQuery`. */
+  protected override canSeek(): boolean {
+    return true;
   }
 
   protected override canGroup(): boolean {

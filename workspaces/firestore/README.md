@@ -100,7 +100,11 @@ most a hook's time) and the client's channels are released before the process en
   (`__name__`), all in the direction of its last field. That is the order the Standard edition
   adds by itself, so the index of the query is the same one and the ties come as before
   (descending order: descending id); the Enterprise edition adds none, so there only the written
-  order keeps pages apart (document-t321). The id is the escaped key, so keys with escaped
+  order keeps pages apart (document-t321). A keyset page (`after`) of a native
+  order is a cursor of that written order, `startAfter(...order values, document id)`; when an
+  inequality filter names a field the order does not, that field sits between the order values
+  and the id, the place does not hold it, and the base reads in the order past the place instead
+  (name the field in the `orderBy` to seek) (document-t325). The id is the escaped key, so keys with escaped
   characters sort by their escaped form among ties. A find without `orderBy` is sent as it is:
   its pages lean on the edition's own order. It counts natively, and groups natively only the
   whole collection with `count` and `avg`: its `sum` gives 0 where the base gives null.
