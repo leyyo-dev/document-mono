@@ -144,12 +144,12 @@ server's certificate verified, in every environment, through the transport polic
 | `DOCUMENT_COUCHBASE_USERNAME`         | text                 | (required) |        |         |
 | `DOCUMENT_COUCHBASE_PASSWORD`         | text \| undefined    | (optional) | secret |         |
 | `DOCUMENT_COUCHBASE_BUCKET`           | text                 | (required) |        |         |
-| `DOCUMENT_COUCHBASE_SCOPE`            | text                 | '_default' |        |         |
+| `DOCUMENT_COUCHBASE_SCOPE`            | text                 | `_default` |        |         |
 | `DOCUMENT_COUCHBASE_SCAN_LIMIT`       | integer \| undefined | (optional) |        |         |
 | `DOCUMENT_COUCHBASE_EAGER`            | boolean \| undefined | (optional) |        |         |
-| `DOCUMENT_COUCHBASE_INSECURE_REASON`  | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COUCHBASE_KV_TIMEOUT_MS`    | integer              | `10000`    |        |         |
 | `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS` | integer              | `300000`   |        |         |
+| `DOCUMENT_COUCHBASE_INSECURE_REASON`  | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -161,12 +161,12 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                    | Message                                                                                     |
-| --------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `leyyo.document.couchbase.bad-settings` | The Couchbase store "<store>" cannot connect with its settings                              |
-| `leyyo.document.couchbase.not-read`     | A transaction replaces or removes a record of the collection "<collection>" it did not read |
-| `leyyo.document.couchbase.not-loaded`   | The Couchbase SDK is loaded when a Couchbase store opens                                    |
-| `leyyo.document.not-open`               | The Couchbase cluster of the store "<store>" exists once the store is connected             |
+| Code                                    | Message                                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `leyyo.document.couchbase.bad-settings` | The Couchbase store "\<name>" cannot connect with its settings                                    |
+| `leyyo.document.couchbase.not-loaded`   | The Couchbase SDK is loaded when a Couchbase store opens                                          |
+| `leyyo.document.couchbase.not-read`     | A transaction replaces or removes a record of the collection "\<collection.name>" it did not read |
+| `leyyo.document.not-open`               | The Couchbase cluster of the store "\<name>" exists once the store is connected                   |
 
 ## Literals
 

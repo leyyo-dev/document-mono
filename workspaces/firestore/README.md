@@ -154,7 +154,7 @@ server's certificate verified, in every environment, through the transport polic
 | `DOCUMENT_FIRESTORE_DATABASE_ID`                 | text \| undefined    | (optional) |        |                           |
 | `DOCUMENT_FIRESTORE_EMULATOR_HOST`               | text \| undefined    | (optional) |        | `FIRESTORE_EMULATOR_HOST` |
 | `DOCUMENT_FIRESTORE_PING_TIMEOUT_MS`             | integer \| undefined | (optional) |        |                           |
-| `DOCUMENT_FIRESTORE_REQUEST_TIMEOUT_MS`          | integer              | 60000      |        |                           |
+| `DOCUMENT_FIRESTORE_REQUEST_TIMEOUT_MS`          | integer              | `60000`    |        |                           |
 | `DOCUMENT_FIRESTORE_SCAN_LIMIT`                  | integer \| undefined | (optional) |        |                           |
 | `DOCUMENT_FIRESTORE_EAGER`                       | boolean \| undefined | (optional) |        |                           |
 | `DOCUMENT_FIRESTORE_INSECURE_REASON`             | text \| undefined    | (optional) |        |                           |
@@ -172,7 +172,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | Code                                  | Message                                                                        |
 | ------------------------------------- | ------------------------------------------------------------------------------ |
 | `leyyo.document.firestore.not-loaded` | The Firestore SDK is loaded when a Firestore store opens                       |
-| `leyyo.document.not-open`             | The Firestore client of the store "<store>" exists once the store is connected |
+| `leyyo.document.not-open`             | The Firestore client of the store "\<name>" exists once the store is connected |
 
 ## Literals
 

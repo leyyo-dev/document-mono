@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.3 (2026-12-24)
+
+READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)
+
 ## 2.0.2 (2026-12-23)
 
 keyset pages: after on DocumentQuery, native on MongoDB, Couchbase, Firestore and Cosmos DB (record-60)

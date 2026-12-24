@@ -163,8 +163,6 @@ server's certificate verified, in every environment, through the transport polic
 
 | Key                                           | Type                 | Default    | Secret | Aliases |
 | --------------------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `DOCUMENT_COSMOS_ENDPOINT`                    | text                 | (required) |        |         |
-| `DOCUMENT_COSMOS_KEY`                         | text \| undefined    | (optional) | secret |         |
 | `DOCUMENT_COSMOS_TENANT_ID`                   | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COSMOS_CLIENT_ID`                   | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COSMOS_CLIENT_SECRET`               | text \| undefined    | (optional) | secret |         |
@@ -173,12 +171,14 @@ server's certificate verified, in every environment, through the transport polic
 | `DOCUMENT_COSMOS_FEDERATED_TOKEN_FILE`        | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COSMOS_MANAGED_IDENTITY_CLIENT_ID`  | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COSMOS_AUTHORITY_HOST`              | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_COSMOS_ENDPOINT`                    | text                 | (required) |        |         |
+| `DOCUMENT_COSMOS_KEY`                         | text \| undefined    | (optional) | secret |         |
 | `DOCUMENT_COSMOS_DATABASE`                    | text                 | (required) |        |         |
 | `DOCUMENT_COSMOS_CONTAINER`                   | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COSMOS_SCAN_LIMIT`                  | integer \| undefined | (optional) |        |         |
 | `DOCUMENT_COSMOS_EAGER`                       | boolean \| undefined | (optional) |        |         |
-| `DOCUMENT_COSMOS_INSECURE_REASON`             | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`          | integer              | `60000`    |        |         |
+| `DOCUMENT_COSMOS_INSECURE_REASON`             | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -190,15 +190,16 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                          | Message                                                                                                  |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `leyyo.document.cosmos.cross-partition`       | A transaction of the Cosmos DB store "<store>" spans several partition key values                        |
-| `leyyo.document.cosmos.foreign-collection`    | A transaction of the Cosmos DB store "<store>" writes the collection "<collection>" of another store     |
-| `leyyo.document.cosmos.invalid-partition`     | The partitioner of the Cosmos DB store "<store>" gave no partition key for the collection "<collection>" |
-| `leyyo.document.cosmos.no-groups`             | Cosmos DB groups are run by the base                                                                     |
-| `leyyo.document.cosmos.repeated-credential`   | A Cosmos DB store takes the account key or Entra ID options, not both                                    |
-| `leyyo.document.cosmos.transaction-too-large` | A transaction of the Cosmos DB store "<store>" holds more than 100 documents (or more than 2 MB)         |
-| `leyyo.document.not-open`                     | The Cosmos DB client of the store "<store>" exists once the store is connected                           |
+| Code                                            | Message                                                                                                                                            |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `leyyo.document.cosmos.cross-partition`         | A transaction of the Cosmos DB store "\<name>" spans several partition key values                                                                  |
+| `leyyo.document.cosmos.foreign-collection`      | A transaction of the Cosmos DB store "\<name>" writes the collection "\<collection.name>" of another store                                         |
+| `leyyo.document.cosmos.invalid-partition`       | The partitioner of the Cosmos DB store "\<name>" gave no partition key for the collection "\<collection>"                                          |
+| `leyyo.document.cosmos.missing-composite-index` | Cosmos DB needs a composite index for this sort of \<target.collection>                                                                            |
+| `leyyo.document.cosmos.no-groups`               | Cosmos DB groups are run by the base                                                                                                               |
+| `leyyo.document.cosmos.repeated-credential`     | A Cosmos DB store takes the account key or Entra ID options, not both                                                                              |
+| `leyyo.document.cosmos.transaction-too-large`   | A transaction of the Cosmos DB store "\<name>" holds more than 100 documents / A transaction of the Cosmos DB store "\<name>" holds more than 2 MB |
+| `leyyo.document.not-open`                       | The Cosmos DB client of the store "\<name>" exists once the store is connected                                                                     |
 
 ## Literals
 

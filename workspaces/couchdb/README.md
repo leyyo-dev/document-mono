@@ -139,8 +139,8 @@ closed network), give the store an exception with its reason,
 | `DOCUMENT_COUCHDB_DATABASE`           | text                 | (required) |        |         |
 | `DOCUMENT_COUCHDB_SCAN_LIMIT`         | integer \| undefined | (optional) |        |         |
 | `DOCUMENT_COUCHDB_EAGER`              | boolean \| undefined | (optional) |        |         |
-| `DOCUMENT_COUCHDB_INSECURE_REASON`    | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COUCHDB_REQUEST_TIMEOUT_MS` | integer              | `60000`    |        |         |
+| `DOCUMENT_COUCHDB_INSECURE_REASON`    | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -152,13 +152,13 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                        | Message                                                                                 |
-| ------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `leyyo.document.couchdb.credentials-in-url` | The url of the CouchDB store "<store>" holds credentials                                |
-| `leyyo.document.couchdb.invalid-database`   | The database "<database>" of the CouchDB store "<store>" is not a CouchDB database name |
-| `leyyo.document.couchdb.no-groups`          | CouchDB groups are run by the base                                                      |
-| `leyyo.document.no-transactions`            | The document store "<store>" (<tech>) has no transactions                               |
-| `leyyo.document.not-open`                   | The CouchDB client of the store "<store>" exists once the store is connected            |
+| Code                                        | Message                                                                                  |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `leyyo.document.couchdb.credentials-in-url` | The url of the CouchDB store "\<name>" holds credentials                                 |
+| `leyyo.document.couchdb.invalid-database`   | The database "\<database>" of the CouchDB store "\<name>" is not a CouchDB database name |
+| `leyyo.document.couchdb.no-groups`          | CouchDB groups are run by the base                                                       |
+| `leyyo.document.no-transactions`            | The document store "\<name>" (\<tech>) has no transactions                               |
+| `leyyo.document.not-open`                   | The CouchDB client of the store "\<name>" exists once the store is connected             |
 
 ## Literals
 

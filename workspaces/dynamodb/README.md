@@ -240,9 +240,9 @@ server's certificate verified, in every environment, through the transport polic
 | Key                                          | Type                 | Default    | Secret | Aliases                                         |
 | -------------------------------------------- | -------------------- | ---------- | ------ | ----------------------------------------------- |
 | `DOCUMENT_DYNAMODB_REGION`                   | text \| undefined    | (optional) |        | `AWS_REGION`                                    |
-| `DOCUMENT_DYNAMODB_ACCESS_KEY_ID`            | text \| undefined    | (optional) | yes    |                                                 |
-| `DOCUMENT_DYNAMODB_SECRET_ACCESS_KEY`        | text \| undefined    | (optional) | yes    |                                                 |
-| `DOCUMENT_DYNAMODB_SESSION_TOKEN`            | text \| undefined    | (optional) | yes    |                                                 |
+| `DOCUMENT_DYNAMODB_ACCESS_KEY_ID`            | text \| undefined    | (optional) | secret |                                                 |
+| `DOCUMENT_DYNAMODB_SECRET_ACCESS_KEY`        | text \| undefined    | (optional) | secret |                                                 |
+| `DOCUMENT_DYNAMODB_SESSION_TOKEN`            | text \| undefined    | (optional) | secret |                                                 |
 | `DOCUMENT_DYNAMODB_PROFILE`                  | text \| undefined    | (optional) |        |                                                 |
 | `DOCUMENT_DYNAMODB_ROLE_ARN`                 | text \| undefined    | (optional) |        |                                                 |
 | `DOCUMENT_DYNAMODB_ROLE_SESSION_NAME`        | text \| undefined    | (optional) |        |                                                 |
@@ -252,12 +252,12 @@ server's certificate verified, in every environment, through the transport polic
 | `DOCUMENT_DYNAMODB_TABLE_PREFIX`             | text \| undefined    | (optional) |        |                                                 |
 | `DOCUMENT_DYNAMODB_SCAN_LIMIT`               | integer \| undefined | (optional) |        |                                                 |
 | `DOCUMENT_DYNAMODB_EAGER`                    | boolean \| undefined | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_INSECURE_REASON`          | text \| undefined    | (optional) |        |                                                 |
 | `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS`       | integer              | `5000`     |        |                                                 |
 | `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`       | integer              | `30000`    |        |                                                 |
 | `DOCUMENT_DYNAMODB_INDEX_WAIT_MS`            | integer              | `600000`   |        |                                                 |
 | `DOCUMENT_DYNAMODB_INDEX_REFRESH_MS`         | integer              | `60000`    |        |                                                 |
 | `DOCUMENT_DYNAMODB_INDEX_FILL_SEGMENT_COUNT` | integer              | `8`        |        |                                                 |
+| `DOCUMENT_DYNAMODB_INSECURE_REASON`          | text \| undefined    | (optional) |        |                                                 |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -269,15 +269,15 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                            | Message                                                                                                   |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `leyyo.document.dynamodb.no-groups`             | DynamoDB groups nothing; the base does                                                                    |
-| `leyyo.document.dynamodb.invalid-index`         | DynamoDB cannot make the index "<index>" of the collection "<collection>"                                 |
-| `leyyo.document.dynamodb.index-differs`         | The index "<index>" of the collection "<collection>" exists with another key                              |
-| `leyyo.document.dynamodb.invalid-fill-segments` | The DynamoDB store "<store>" cannot fill the indexes of the collection "<collection>" in <count> segments |
-| `leyyo.document.dynamodb.transaction-too-large` | A transaction of the DynamoDB store "<store>" holds more than 100 documents                               |
-| `leyyo.document.dynamodb.not-loaded`            | The AWS SDK of DynamoDB is loaded when a DynamoDB store opens                                             |
-| `leyyo.document.not-open`                       | The DynamoDB client of the store "<store>" exists once the store is connected                             |
+| Code                                            | Message                                                                                                           |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `leyyo.document.dynamodb.index-differs`         | The index "\<index.name>" of the collection "\<collection>" exists with another key                               |
+| `leyyo.document.dynamodb.invalid-fill-segments` | The DynamoDB store "\<_host.name>" cannot fill the indexes of the collection "\<collection>" in \<count> segments |
+| `leyyo.document.dynamodb.invalid-index`         | DynamoDB cannot make the index "\<index.name>" of the collection "\<collection>"                                  |
+| `leyyo.document.dynamodb.no-groups`             | DynamoDB groups nothing; the base does                                                                            |
+| `leyyo.document.dynamodb.not-loaded`            | The AWS SDK of DynamoDB is loaded when a DynamoDB store opens                                                     |
+| `leyyo.document.dynamodb.transaction-too-large` | A transaction of the DynamoDB store "\<name>" holds more than 100 documents                                       |
+| `leyyo.document.not-open`                       | The DynamoDB client of the store "\<name>" exists once the store is connected                                     |
 
 ## Literals
 

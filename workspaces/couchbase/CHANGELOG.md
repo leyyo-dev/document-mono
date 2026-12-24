@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.33 (2026-12-24)
+
+READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)
+
 ## 2.0.32 (2026-12-24)
 
 ensureIndex of MongoDB and Couchbase ends a plain or partial index with the key (record-60)

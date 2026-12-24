@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.36 (2026-12-24)
+
+READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)
+
 ## 2.0.35 (2026-12-24)
 
 document-mongodb: a lost connection inside a transaction runs its work again, and a write conflict that outlives the retries is DocumentConflictError

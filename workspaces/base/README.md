@@ -471,56 +471,55 @@ each call adding a hook. The precedence is in section 1.1 of `docs/hooks.md` of 
 
 The error classes the package defines.
 
-| Error                         | Extends                     | Message                                                                                              |
-| ----------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `DocumentAuthenticationError` | `BaseError`                 | Document store {{connection}} refused the credentials ({{op}})                                       |
-| `DocumentChangedError`        | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read                                         |
-| `DocumentConflictError`       | `ConflictError`             | Document store {{connection}} stopped the call for a conflicting write ({{op}})                      |
-| `DocumentExistsError`         | `ConflictError`             | Document {{key}} already exists in {{collection}}                                                    |
-| `DocumentMissingError`        | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                                                    |
-| `DocumentNotCounterError`     | `ConflictError`             | Document {{key}} in {{collection}} is not a counter                                                  |
-| `DocumentQuotaError`          | `TooManyRequestsError`      | Document store {{connection}} refused the call: a limit was reached ({{op}})                         |
-| `DocumentPatternLengthError`  | `UnprocessableContentError` | The pattern of {{path}} is longer than {{limit}} characters                                          |
-| `DocumentRegexInvalidError`   | `UnprocessableContentError` | The regular expression of {{path}} does not compile                                                  |
-| `DocumentRegexLimitError`     | `UnprocessableContentError` | Document store {{connection}} stopped a regular expression at the match limit of its engine ({{op}}) |
-| `DocumentRegexRefusedError`   | `UnprocessableContentError` | The pattern of {{path}} may not be a regular expression                                              |
-| `DocumentRegexUnsafeError`    | `UnprocessableContentError` | The regular expression of {{path}} is outside the linear subset: {{reason}}                          |
-| `DocumentScanLimitError`      | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}})                             |
-| `DocumentStoreError`          | `BaseError`                 | Document store {{connection}} failed ({{op}})                                                        |
-| `DocumentTimeoutError`        | `GatewayTimeoutError`       | Document store {{connection}} did not finish the call in time ({{op}})                               |
-| `DocumentUnavailableError`    | `ServiceUnavailableError`   | Document store {{connection}} is unavailable ({{op}})                                                |
+| Error                         | Status | Extends                     | Message                                                                                              |
+| ----------------------------- | ------ | --------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `DocumentAuthenticationError` | 500    | `BaseError`                 | Document store {{connection}} refused the credentials ({{op}})                                       |
+| `DocumentChangedError`        | 409    | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read                                         |
+| `DocumentConflictError`       | 409    | `ConflictError`             | Document store {{connection}} stopped the call for a conflicting write ({{op}})                      |
+| `DocumentExistsError`         | 409    | `ConflictError`             | Document {{key}} already exists in {{collection}}                                                    |
+| `DocumentMissingError`        | 404    | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                                                    |
+| `DocumentNotCounterError`     | 409    | `ConflictError`             | Document {{key}} in {{collection}} is not a counter                                                  |
+| `DocumentPatternLengthError`  | 422    | `UnprocessableContentError` | The pattern of {{path}} is longer than {{limit}} characters                                          |
+| `DocumentQuotaError`          | 429    | `TooManyRequestsError`      | Document store {{connection}} refused the call: a limit was reached ({{op}})                         |
+| `DocumentRegexInvalidError`   | 422    | `UnprocessableContentError` | The regular expression of {{path}} does not compile                                                  |
+| `DocumentRegexLimitError`     | 422    | `UnprocessableContentError` | Document store {{connection}} stopped a regular expression at the match limit of its engine ({{op}}) |
+| `DocumentRegexRefusedError`   | 422    | `UnprocessableContentError` | The pattern of {{path}} may not be a regular expression                                              |
+| `DocumentRegexUnsafeError`    | 422    | `UnprocessableContentError` | The regular expression of {{path}} is outside the linear subset: {{reason}}                          |
+| `DocumentScanLimitError`      | 422    | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}})                             |
+| `DocumentStoreError`          | 500    | `BaseError`                 | Document store {{connection}} failed ({{op}})                                                        |
+| `DocumentTimeoutError`        | 504    | `GatewayTimeoutError`       | Document store {{connection}} did not finish the call in time ({{op}})                               |
+| `DocumentUnavailableError`    | 503    | `ServiceUnavailableError`   | Document store {{connection}} is unavailable ({{op}})                                                |
 
 ## Developer error codes
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                | Message                                                                                                     |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `leyyo.core.setup.attached`         | The document setup "<name>" is already attached; create a new one                                           |
-| `leyyo.document.duplicate-name`     | A document store named "<name>" is already attached                                                         |
-| `leyyo.document.eager-request`      | <driver> (<store>) opens a client per request and cannot open at start (<given>)                            |
-| `leyyo.document.invalid-after`      | <reason> (e.g. after needs an orderBy, after and offset never come together)                                |
-| `leyyo.document.invalid-collection` | The collection name "<name>" of the document store "<store>" is not valid                                   |
-| `leyyo.document.invalid-condition`  | <reason> (e.g. unknown operator, any needs a condition)                                                     |
-| `leyyo.document.invalid-group`      | <reason> (e.g. unknown function, a HAVING names a value)                                                    |
-| `leyyo.document.invalid-increment`  | The counter step of the collection "<collection>" is not valid                                              |
-| `leyyo.document.invalid-index`      | The index "<name>" of the collection "<collection>" is not valid                                            |
-| `leyyo.document.invalid-key`        | A document key of the collection "<collection>" is empty or longer than 250 bytes                           |
-| `leyyo.document.invalid-list-index` | The list index "<name>" of the collection "<collection>" has one field, is not unique and has no conditions |
-| `leyyo.document.invalid-name`       | The document store name "<name>" must be kebab-case                                                         |
-| `leyyo.document.invalid-path`       | The document path "<path>" is not valid                                                                     |
-| `leyyo.document.invalid-scan-limit` | The scan limit of the document store "<store>" must be a non-negative integer                               |
-| `leyyo.document.invalid-value`      | A document of the collection "<collection>" is not a JSON object                                            |
-| `leyyo.document.invalid-window`     | The <limit or offset> of a document query must be a non-negative integer                                    |
-| `leyyo.document.missing-options`    | The document setup "<name>" needs .configure(...) before .attach()                                          |
-| `leyyo.document.no-scan`            | The <tech> driver left a query of the collection "<collection>" to the base but cannot scan it              |
-| `leyyo.document.no-transactions`    | The document store "<store>" (<tech>) has no transactions                                                   |
-| `leyyo.document.no-unique-indexes`  | The document store "<store>" (<tech>) enforces no unique indexes                                            |
-| `leyyo.document.not-found`          | No document store named "<name>" is attached                                                                |
-| `leyyo.document.not-open`           | The documents of the memory store "<name>" exist once the store is connected                                |
-| `leyyo.document.not-read`           | A transaction replaces or removes a record of the collection "<collection>" it did not read                 |
-| `leyyo.document.unsupported-scope`  | <driver> (<store>) does not run with the connection scope <scope>                                           |
-| `leyyo.core.setup.repeated-option`  | .<method>() was called twice on the document setup "<name>"                                                 |
+| Code                                | Message                                                                                                                       |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `leyyo.document.duplicate-name`     | A document store named "\<connection.name>" is already attached                                                               |
+| `leyyo.document.eager-request`      | \<driver> (\<name>) opens a client per request and cannot open at start (\<given>)                                            |
+| `leyyo.document.invalid-after`      | <reason> (e.g. after needs an orderBy, after and offset never come together)                                                  |
+| `leyyo.document.invalid-collection` | The collection name "\<name>" of the document store "\<store.name>" is not valid                                              |
+| `leyyo.document.invalid-condition`  | or needs two branches or more, none empty / any needs a condition                                                             |
+| `leyyo.document.invalid-group`      | a query of groups has a groupBy or a value / a value has a name of its own: letters, digits and _ / unknown function / 4 more |
+| `leyyo.document.invalid-increment`  | The counter step of the collection "\<name>" is not valid                                                                     |
+| `leyyo.document.invalid-index`      | The index "\<index.name>" of the collection "\<name>" is not valid                                                            |
+| `leyyo.document.invalid-key`        | A document key of the collection "\<name>" is empty or longer than 250 bytes                                                  |
+| `leyyo.document.invalid-list-index` | The list index "\<index.name>" of the collection "\<name>" has one field, is not unique and has no conditions                 |
+| `leyyo.document.invalid-name`       | The document store name "\<given>" must be kebab-case                                                                         |
+| `leyyo.document.invalid-options`    | The document store setting \<option> must be \<expected>                                                                      |
+| `leyyo.document.invalid-path`       | The document path "\<path>" is not valid                                                                                      |
+| `leyyo.document.invalid-scan-limit` | The scan limit of the document store "\<name>" must be a non-negative integer                                                 |
+| `leyyo.document.invalid-value`      | A document of the collection "\<name>" is not a JSON object                                                                   |
+| `leyyo.document.invalid-window`     | The \<name> of a document query must be a non-negative integer                                                                |
+| `leyyo.document.missing-options`    | The document setup "\<_name>" needs .configure(...) before .attach()                                                          |
+| `leyyo.document.no-scan`            | The \<store.tech> driver left a query of the collection "\<name>" to the base but cannot scan it                              |
+| `leyyo.document.no-transactions`    | The document store "\<name>" (\<tech>) has no transactions                                                                    |
+| `leyyo.document.no-unique-indexes`  | The document store "\<store.name>" (\<store.tech>) enforces no unique indexes                                                 |
+| `leyyo.document.not-found`          | No document store named "\<name>" is attached                                                                                 |
+| `leyyo.document.not-open`           | The documents of the memory store "\<name>" exist once the store is connected                                                 |
+| `leyyo.document.not-read`           | A transaction replaces or removes a record of the collection "\<collection.name>" it did not read                             |
+| `leyyo.document.unsupported-scope`  | \<driver> (\<name>) does not run with the connection scope \<scope>                                                           |
 
 ## Literals
 
