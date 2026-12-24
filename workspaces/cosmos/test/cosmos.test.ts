@@ -17,6 +17,8 @@ import { vitestKit } from '@leyyo/test/vitest';
 // ly-cosmos, DOCUMENT_COSMOS_ENDPOINT=http://localhost:38081 and its well-known key.
 const env = testTool.envOf('DOCUMENT_COSMOS');
 const endpoint = env['endpoint'];
+/** Whether the keys name the catalog's server, not an account. */
+const IS_LOCAL = /localhost|127\.0\.0\.1/.test(endpoint ?? '');
 
 const options = (container: string): DocumentCosmosOptions => ({
   endpoint: endpoint ?? '',
@@ -43,9 +45,10 @@ describe.skipIf(endpoint === undefined)(
   () => {
     vitestKit.useRealRun({
       package: '@leyyo/document-cosmos',
-      target:
-        'Azure Cosmos DB emulator (mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview)',
-      kind: 'emulator',
+      target: IS_LOCAL
+        ? 'Azure Cosmos DB emulator (mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview)'
+        : 'Azure Cosmos DB',
+      kind: IS_LOCAL ? 'emulator' : 'account',
     });
     documentSuite(2, create);
     // The store has no unique indexes: the suite checks that it refuses them.
