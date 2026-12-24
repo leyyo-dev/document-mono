@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.19 (2026-12-24)
+
+document-migrate: the steps of the start run through createStartRuns of @leyyo/migrate; the late warning names the store as connection (record-39)
+
 ## 2.0.18 (2026-12-24)
 
 DynamoDB: the settle waits of new indexes overlap and one scan fills them (4 indexes 261 -> 68 s); the warning of a late source is logged (common-2070)

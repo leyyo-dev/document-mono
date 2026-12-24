@@ -448,10 +448,10 @@ Every time setting of a store (`*Ms`) is a whole number of milliseconds from 0 (
 - A store attached while the application runs is warned of (decided 2026-12-23 by proposal, by the
   session that works the todo, not by the user yet; record-39, its first sub-item; the same in the
   three migrate hosts). It still gets no steps by itself, as decided before; what changed is that it
-  is no longer silent: `documentStartRuns.watchLate()` (called by `DocumentMigrateHost.migrate`, not
+  is no longer silent: the host's `createStartRuns` (`@leyyo/migrate`; from `DocumentMigrateHost.migrate`, not
   in a task) observes the pool's watch (`observe` of `AttachWatch`, `@leyyo/core` 2.0.270:
   told after `DocumentHost` took the store, cannot refuse or break the attach), and once
-  `DocumentSeedHost.seedLate` ran the last pass (`finish()`), an attach logs the developer warning
+  `DocumentMigrateHost.finish` ran the last pass, an attach logs the developer warning
   `leyyo.document.migrate.late.source` (`skipped`, `hint`, `fix`), once per name. Not a warning when
   neither `DOCUMENT_MIGRATE_ON_START` nor `DOCUMENT_SEED_ON_START` is on: the check of the history
   alone (`DOCUMENT_MIGRATE_SHOULD_CHECK`, on by default) would make every application that attaches
@@ -463,12 +463,10 @@ Every time setting of a store (`*Ms`) is a whole number of milliseconds from 0 (
   session that works the todo, not by the user yet; record-39; the same in `@leyyo/sql-migrate`
   and `@leyyo/search-migrate`). Before, it got no migrations in that start, and when it was
   attached inside a bootstrap hook it still got its seeds (the seed hook runs last and reads
-  `documents.list()`), on a store that was never migrated. Now `documentStartRuns`
-  (`workspaces/migrate/src/start-runs.ts`, internal) remembers which stores had their pass and
+  `documents.list()`), on a store that was never migrated. Now `createStartRuns` of `@leyyo/migrate` (a copy of its own until 2026-12-24) remembers which stores had their pass and
   runs the rest in the next one, migrations always before seeds: `DocumentSeedHost.seed` (end of
   bootstrap) first migrates (or checks) what was attached since, so everything attached inside a
-  bootstrap hook is migrated and seeded before the ready stage; `DocumentMigrateHost.migrateLate`
-  and `DocumentSeedHost.seedLate` (`@OnVerify`) do the same for what a ready hook attached, before
+  bootstrap hook is migrated and seeded before the ready stage; `DocumentMigrateHost.finish` (`@OnVerify`) does the same for what a ready hook attached, before
   the application counts as running. A failing step stops the start in each of them, as at
   bootstrap. The host needs no watch: it compares `documents.list()` with what it ran. Chosen over
   refusing a late store by a developer error: attaching inside a hook is an allowed setup since

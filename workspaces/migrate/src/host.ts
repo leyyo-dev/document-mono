@@ -1,7 +1,20 @@
-import { Injectable, OnBootstrap, OnVerify, tasks } from '@leyyo/core';
-import { DOCUMENT_MAX_TIMER_MS, DocumentHost } from '@leyyo/document';
-import { migrateHooks } from '@leyyo/migrate';
-import { documentStartRuns } from './start-runs.ts';
+import { config, developerWarnings, Injectable, OnBootstrap, OnVerify } from '@leyyo/core';
+import { DOCUMENT_MAX_TIMER_MS, DocumentHost, documents } from '@leyyo/document';
+import { createStartRuns, migrateHooks } from '@leyyo/migrate';
+import { documentArea } from './area.ts';
+import { DocumentMigrateConfig, DocumentSeedConfig } from './config.ts';
+
+/** The steps of the start, store by store; nothing runs in a task. */
+const documentStartRuns = createStartRuns({
+  area: documentArea,
+  label: 'document store',
+  watch: documents.$leyyo.watch,
+  migrate: () => config.get(DocumentMigrateConfig),
+  seed: () => config.get(DocumentSeedConfig),
+  warn: (message, params) => {
+    developerWarnings.warn('leyyo.document.migrate.late.source', message, params);
+  },
+});
 
 /**
  * Applies the migrations at bootstrap when `DOCUMENT_MIGRATE_ON_START` is on: after `DocumentHost`
@@ -24,22 +37,18 @@ export class DocumentMigrateHost {
    */
   @OnBootstrap({ after: [DocumentHost], timeoutMs: DOCUMENT_MAX_TIMER_MS })
   async migrate(): Promise<void> {
-    documentStartRuns.reset();
-    if (tasks.isTask) {
-      return;
-    }
-    documentStartRuns.watchLate();
     await documentStartRuns.migrate();
   }
 
   /**
-   * Applies the pending migrations of the stores attached inside a ready hook (or checks them),
-   * after every ready hook; a failing one stops the start, as at bootstrap.
-   * @throws {BaseError} the errors of `migrate`.
+   * Applies the pending migrations, then the pending seeds, of the stores attached inside a ready
+   * hook, after every ready hook, and ends the steps of the start; a failing one stops the start,
+   * as at bootstrap.
+   * @throws {BaseError} the errors of `migrate` and `seed`.
    */
   @OnVerify({ after: [DocumentHost], timeoutMs: DOCUMENT_MAX_TIMER_MS })
-  async migrateLate(): Promise<void> {
-    await documentStartRuns.migrate();
+  async finish(): Promise<void> {
+    await documentStartRuns.finish();
   }
 }
 
@@ -59,20 +68,6 @@ export class DocumentSeedHost {
    */
   @OnBootstrap(migrateHooks.seedHook(() => DocumentSeedHost, DOCUMENT_MAX_TIMER_MS))
   async seed(): Promise<void> {
-    if (!tasks.isTask) {
-      await documentStartRuns.seed();
-    }
-  }
-
-  /**
-   * Applies the pending seeds of the stores attached inside a ready hook, after their
-   * migrations; a failing one stops the start.
-   * @throws {BaseError} the errors of `seed`.
-   */
-  @OnVerify({ after: [DocumentMigrateHost], timeoutMs: DOCUMENT_MAX_TIMER_MS })
-  async seedLate(): Promise<void> {
     await documentStartRuns.seed();
-    // The last pass: a store attached from here on is warned of, never migrated.
-    documentStartRuns.finish();
   }
 }

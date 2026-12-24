@@ -383,11 +383,11 @@ describe('at start', () => {
       DocumentMemory.create('reports').configure({ eager: false }).attach();
       const late = warn.mock.calls.filter((c) => c[0] === 'leyyo.document.migrate.late.source');
       assert.deepEqual(
-        late.map((c) => c[2]?.['store']),
+        late.map((c) => c[2]?.['connection']),
         ['runtime', 'reports'],
       );
       testMatch.like(late[0]?.[2], {
-        store: 'runtime',
+        connection: 'runtime',
         driver: 'memory',
         skipped: ['migrations', 'seeds'],
       });
@@ -448,7 +448,7 @@ describe('at start', () => {
         logged.map((w) => w.key),
         ['leyyo.document.migrate.late.source'],
       );
-      assert.equal(logged[0]?.params['store'], 'runtime');
+      assert.equal(logged[0]?.params['connection'], 'runtime');
       assert.deepEqual(errors.mock.calls, []);
       await runtime.connect();
       await runtime.collection('bikes').insert('b1', { name: 'Velo' });
