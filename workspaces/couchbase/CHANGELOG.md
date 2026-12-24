@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.35 (2026-12-24)
+
+Say a document lost to another write in a Couchbase transaction as DocumentChangedError
+
 ## 2.0.34 (2026-12-24)
 
 indexes: isDescending, so Couchbase reads a page from the newest on from the index (document-t350, document-t351)

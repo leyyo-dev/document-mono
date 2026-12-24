@@ -352,6 +352,9 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
   }
 }
 
+/** How the SDK's transactions name a document that changed since it was read. */
+const CAS_LOST = /\bcas_mismatch\b/;
+
 /** The work of a Couchbase transaction. */
 class CouchbaseTransaction implements DocumentTransaction {
   private readonly _ctx: TransactionAttemptContext;
@@ -394,15 +397,40 @@ class CouchbaseTransaction implements DocumentTransaction {
     record: DocumentRecord,
     value: DocumentValue,
   ): Promise<void> {
-    await this._ctx.replace(this._read(collection, record), value);
+    const found = this._read(collection, record);
+    try {
+      await this._ctx.replace(found, value);
+    } catch (e) {
+      throw this._lostOr(e, collection, record.key);
+    }
   }
 
   async remove(collection: DocumentCollection, record: DocumentRecord): Promise<void> {
-    await this._ctx.remove(this._read(collection, record));
+    const found = this._read(collection, record);
+    try {
+      await this._ctx.remove(found);
+    } catch (e) {
+      throw this._lostOr(e, collection, record.key);
+    }
   }
 
   private _native(collection: DocumentCollection): Collection {
     return (collection as CouchbaseCollection).native;
+  }
+
+  /**
+   * The error of a write whose document another write changed since this transaction read it. The
+   * SDK (4.8.0) ends the transaction then instead of running the work again, and names the reason
+   * only in the text of the cause: `unable to create staged replace ec="cas_mismatch (9)"`.
+   */
+  private _lostOr(e: unknown, collection: DocumentCollection, key: string): unknown {
+    const params = { key, collection: collection.name };
+    const cause = (e as { cause?: unknown }).cause;
+    return e instanceof couchbaseSdk.get().TransactionOperationFailedError &&
+      cause instanceof Error &&
+      CAS_LOST.test(cause.message)
+      ? DocumentChangedError.from(e, params)
+      : mapError(e, params);
   }
 
   private _read(collection: DocumentCollection, record: DocumentRecord): TransactionGetResult {

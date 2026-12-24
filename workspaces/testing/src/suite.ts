@@ -4,6 +4,7 @@ import { testMatch } from '@leyyo/core/testing';
 import { BaseError, DeveloperError } from '@leyyo/core';
 import {
   DocumentChangedError,
+  DocumentConflictError,
   DocumentExistsError,
   DocumentMissingError,
   DocumentPatternLengthError,
@@ -1207,6 +1208,39 @@ export function documentSuite(_file: number, create: DocumentSuiteFactory): void
       const inside = await col.store.transaction((tx) => tx.get(col, 'c1'));
       testMatch.same(inside?.value, { v: 1 });
       assert.equal(inside?.cas, outside?.cas);
+    });
+  });
+
+  describe(`transactions that cross`, () => {
+    test(`[document-t354] a document changed by another write since the transaction read it: the store runs the work again or says so, and the other write is never lost`, async (ctx) => {
+      if (!col.store.capabilities.hasTransactions) {
+        ctx.skip();
+      }
+      await col.upsert('x1', { n: 0 });
+      let others: Promise<unknown> | undefined;
+      const error = await col.store
+        .transaction(async (tx) => {
+          const read = await tx.get(col, 'x1');
+          assert.ok(read !== undefined);
+          // Another caller; a store whose reads take a lock holds the write back until the end.
+          others ??= col.upsert('x1', { n: 10 });
+          await Promise.race([others, new Promise((resolve) => setTimeout(resolve, 500))]);
+          await tx.replace(col, read, { n: Number(read.value['n']) + 1 });
+        })
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      await others;
+      if (error !== undefined) {
+        assert.ok(
+          error instanceof DocumentChangedError || error instanceof DocumentConflictError,
+          JSON.stringify(error),
+        );
+      }
+      // The work ran on the new value, was refused, or ended before the held back write.
+      const n = (await col.get('x1'))?.value['n'];
+      assert.ok(error === undefined ? n === 11 || n === 10 : n === 10, String(n));
     });
   });
 

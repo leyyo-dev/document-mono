@@ -93,6 +93,9 @@ open throws `leyyo.document.not-open`.
 - `getMany` reads its keys one by one, at most `DOCUMENT_READ_CONCURRENCY` (32) at once.
 - Transactions use durability `none` by default, which suits a single node; set `majority` on a
   cluster with replicas.
+- A document that another write changed between `tx.get` and `tx.replace` or `tx.remove` ends the
+  transaction with `DocumentChangedError` (409), nothing written: the SDK (4.8.0) does not run the
+  work again then, so run the transaction again yourself; the repositories of `@leyyo/entity` do.
 - A read of a transaction (`tx.get`) gives the document's CAS, the same value `get` gives outside
   it, so a caller can compare it with a revision it holds.
 - `collection.ensureCollection()` creates the collection in the store's scope and waits until it

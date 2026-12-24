@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.11 (2026-12-24)
+
+Say a document lost to another write in a Couchbase transaction as DocumentChangedError
+
 ## 2.0.10 (2026-12-24)
 
 the key ends an ordered find in the direction of the last order term in every document store (record-60)
