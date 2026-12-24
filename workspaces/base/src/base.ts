@@ -24,6 +24,11 @@ export interface DocumentCapabilities {
   readonly hasTransactions: boolean;
   /** The store has a date type; otherwise dates are ISO strings. */
   readonly hasDateType: boolean;
+  /**
+   * `ensureIndex` calls may run at the same time, for one collection and for several, and are
+   * faster for it: `ensureIndexes` then asks for all of them at once. `false` when missing.
+   */
+  readonly hasConcurrentIndexes?: boolean;
 }
 
 /**

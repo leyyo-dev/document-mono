@@ -1,4 +1,4 @@
-import { DeveloperError, developerWarnings, logger } from '@leyyo/core';
+import { DeveloperError, developerWarnings, logger, MultipleError } from '@leyyo/core';
 import { DocumentChangedError } from './errors/document-changed.error.ts';
 import { DocumentMissingError } from './errors/document-missing.error.ts';
 import { DocumentScanLimitError } from './errors/document-scan-limit.error.ts';
@@ -402,6 +402,30 @@ export abstract class DocumentCollection<N = unknown> {
       );
     }
     await this._run('ensureIndex', () => this.writeIndex(index));
+  }
+
+  /**
+   * Creates the indexes unless they exist: all at once where the store takes that and is faster
+   * for it (`capabilities.hasConcurrentIndexes`), else one after the other in their order. Made at
+   * once, one that fails does not stop the others: the error comes after all of them ended.
+   * @throws {DeveloperError} The first one of the failed indexes, before any other error.
+   * @throws {MultipleError} When several indexes made at once failed, none as a developer error.
+   */
+  async ensureIndexes(indexes: readonly DocumentIndex[]): Promise<void> {
+    if (this.store.capabilities.hasConcurrentIndexes !== true) {
+      for (const index of indexes) {
+        await this.ensureIndex(index);
+      }
+      return;
+    }
+    const results = await Promise.allSettled(indexes.map((index) => this.ensureIndex(index)));
+    const errors = results.flatMap((r): unknown[] => (r.status === 'rejected' ? [r.reason] : []));
+    if (errors.length > 0) {
+      throw (
+        errors.find((e) => e instanceof DeveloperError) ??
+        (errors.length === 1 ? errors[0] : MultipleError.of(errors))
+      );
+    }
   }
 
   /**

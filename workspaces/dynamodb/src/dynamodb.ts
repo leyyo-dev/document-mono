@@ -311,7 +311,13 @@ export class DocumentDynamodb extends DocumentBase<
 
   /** What the store answers itself; the rest runs on the scan path of the base. */
   get capabilities(): DocumentCapabilities {
-    return { hasUniqueIndexes: false, hasTransactions: true, hasDateType: false };
+    return {
+      hasUniqueIndexes: false,
+      hasTransactions: true,
+      hasDateType: false,
+      // The settle waits of new indexes overlap (`indexRefreshMs`).
+      hasConcurrentIndexes: true,
+    };
   }
 
   /**

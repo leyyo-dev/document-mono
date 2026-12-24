@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.50 (2026-12-24)
+
+ensureIndexes: several indexes at once where the store takes that, as DynamoDB does (document-t345)
+
 ## 2.0.49 (2026-12-24)
 
 ensureIndex of MongoDB and Couchbase ends a plain or partial index with the key (record-60)

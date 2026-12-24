@@ -185,7 +185,7 @@ only once it is ready, so a half-filled one never hides documents. An index that
 same fields is left alone (one `DescribeTable` and one read); one of the same name with other
 fields is `leyyo.document.dynamodb.index-differs`. DynamoDB builds one index of a table at a time:
 calls for the same table create their indexes one after the other, and a table that is busy is
-asked again until `indexWaitMs`. Ask for several indexes at once (`Promise.all`): they settle side
+asked again until `indexWaitMs`. Ask for several indexes with `ensureIndexes([...])`: they settle side
 by side, and one scan fills all that have settled (document-t340).
 
 - A store reads a table's indexes (`DescribeTable`, and the ready item when it has indexes) on its

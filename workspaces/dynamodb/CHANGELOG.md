@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.29 (2026-12-24)
+
+ensureIndexes: several indexes at once where the store takes that, as DynamoDB does (document-t345)
+
 ## 2.0.28 (2026-12-24)
 
 DynamoDB: the settle waits of new indexes overlap and one scan fills them (4 indexes 261 -> 68 s); the warning of a late source is logged (common-2070)

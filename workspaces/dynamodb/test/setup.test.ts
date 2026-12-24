@@ -36,6 +36,7 @@ describe('setup without a server', () => {
       hasUniqueIndexes: false,
       hasTransactions: true,
       hasDateType: false,
+      hasConcurrentIndexes: true,
     });
   });
 
