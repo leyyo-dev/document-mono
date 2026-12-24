@@ -152,7 +152,10 @@ class DocumentMatcherImpl implements DocumentMatcher {
   }
 
   selectTree(select: readonly string[]): DocumentSelectTree {
-    const tree: DocumentSelectTree = {};
+    // Without a prototype, so a segment named `constructor` or `toString` is a branch of its own
+    // and never a member every object shares.
+    const branch = (): DocumentSelectTree => Object.create(null) as DocumentSelectTree;
+    const tree = branch();
     for (const path of [...select].sort((a, b) => a.split('.').length - b.split('.').length)) {
       const segments = path.split('.');
       const last = segments.pop() ?? path;
@@ -163,7 +166,7 @@ class DocumentMatcherImpl implements DocumentMatcher {
           node = true;
           break;
         }
-        node = child ?? (node[segment] = {});
+        node = child ?? (node[segment] = branch());
       }
       if (node !== true) {
         node[last] = true;

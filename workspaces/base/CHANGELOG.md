@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.55 (2026-12-24)
+
+document: a path through __proto__ is refused in a select, a condition and a patch (document-t357, document-t358)
+
 ## 2.0.53 (2026-12-24)
 
 dynamodb: a new table is made with its indexes, one made again after a deletion waits for its fill (document-t352, document-t353)

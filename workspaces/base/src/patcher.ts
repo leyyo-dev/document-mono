@@ -19,23 +19,44 @@ class DocumentPatcherImpl implements DocumentPatcher {
       const last = segments.pop() ?? path;
       let target: Record<string, unknown> = next;
       for (const segment of segments) {
-        const child = target[segment];
-        target = this._isObject(child) ? child : (target[segment] = {});
+        const child = this._own(target, segment);
+        if (this._isObject(child)) {
+          target = child;
+        } else {
+          const made: Record<string, unknown> = {};
+          this._setOwn(target, segment, made);
+          target = made;
+        }
       }
-      target[last] = structuredClone(v);
+      this._setOwn(target, last, structuredClone(v));
     }
     for (const path of patch.unset ?? []) {
       const segments = path.split('.');
       const last = segments.pop() ?? path;
       let parent: unknown = next;
       for (const segment of segments) {
-        parent = this._isObject(parent) ? parent[segment] : undefined;
+        parent = this._isObject(parent) ? this._own(parent, segment) : undefined;
       }
       if (this._isObject(parent)) {
         Reflect.deleteProperty(parent, last);
       }
     }
     return next;
+  }
+
+  /** An own member; an inherited one (`constructor`, `toString`) is none: it is shared by all. */
+  private _own(target: Record<string, unknown>, key: string): unknown {
+    return Object.hasOwn(target, key) ? target[key] : undefined;
+  }
+
+  /** Sets an own member, also one named `__proto__`, never the prototype. */
+  private _setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+    Object.defineProperty(target, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
 
   private _isObject(value: unknown): value is Record<string, unknown> {

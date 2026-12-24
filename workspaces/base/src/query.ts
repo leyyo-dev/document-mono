@@ -335,7 +335,8 @@ const SEGMENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Checks queries before a driver sees them, so drivers can trust paths and values. */
 export interface QueryCheck {
   /**
-   * Checks a path: dotted segments of letters, digits and `_`, not starting with a digit.
+   * Checks a path: dotted segments of letters, digits and `_`, not starting with a digit, none of
+   * them `__proto__` (it names the prototype of an object, never a field).
    * @throws {DeveloperError} `leyyo.document.invalid-path`.
    */
   path(path: string): string[];
@@ -387,13 +388,13 @@ export interface QueryCheck {
 class QueryCheckImpl implements QueryCheck {
   path(path: string): string[] {
     const segments = path.split('.');
-    if (!segments.every((s) => SEGMENT.test(s))) {
+    if (!segments.every((s) => SEGMENT.test(s) && s !== '__proto__')) {
       throw new DeveloperError(
         'leyyo.document.invalid-path',
         `The document path "${path}" is not valid`,
         {
           path,
-          hint: 'A path is dotted segments of letters, digits and _, not starting with a digit; drivers put it into queries as is.',
+          hint: 'A path is dotted segments of letters, digits and _, not starting with a digit and never __proto__; drivers put it into queries as is.',
           fix: "Write the path as dotted field names, e.g. 'brand.id' or 'lines.qty'; no spaces, dashes, brackets or empty segments.",
         },
       );
