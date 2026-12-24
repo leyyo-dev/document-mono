@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.20 (2026-12-24)
+
+migrate: an optional source that is down at start stops nothing, its steps run on its return
+
 ## 2.0.19 (2026-12-24)
 
 document-migrate: the steps of the start run through createStartRuns of @leyyo/migrate; the late warning names the store as connection (record-39)

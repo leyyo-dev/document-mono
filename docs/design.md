@@ -476,6 +476,12 @@ Every time setting of a store (`*Ms`) is a whole number of milliseconds from 0 (
   already use the store; the application that attaches at runtime calls
   `documentMigrate.migrate(['--<tech>', name])` and `documentMigrate.seed(...)` itself and handles
   the error.
+- An optional store that is down at start stops nothing (2026-12-24; `createStartRuns` of
+  `@leyyo/migrate` 2.0.32, the floor of the migrate package). Before, its failed run stopped a start
+  with `DOCUMENT_MIGRATE_ON_START`, although `.optional()` promises the opposite. The others get
+  their steps; its own run on its return (`Connection.onRestore`), migrations before seeds. The
+  optional state is read from `connections` under the area name `document`, the one `DocumentHost`
+  registers with (document-t347, document-t348).
 
 ## 8. Connection scope (sql-22 of leyyo/common-mono, 2026-11-28)
 

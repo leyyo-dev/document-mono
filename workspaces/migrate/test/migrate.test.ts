@@ -11,10 +11,21 @@ import {
   OnBootstrap,
   OnReady,
   tasks,
+  type DeveloperError,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { DocumentHost, documents, type DocumentBase } from '@leyyo/document';
-import { DocumentMemory } from '@leyyo/document/testing';
+import {
+  DocumentHost,
+  documents,
+  type DocumentBase,
+  DocumentUnavailableError,
+  type DocumentSettings,
+} from '@leyyo/document';
+import {
+  DocumentMemory,
+  DocumentMemorySetup,
+  type DocumentMemoryOptions,
+} from '@leyyo/document/testing';
 import {
   DOCUMENT_MIGRATE_COLLECTION,
   documentMigrate,
@@ -162,6 +173,30 @@ describe('migrations of a document store', () => {
     assert.ok(tasks.find('document.seed') !== undefined);
   });
 });
+
+/** A memory store that cannot open while its name is in `FlakyMemory.down`: a server that is down. */
+class FlakyMemory extends DocumentMemory {
+  static readonly down = new Set<string>();
+
+  static override create(name?: string): DocumentMemorySetup {
+    return new DocumentMemorySetup(name, (settings, n) => new FlakyMemory(n, settings), undefined);
+  }
+
+  protected constructor(
+    name: string,
+    settings: DocumentSettings<DocumentMemoryOptions, DocumentMemoryOptions>,
+  ) {
+    super(name, settings);
+  }
+
+  protected override open(): ReturnType<DocumentMemory['open']> {
+    return FlakyMemory.down.has(this.name)
+      ? Promise.reject(
+          new DocumentUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
+        )
+      : super.open();
+  }
+}
 
 describe('at start', () => {
   test('[document-t274] without DOCUMENT_MIGRATE_ON_START the host reads the history without the lock and warns of steps the code lacks', async () => {
@@ -458,6 +493,97 @@ describe('at start', () => {
       connections.$testReset();
       developerWarnings.$testReset();
       vi.restoreAllMocks();
+    }
+  });
+
+  /** Defines a migration and a seed that note `<store> migrated` and `<store> seeded`. */
+  function lateSteps(connection: string, ran: string[]): void {
+    documentMigrations.define({
+      connection,
+      version: 1,
+      name: 'first',
+      up: () => {
+        ran.push(`${connection} migrated`);
+        return Promise.resolve();
+      },
+    });
+    documentSeeds.define({
+      connection,
+      environments: ['test'],
+      version: 1,
+      name: 'first',
+      run: () => {
+        ran.push(`${connection} seeded`);
+        return Promise.resolve();
+      },
+    });
+  }
+
+  /** The settings of a start that runs the migrations and the seeds. */
+  function loadOnStart(): void {
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source(
+          { DEPLOY_ENV: 'test', DOCUMENT_MIGRATE_ON_START: 'true', DOCUMENT_SEED_ON_START: 'true' },
+          'env',
+        ),
+      ],
+    });
+  }
+
+  test('[document-t347] an optional document store that is down at start stops nothing: the others are migrated and seeded, its own steps run when it is back, migrations before seeds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('reports', ran);
+    FlakyMemory.down.add('reports');
+    FlakyMemory.create('reports').configure({}).optional().attach();
+    DocumentMemory.create().configure({}).attach();
+    const lifecycle = testTool.lifecycle([DocumentSeedHost, DocumentMigrateHost, DocumentHost]);
+    await lifecycle.start();
+    try {
+      testMatch.same(ran, ['main migrated', 'main seeded']);
+      const reports = connections.find('document', 'reports');
+      assert.equal(reports?.isUp, false);
+      FlakyMemory.down.clear();
+      await vi.advanceTimersByTimeAsync(1000);
+      assert.equal(reports.isUp, true);
+      testMatch.same(ran.slice(2), ['reports migrated', 'reports seeded']);
+      // Done once: a later return runs nothing again.
+      reports.report(new DocumentUnavailableError({ connection: 'reports', op: 'test' }));
+      reports.report();
+      await vi.advanceTimersByTimeAsync(1000);
+      assert.equal(ran.length, 4);
+    } finally {
+      FlakyMemory.down.clear();
+      vi.useRealTimers();
+      await lifecycle.stop();
+      connections.$testReset();
+    }
+  });
+
+  test('[document-t348] a required document store that is down for its steps stops the start, also next to an optional one that is down', async () => {
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('reports', ran);
+    ['main', 'reports'].forEach((name) => FlakyMemory.down.add(name));
+    FlakyMemory.create('reports').configure({ eager: false }).optional().attach();
+    FlakyMemory.create().configure({ eager: false }).attach();
+    const lifecycle = testTool.lifecycle([DocumentSeedHost, DocumentMigrateHost, DocumentHost]);
+    try {
+      const error = (await testTool.rejectionOf(lifecycle.start())) as DeveloperError;
+      testMatch.like(error.params, { target: 'DocumentMigrateHost', member: 'migrate' });
+      const [cause] = error.$causes;
+      assert.ok(cause instanceof DocumentUnavailableError);
+      assert.equal(cause.params['connection'], 'main');
+      assert.equal(lifecycle.state, 'failed');
+      testMatch.same(ran, []);
+    } finally {
+      FlakyMemory.down.clear();
+      connections.$testReset();
     }
   });
 });

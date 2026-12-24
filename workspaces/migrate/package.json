@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-migrate",
-  "version": "2.0.19",
+  "version": "2.0.20",
   "description": "Migrations and seeds of the document stores of @leyyo/document: steps in code, a history collection and the lock of @leyyo/lock",
   "keywords": [
     "leyyo",
@@ -61,7 +61,7 @@
     "@leyyo/core": "^2.0.270",
     "@leyyo/document": "^2.0.24",
     "@leyyo/lock": "^2.0.4",
-    "@leyyo/migrate": "^2.0.31"
+    "@leyyo/migrate": "^2.0.32"
   },
   "peerDependenciesMeta": {
     "vitest": {
@@ -73,6 +73,6 @@
     "@leyyo/document": "*",
     "@leyyo/lock": "^2.0.4",
     "@leyyo/lock-testing": "^2.0.1",
-    "@leyyo/migrate": "^2.0.31"
+    "@leyyo/migrate": "^2.0.32"
   }
 }

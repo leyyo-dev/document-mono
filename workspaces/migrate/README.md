@@ -118,6 +118,11 @@ step stops the start (document-t318). A store attached while the application run
 itself, because no start is left to fail: the application runs them and handles the error,
 `await documentMigrate.migrate(['--mongodb', 'tenant-7'])`, then `documentMigrate.seed(...)`.
 
+An optional store (`.optional()`) that is down at start stops nothing: the other stores get their
+steps, a warning is logged, and its own run when it is back, the migrations before the seeds,
+retried until they succeed (document-t347). A required one that is down stops the start
+(document-t348).
+
 The application is told so, once per store: a developer warning,
 `leyyo.document.migrate.late.source`, with the name (`connection`), the `driver`, what the start would
 have run (`skipped`: `migrations`, `seeds`) and the call that runs it as its `fix`. It is logged
