@@ -1,5 +1,6 @@
 import { ErrorDef, GatewayTimeoutError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { DOCUMENT_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * One call ran out of time: the timeout of the library or of the store. Retrying later may help
@@ -7,5 +8,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Document store {{connection}} did not finish the call in time ({{op}})',
+  internalParams: DOCUMENT_INTERNAL_PARAMS,
 })
 export class DocumentTimeoutError extends GatewayTimeoutError {}

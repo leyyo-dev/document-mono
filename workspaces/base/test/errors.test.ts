@@ -3,15 +3,28 @@ import { strict as assert } from 'node:assert';
 import {
   ConflictError,
   connections,
+  errorTexts,
   GatewayTimeoutError,
   HttpError,
   ServiceUnavailableError,
   TooManyRequestsError,
 } from '@leyyo/core';
+import { testMatch } from '@leyyo/core/testing';
 import {
   DocumentAuthenticationError,
+  DocumentChangedError,
   DocumentConflictError,
+  DocumentExistsError,
+  DocumentMissingError,
+  DocumentNotCounterError,
+  DocumentPatternLengthError,
   DocumentQuotaError,
+  DocumentRegexInvalidError,
+  DocumentRegexLimitError,
+  DocumentRegexRefusedError,
+  DocumentRegexUnsafeError,
+  DocumentScanLimitError,
+  DocumentStoreError,
   DocumentTimeoutError,
   DocumentUnavailableError,
   documentMetrics,
@@ -89,5 +102,60 @@ describe('errors and the state of an optional store', () => {
     }
     assert.equal(await store.collection('items').get('a'), undefined);
     connections.stop('document');
+  });
+
+  test('[document-t355] a taken key answers a caller with the key and no collection, while the service reads it', async () => {
+    const store = DocumentMemory.create('main').configure({}).attach();
+    await store.connect();
+    const orders = store.collection('orders');
+    await orders.insert('o1', { n: 1 });
+    const taken = await orders.insert('o1', { n: 2 }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    assert.ok(taken instanceof DocumentExistsError);
+    testMatch.like(taken.params, { collection: 'orders', key: 'o1' });
+    assert.equal(taken.message, 'The orders document o1 already exists');
+    const json = taken.toPublicJSON();
+    assert.deepEqual(json.params, { key: 'o1' });
+    assert.equal(json.message, 'The document o1 already exists');
+    assert.equal(errorTexts.localize(taken), json.message);
+    connections.stop('document');
+  });
+
+  test('[document-t356] every error class of the package keeps the same params out of an answer', () => {
+    const params = {
+      connection: 'main',
+      driver: 'memory',
+      database: 'shop',
+      container: 'docs',
+      table: 'shop_orders',
+      collection: 'orders',
+      index: 'ux_email',
+      fields: ['email'],
+      op: 'insert',
+    };
+    for (const cls of [
+      DocumentAuthenticationError,
+      DocumentChangedError,
+      DocumentConflictError,
+      DocumentExistsError,
+      DocumentMissingError,
+      DocumentNotCounterError,
+      DocumentPatternLengthError,
+      DocumentQuotaError,
+      DocumentRegexInvalidError,
+      DocumentRegexLimitError,
+      DocumentRegexRefusedError,
+      DocumentRegexUnsafeError,
+      DocumentScanLimitError,
+      DocumentStoreError,
+      DocumentTimeoutError,
+      DocumentUnavailableError,
+    ]) {
+      const error = new cls(params);
+      assert.deepEqual(error.toPublicJSON().params, { op: 'insert' }, cls.name);
+      assert.equal(error.params['collection'], 'orders', cls.name);
+    }
   });
 });

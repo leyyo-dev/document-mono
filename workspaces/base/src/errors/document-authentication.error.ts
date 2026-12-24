@@ -1,5 +1,6 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { DOCUMENT_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * The store refused the credentials, or they are not valid any more: a problem of the setup
@@ -7,5 +8,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Document store {{connection}} refused the credentials ({{op}})',
+  internalParams: DOCUMENT_INTERNAL_PARAMS,
 })
 export class DocumentAuthenticationError extends BaseError {}

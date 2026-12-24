@@ -1,5 +1,6 @@
 import { ErrorDef, UnprocessableContentError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { DOCUMENT_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * A `matches` value is a regular expression (`/.../`) the condition allows, and it is outside the
@@ -10,5 +11,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'The regular expression of {{path}} is outside the linear subset: {{reason}}',
+  internalParams: DOCUMENT_INTERNAL_PARAMS,
 })
 export class DocumentRegexUnsafeError extends UnprocessableContentError {}

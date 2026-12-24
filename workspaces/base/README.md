@@ -481,18 +481,18 @@ The error classes the package defines.
 | Error                         | Status | Extends                     | Message                                                                                              |
 | ----------------------------- | ------ | --------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `DocumentAuthenticationError` | 500    | `BaseError`                 | Document store {{connection}} refused the credentials ({{op}})                                       |
-| `DocumentChangedError`        | 409    | `ConflictError`             | Document {{key}} in {{collection}} changed since it was read                                         |
+| `DocumentChangedError`        | 409    | `ConflictError`             | The {{collection}} document {{key}} changed since it was read                                        |
 | `DocumentConflictError`       | 409    | `ConflictError`             | Document store {{connection}} stopped the call for a conflicting write ({{op}})                      |
-| `DocumentExistsError`         | 409    | `ConflictError`             | Document {{key}} already exists in {{collection}}                                                    |
-| `DocumentMissingError`        | 404    | `NotFoundError`             | Document {{key}} does not exist in {{collection}}                                                    |
-| `DocumentNotCounterError`     | 409    | `ConflictError`             | Document {{key}} in {{collection}} is not a counter                                                  |
+| `DocumentExistsError`         | 409    | `ConflictError`             | The {{collection}} document {{key}} already exists                                                   |
+| `DocumentMissingError`        | 404    | `NotFoundError`             | The {{collection}} document {{key}} does not exist                                                   |
+| `DocumentNotCounterError`     | 409    | `ConflictError`             | The {{collection}} document {{key}} is not a counter                                                 |
 | `DocumentPatternLengthError`  | 422    | `UnprocessableContentError` | The pattern of {{path}} is longer than {{limit}} characters                                          |
 | `DocumentQuotaError`          | 429    | `TooManyRequestsError`      | Document store {{connection}} refused the call: a limit was reached ({{op}})                         |
 | `DocumentRegexInvalidError`   | 422    | `UnprocessableContentError` | The regular expression of {{path}} does not compile                                                  |
 | `DocumentRegexLimitError`     | 422    | `UnprocessableContentError` | Document store {{connection}} stopped a regular expression at the match limit of its engine ({{op}}) |
 | `DocumentRegexRefusedError`   | 422    | `UnprocessableContentError` | The pattern of {{path}} may not be a regular expression                                              |
 | `DocumentRegexUnsafeError`    | 422    | `UnprocessableContentError` | The regular expression of {{path}} is outside the linear subset: {{reason}}                          |
-| `DocumentScanLimitError`      | 422    | `UnprocessableContentError` | The query reads more than {{limit}} documents of {{collection}} ({{op}})                             |
+| `DocumentScanLimitError`      | 422    | `UnprocessableContentError` | The query reads more than {{limit}} {{collection}} documents ({{op}})                                |
 | `DocumentStoreError`          | 500    | `BaseError`                 | Document store {{connection}} failed ({{op}})                                                        |
 | `DocumentTimeoutError`        | 504    | `GatewayTimeoutError`       | Document store {{connection}} did not finish the call in time ({{op}})                               |
 | `DocumentUnavailableError`    | 503    | `ServiceUnavailableError`   | Document store {{connection}} is unavailable ({{op}})                                                |

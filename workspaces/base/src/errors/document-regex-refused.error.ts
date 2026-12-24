@@ -1,5 +1,6 @@
 import { ErrorDef, UnprocessableContentError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { DOCUMENT_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * A `matches` value is a regular expression (`/.../`), and the code did not allow one for the
@@ -7,5 +8,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'The pattern of {{path}} may not be a regular expression',
+  internalParams: DOCUMENT_INTERNAL_PARAMS,
 })
 export class DocumentRegexRefusedError extends UnprocessableContentError {}

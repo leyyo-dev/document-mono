@@ -1,5 +1,6 @@
 import { ErrorDef, UnprocessableContentError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { DOCUMENT_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * A `matches` value is longer than `DOCUMENT_PATTERN_MAX_LENGTH` characters (`limit`); the
@@ -7,5 +8,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'The pattern of {{path}} is longer than {{limit}} characters',
+  internalParams: DOCUMENT_INTERNAL_PARAMS,
 })
 export class DocumentPatternLengthError extends UnprocessableContentError {}

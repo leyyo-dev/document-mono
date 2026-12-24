@@ -1,5 +1,6 @@
 import { ErrorDef, UnprocessableContentError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { DOCUMENT_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * The store stopped a regular expression of a `matches` condition at the match limit of its engine
@@ -10,5 +11,6 @@ import { FQN } from '../namespace.ts';
 @ErrorDef(FQN, {
   message:
     'Document store {{connection}} stopped a regular expression at the match limit of its engine ({{op}})',
+  internalParams: DOCUMENT_INTERNAL_PARAMS,
 })
 export class DocumentRegexLimitError extends UnprocessableContentError {}

@@ -1,14 +1,17 @@
 import { ConflictError, ErrorDef } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { DOCUMENT_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * `insert` found a document with the key already, or a write broke a unique index: then the
  * index is in its params (`index`) and its `fields`, never their values, which may be personal
- * data. A service turns a broken index into its own error of the field (`{ field: 'email' }`),
+ * data. Only the service reads them: a caller gets neither (`DOCUMENT_INTERNAL_PARAMS`). A
+ * service turns a broken index into its own error of the field (`{ field: 'email' }`),
  * which a front end shows under that field.
  */
 @ErrorDef(FQN, {
-  message: 'Document {{key}} already exists in {{collection}}',
+  message: 'The {{collection}} document {{key}} already exists',
+  internalParams: DOCUMENT_INTERNAL_PARAMS,
 })
 export class DocumentExistsError extends ConflictError {
   /** The fields of the unique index the write broke; empty for a taken key. */

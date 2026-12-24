@@ -1,5 +1,6 @@
 import { ErrorDef, ServiceUnavailableError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { DOCUMENT_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * The store could not be reached: the connection was refused or broke, the name did not resolve,
@@ -8,5 +9,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Document store {{connection}} is unavailable ({{op}})',
+  internalParams: DOCUMENT_INTERNAL_PARAMS,
 })
 export class DocumentUnavailableError extends ServiceUnavailableError {}

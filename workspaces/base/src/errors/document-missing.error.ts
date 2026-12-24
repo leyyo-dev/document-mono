@@ -1,8 +1,10 @@
 import { ErrorDef, NotFoundError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { DOCUMENT_INTERNAL_PARAMS } from './internal-params.ts';
 
 /** `replace`, `patch` or `remove` found no document with the key. */
 @ErrorDef(FQN, {
-  message: 'Document {{key}} does not exist in {{collection}}',
+  message: 'The {{collection}} document {{key}} does not exist',
+  internalParams: DOCUMENT_INTERNAL_PARAMS,
 })
 export class DocumentMissingError extends NotFoundError {}

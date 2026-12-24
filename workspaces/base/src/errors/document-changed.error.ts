@@ -1,8 +1,10 @@
 import { ConflictError, ErrorDef } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { DOCUMENT_INTERNAL_PARAMS } from './internal-params.ts';
 
 /** The document changed since it was read: its CAS does not match. */
 @ErrorDef(FQN, {
-  message: 'Document {{key}} in {{collection}} changed since it was read',
+  message: 'The {{collection}} document {{key}} changed since it was read',
+  internalParams: DOCUMENT_INTERNAL_PARAMS,
 })
 export class DocumentChangedError extends ConflictError {}
