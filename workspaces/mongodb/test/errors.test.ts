@@ -3,7 +3,12 @@ import { strict as assert } from 'node:assert';
 import { promises as dnsPromises } from 'node:dns';
 import { networkErrors, ServiceUnavailableError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import { DocumentTimeoutError, DocumentUnavailableError, documents } from '@leyyo/document';
+import {
+  DocumentConflictError,
+  DocumentTimeoutError,
+  DocumentUnavailableError,
+  documents,
+} from '@leyyo/document';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
 import { mongodb } from '@leyyo/document-mongodb/sdk';
 
@@ -34,6 +39,13 @@ describe('error mapping', () => {
     const error = store().mapError(new mongodb.MongoOperationTimeoutError('timed out'), 'get');
     assert.ok(error instanceof DocumentTimeoutError);
     assert.ok(!(error instanceof ServiceUnavailableError));
+  });
+
+  test('[document-t343] a write conflict of the server is DocumentConflictError and leaves the store up', () => {
+    const conflict = new mongodb.MongoServerError({ message: 'WriteConflict', code: 112 });
+    const error = store().mapError(conflict, 'transaction');
+    assert.ok(error instanceof DocumentConflictError);
+    assert.equal(error.params['op'], 'transaction');
   });
 
   test('[document-t176] a broken connection and a closed server stay DocumentUnavailableError', () => {

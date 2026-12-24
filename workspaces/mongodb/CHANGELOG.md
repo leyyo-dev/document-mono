@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.35 (2026-12-24)
+
+document-mongodb: a lost connection inside a transaction runs its work again, and a write conflict that outlives the retries is DocumentConflictError
+
 ## 2.0.34 (2026-12-24)
 
 ensureIndex of MongoDB and Couchbase ends a plain or partial index with the key (record-60)

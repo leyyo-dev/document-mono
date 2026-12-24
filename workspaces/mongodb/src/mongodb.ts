@@ -8,6 +8,7 @@ import {
 } from '@leyyo/core';
 import {
   DocumentChangedError,
+  DocumentConflictError,
   DocumentCollection,
   DocumentExistsError,
   DocumentMissingError,
@@ -92,6 +93,10 @@ const MAX_TIME_EXPIRED = 50;
 // $regexMatch. Result code: match limit exceeded`): a regular expression of the linear subset
 // against a very long text, about 10 000 000 steps for one document.
 const REGEX_EXECUTION_FAILED = 51156;
+// Another transaction wrote the same document first (WriteConflict).
+const WRITE_CONFLICT = 112;
+// The driver's mark of an error after which the whole transaction may run again.
+const TRANSIENT_TRANSACTION = 'TransientTransactionError';
 // A socket limit above this leaves the server 500 ms less for a query, so the server ends it before
 // the socket gives up (the Couchbase SDK does the same with the timeout of a query).
 const QUERY_MARGIN_ABOVE_MS = 5000;
@@ -161,6 +166,10 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   // The engine's own limit on a caller's expression: the query, not the store, is at fault (422).
   if (e instanceof MongoServerError && e.code === REGEX_EXECUTION_FAILED) {
     return DocumentRegexLimitError.from(e, params);
+  }
+  // Seen once the driver gave up running the transaction again.
+  if (e instanceof MongoServerError && e.code === WRITE_CONFLICT) {
+    return DocumentConflictError.from(e, params);
   }
   if (unavailableOf(m).some((cls) => e instanceof cls)) {
     return DocumentUnavailableError.from(e, params);
@@ -559,6 +568,12 @@ class MongoTransaction implements DocumentTransaction {
     try {
       return await call();
     } catch (e) {
+      // Left as it is: `withTransaction` runs the work again only for its own error with this
+      // mark, and `runTransaction` maps the last one.
+      const { MongoError } = mongodbSdk.get();
+      if (e instanceof MongoError && e.hasErrorLabel(TRANSIENT_TRANSACTION)) {
+        throw e;
+      }
       throw mapError(e, { key, collection: collection.name });
     }
   }

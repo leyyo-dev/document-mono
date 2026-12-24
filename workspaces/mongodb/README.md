@@ -118,6 +118,9 @@ open throws `leyyo.document.not-open`.
   also takes a null field. A duplicate fails with `DocumentExistsError` and the index's name. On an
   array field MongoDB compares the elements.
 - Transactions need a replica set or a sharded cluster; a standalone server refuses them.
+- A write conflict or a lost connection inside a transaction runs its work again (the driver's own
+  retry, up to 120 s), so the work may run more than once. A conflict that outlives it is
+  `DocumentConflictError` (409; the server's code 112).
 - Sorting follows MongoDB: a list sorts by its least or greatest element, and types sort in BSON
   order.
 - The sort of a `find` ends with `_id` in the direction of its last field (`{ g: -1, _id: -1 }`),
