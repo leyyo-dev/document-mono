@@ -83,7 +83,8 @@ export class CouchbaseSql {
    * `CREATE INDEX ... IF NOT EXISTS` of an index (a builder for index definitions). With
    * `endsWithKey` the last index key is `META().id`, so an ordered page is read from the index; a
    * list index is an array index over the elements, `DISTINCT ARRAY v FOR v IN <field> END`, which
-   * `intersects` and `includes` use.
+   * `intersects` and `includes` use. `isDescending` makes every key `DESC`: an index is read in its
+   * own direction only.
    */
   createIndex(keyspace: string, index: DocumentIndex, endsWithKey: boolean): string {
     const keys =
@@ -91,7 +92,9 @@ export class CouchbaseSql {
         ? [`DISTINCT ARRAY v FOR v IN ${this.path(index.fields[0] ?? '')} END`]
         : index.fields.map((f) => this.path(f));
     const where = (index.where ?? []).length === 0 ? '' : ` WHERE ${this.where(index.where ?? [])}`;
-    return `CREATE INDEX \`${index.name}\` IF NOT EXISTS ON ${keyspace}(${[...keys, ...(endsWithKey ? ['META().id'] : [])].join(', ')})${where}`;
+    const direction = index.isDescending === true ? ' DESC' : '';
+    const all = [...keys, ...(endsWithKey ? ['META().id'] : [])].map((k) => `${k}${direction}`);
+    return `CREATE INDEX \`${index.name}\` IF NOT EXISTS ON ${keyspace}(${all.join(', ')})${where}`;
   }
 
   /**

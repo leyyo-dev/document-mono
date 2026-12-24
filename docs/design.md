@@ -950,8 +950,14 @@ ties; the index of `ensureIndex` before → after; keys read, or entries the sca
 | Couchbase | descending, offset | `Order`, 400 | `Order`, 400 (20 on a descending index) |
 | Couchbase | descending, keyset | `Order`, 360 | `Order`, 350 (20 on a descending index) |
 
-**Left.** `DocumentIndex` has no direction, so on Couchbase an index for descending pages is made
-natively.
+**A direction** (2026-12-24, by proposal). `DocumentIndex.isDescending` makes every key of the index
+`DESC` on Couchbase, the id too, so a list from the newest on is read from it: `Order`, 400 entries
+-> no `Order`, 20. Every key, not the last one alone: an equality on a leading field uses it in
+either direction, and an order of several descending fields is served too. No direction per field:
+an order of mixed directions is one more option of one database and rare. MongoDB reads an index
+backward and the others take no order from one, so they make the same index with it. It is refused
+with `isList`. An index that exists under the name is kept (`IF NOT EXISTS`), so a descending index
+gets its own name. Tests: document-t350, document-t351 (`ly-couchbase`).
 
 **Tests.** document-t336 (which indexes get `_id`), document-t337 (the older index on MongoDB),
 document-t338 (Couchbase's statements), document-t339 (Couchbase's index, the older one and the

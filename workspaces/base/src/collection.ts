@@ -84,6 +84,14 @@ export interface DocumentIndex {
    * unique, never partial: one field, no `unique`, no `where`.
    */
   readonly isList?: boolean;
+  /**
+   * The index serves pages in a descending order (`createdAt` from the newest on). Couchbase reads
+   * an index in its own direction only, so there every field and the key are made `DESC`; a
+   * condition of equality on a leading field uses it all the same. The other stores read an index
+   * backward or take no order from one, so they make the same index as without it. Never with
+   * `isList`. An index for both directions on Couchbase is two indexes, each with its own name.
+   */
+  readonly isDescending?: boolean;
 }
 
 /** The conditions a store answers itself, and the rest the base checks on a scan. */
@@ -374,16 +382,19 @@ export abstract class DocumentCollection<N = unknown> {
     queryCheck.query({ where: index.where ?? [] });
     if (
       index.isList === true &&
-      (index.fields.length !== 1 || index.unique === true || (index.where ?? []).length > 0)
+      (index.fields.length !== 1 ||
+        index.unique === true ||
+        index.isDescending === true ||
+        (index.where ?? []).length > 0)
     ) {
       throw new DeveloperError(
         'leyyo.document.invalid-list-index',
-        `The list index "${index.name}" of the collection "${this.name}" has one field, is not unique and has no conditions`,
+        `The list index "${index.name}" of the collection "${this.name}" has one field, is not unique and has neither conditions nor a direction`,
         {
           collection: this.name,
           name: index.name,
           fields: index.fields,
-          hint: 'An index over the elements of a list takes one list field; stores index no other fields, no uniqueness and no conditions with it.',
+          hint: 'An index over the elements of a list takes one list field; stores index no other fields, no uniqueness, no conditions and no direction with it.',
           fix: "Give the list field alone: ensureIndex({ name: 'ix_items_tags', fields: ['tags'], isList: true }).",
         },
       );

@@ -104,4 +104,22 @@ describe('indexes as SQL++', () => {
       'CREATE INDEX `ix` IF NOT EXISTS ON `b`.`s`.`c`(DISTINCT ARRAY v FOR v IN `acl`.`tokens` END)',
     );
   });
+
+  test('[document-t350] a descending index has every key DESC, the id too; its conditions stay', () => {
+    const text = (index: DocumentIndex): string =>
+      new CouchbaseSql(undefined, true).createIndex('`b`.`s`.`c`', index, true);
+    assert.equal(
+      text({ name: 'ix', fields: ['t', 'o.g'], isDescending: true }),
+      'CREATE INDEX `ix` IF NOT EXISTS ON `b`.`s`.`c`(`t` DESC, `o`.`g` DESC, META().id DESC)',
+    );
+    assert.equal(
+      text({
+        name: 'ix',
+        fields: ['g'],
+        isDescending: true,
+        where: [{ path: 't', op: 'eq', values: ['a'] }],
+      }),
+      'CREATE INDEX `ix` IF NOT EXISTS ON `b`.`s`.`c`(`g` DESC, META().id DESC) WHERE (`t` = "a")',
+    );
+  });
 });

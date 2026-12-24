@@ -702,8 +702,8 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     const sql = new CouchbaseSql(undefined);
     const statement = `SELECT RAW index_key FROM system:indexes WHERE ${this._indexNamed(sql, index.name)}`;
     const [keys] = await this._query<string[]>(statement, sql, false).catch(() => []);
-    // The catalog writes a path as (`o`.`g`).
-    const paths = (keys ?? []).map((k) => k.replace(/[`()\s]/g, ''));
+    // The catalog writes a path as (`o`.`g`), a descending one with DESC behind it.
+    const paths = (keys ?? []).map((k) => k.replace(/ DESC$/, '').replace(/[`()\s]/g, ''));
     return paths.join('\n') === index.fields.join('\n');
   }
 

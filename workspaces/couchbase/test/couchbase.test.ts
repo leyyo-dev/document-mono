@@ -165,6 +165,34 @@ describe.skipIf(url === undefined)(
         assert.match(plan, /"index":"ix_new"/);
         assert.doesNotMatch(plan, /"#operator":"Order"/);
       });
+
+      test('[document-t351] a descending page, by offset and by place, is read from an index with isDescending in its order, without an Order operator', async () => {
+        await col.ensureIndex({ name: 'ix_down', fields: ['t', 'g'], isDescending: true });
+        await col.ensureIndex({ name: 'ix_down', fields: ['t', 'g'], isDescending: true });
+        assert.equal((await keysOf('ix_down'))?.filter((k) => k.endsWith(' DESC')).length, 3);
+        const from = `EXPLAIN SELECT META(d).id FROM ${col.keyspace} AS d WHERE d.t = "a"`;
+        const order = 'ORDER BY d.g DESC, META(d).id DESC LIMIT 20';
+        for (const sql of [
+          `${from} ${order} OFFSET 40`,
+          `${from} AND ((d.g < 7 OR d.g IS NOT VALUED) OR (d.g = 7 AND META(d).id < "k")) ${order}`,
+        ]) {
+          const plan = JSON.stringify((await native().query(sql)).rows);
+          assert.match(plan, /"index":"ix_down"/);
+          assert.doesNotMatch(plan, /"#operator":"Order"/);
+        }
+        await Promise.all(
+          ['a', 'b', 'c', 'd'].map((k, i) => col.upsert(k, { t: 'a', g: i === 3 ? 2 : i })),
+        );
+        const rows = await col.find({
+          where: [{ path: 't', op: 'eq', values: ['a'] }],
+          orderBy: [{ path: 'g', direction: 'desc' }],
+          isConsistent: true,
+        });
+        testMatch.same(
+          rows.map((r) => r.key),
+          ['d', 'c', 'b', 'a'],
+        );
+      });
     });
   },
   120_000,

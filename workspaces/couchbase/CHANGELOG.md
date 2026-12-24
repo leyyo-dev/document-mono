@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.34 (2026-12-24)
+
+indexes: isDescending, so Couchbase reads a page from the newest on from the index (document-t350, document-t351)
+
 ## 2.0.33 (2026-12-24)
 
 READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)
