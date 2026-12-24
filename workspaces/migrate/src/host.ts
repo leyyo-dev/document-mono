@@ -13,7 +13,7 @@ import { documentStartRuns } from './start-runs.ts';
  * seeds, at the end of bootstrap; one attached inside a ready hook at `verify`, before the
  * application counts as running. One attached while the application runs gets none: the
  * application calls `documentMigrate.migrate(['--<tech>', name])` itself, and a developer warning
- * says so once per store (`leyyo.document.migrate.late-source`). A run of `leyyo run` skips all of
+ * says so once per store (`leyyo.document.migrate.late.source`). A run of `leyyo run` skips all of
  * it; the task does its own work. Joins the application when the package is imported.
  */
 @Injectable()

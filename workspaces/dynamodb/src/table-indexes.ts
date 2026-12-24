@@ -65,6 +65,18 @@ export interface DynamoIndexTimes {
   readonly fillSegmentCount: number;
 }
 
+/** The settled indexes of a table that wait for a fill, by name, and what their callers wait for. */
+interface FillBatch {
+  readonly names: Set<string>;
+  readonly done: Promise<void>;
+}
+
+/** The fills of a table: the one under way and the one that begins when it ends. */
+interface TableFills {
+  running?: FillBatch | undefined;
+  next?: FillBatch | undefined;
+}
+
 /** An item of a table as a fill reads it: the key, the body, the CAS and the copies. */
 type RawItem = Record<string, unknown> & { pk: string; cas: string };
 
@@ -81,6 +93,10 @@ type RawItem = Record<string, unknown> & { pk: string; cas: string };
  * the marker item of the table, and only then queries use it: an index that is still being filled
  * would miss documents.
  *
+ * The indexes of a table are created one at a time (DynamoDB builds one at a time), but they
+ * settle side by side, each for its own `settleMs`, and one fill takes every index that has
+ * settled when it begins; one that settles later waits for the next fill.
+ *
  * Every process that writes a table must run with the same `refreshMs` as the one that creates
  * its indexes, or a shorter one: the wait is measured with the creator's.
  */
@@ -89,6 +105,7 @@ export class DynamoTableIndexes {
   private readonly _times: () => DynamoIndexTimes;
   private readonly _tables = new Map<string, { at: number; loading: Promise<DynamoTableState> }>();
   private readonly _queues = new Map<string, Promise<void>>();
+  private readonly _fills = new Map<string, TableFills>();
   /** When this process first saw an index that is not ready (`table\nindex`), monotonic. */
   private readonly _seen = new Map<string, number>();
 
@@ -173,23 +190,39 @@ export class DynamoTableIndexes {
   /**
    * Creates the index unless it exists, waits until it is active and has settled (`settleMs`
    * after this process first saw it), fills it and marks it ready. An index that is ready is left
-   * alone; one that is not (an earlier call gave up, or failed) goes on from where it is. The
-   * calls of one table run one after the other.
+   * alone; one that is not (an earlier call gave up, or failed) goes on from where it is. Calls
+   * for one table may overlap: their indexes are created one after the other, each settles for
+   * its own time, and one scan fills those that have settled.
    * @throws {DeveloperError} `leyyo.document.dynamodb.invalid-index`,
    * `leyyo.document.dynamodb.index-differs`, `leyyo.document.dynamodb.invalid-fill-segments`.
    * @throws {DocumentTimeoutError} When the index is not active after `waitMs`.
    */
   async ensure(table: string, collection: string, index: DocumentIndex): Promise<void> {
     const previous = this._queues.get(table) ?? Promise.resolve();
-    const run = previous.catch(() => undefined).then(() => this._ensure(table, collection, index));
-    this._queues.set(table, run);
+    const run = previous.catch(() => undefined).then(() => this._make(table, collection, index));
+    // The queue holds an index until it is active, not while it settles.
+    const queued = run.then(() => undefined);
+    this._queues.set(table, queued);
+    let seenAt: number | undefined;
     try {
-      await run;
+      await queued;
+      seenAt = await run;
     } finally {
-      if (this._queues.get(table) === run) {
+      if (this._queues.get(table) === queued) {
         this._queues.delete(table);
       }
     }
+    if (seenAt !== undefined) {
+      // Until then a writer may still write without the copies; a fill before it could be
+      // followed by such a write, and readers would miss its document.
+      const leftMs = seenAt + this.settleMs - performance.now();
+      if (leftMs > 0) {
+        await sleep(Math.ceil(leftMs));
+      }
+      await this._fillSettled(table, collection, index.name);
+    }
+    this._seen.delete(`${table}\n${index.name}`);
+    this.forget(table);
   }
 
   /**
@@ -203,12 +236,11 @@ export class DynamoTableIndexes {
   async fill(table: string, collection: string): Promise<void> {
     const count = this._segmentCount(collection);
     this.forget(table);
-    const { paths } = await this.of(table);
     // The first failure stops the other segments at their next page.
     const run = { isFailed: false };
     const segments = await Promise.allSettled(
       Array.from({ length: count }, (_, segment) =>
-        this._fillSegment(table, collection, paths, { segment, count }, run),
+        this._fillSegment(table, collection, { segment, count }, run),
       ),
     );
     const failed = segments.find((s) => s.status === 'rejected');
@@ -217,18 +249,71 @@ export class DynamoTableIndexes {
     }
   }
 
+  /**
+   * Fills the table for an index that has settled. A fill that has not begun yet takes the index
+   * along; one under way does not (it may have passed a document written before the index had
+   * settled), so the index waits for the next one, with every other that settles meanwhile.
+   *
+   * A fill begins once this process creates no index of the table: it then takes more of them in
+   * one scan, and the last index of a list is not ready later for it. (DynamoDB Local also fails
+   * the writes of a table with `InternalFailure` while it creates an index of it.)
+   */
+  private _fillSettled(table: string, collection: string, name: string): Promise<void> {
+    const fills = this._fills.get(table) ?? {};
+    this._fills.set(table, fills);
+    // A second call for an index of the fill under way: it had settled when that fill began.
+    if (fills.running?.names.has(name) === true) {
+      return fills.running.done;
+    }
+    if (fills.next !== undefined) {
+      fills.next.names.add(name);
+      return fills.next.done;
+    }
+    const names = new Set([name]);
+    const before = fills.running?.done.catch(() => undefined) ?? Promise.resolve();
+    const batch: FillBatch = {
+      names,
+      done: before.then(async () => {
+        for (let q = this._queues.get(table); q !== undefined; q = this._queues.get(table)) {
+          await q.catch(() => undefined);
+        }
+        fills.running = batch;
+        fills.next = undefined;
+        try {
+          // Another process, or the fill before this one, may have filled them.
+          const ready = await this._ready(table);
+          const missing = [...names].filter((n) => !ready.has(n));
+          if (missing.length > 0) {
+            await this.fill(table, collection);
+            await this._markReady(table, missing);
+          }
+        } finally {
+          fills.running = undefined;
+          // `next` may have been set while this one ran.
+          if ((fills.next as FillBatch | undefined) === undefined) {
+            this._fills.delete(table);
+          }
+        }
+      }),
+    };
+    fills.next = batch;
+    return batch.done;
+  }
+
   /** One segment of a fill: its pages one after the other, its items one after the other. */
   private async _fillSegment(
     table: string,
     collection: string,
-    paths: readonly string[],
     part: { readonly segment: number; readonly count: number },
     run: { isFailed: boolean },
   ): Promise<void> {
     const { client } = this._host.connected;
     const { lib } = dynamodbSdk.get();
+    // `refreshMs` of 0 reads the indexes on every write; a fill reads them every 50 ms then.
+    const renewMs = Math.max(this._times().refreshMs, MIN_WRITE_GRACE_MS / 2);
     let start: Record<string, unknown> | undefined;
     try {
+      let state = await this.of(table);
       do {
         const page = await this._send('ensureIndex', () =>
           client.send(
@@ -247,7 +332,14 @@ export class DynamoTableIndexes {
           if (run.isFailed) {
             return;
           }
-          await this._fillItem(table, collection, item, paths);
+          // As fresh as a writer's: a fill that kept the indexes of its beginning would take the
+          // copies of one made meanwhile away again.
+          if (performance.now() - state.readAt >= renewMs) {
+            state = await this.of(table);
+          }
+          if (await this._fillItem(table, collection, item, state.paths)) {
+            await this.catchUp(table, collection, state, [item.pk]);
+          }
         }
         start = page.LastEvaluatedKey;
       } while (start !== undefined && !run.isFailed);
@@ -284,7 +376,15 @@ export class DynamoTableIndexes {
     );
   }
 
-  private async _ensure(table: string, collection: string, index: DocumentIndex): Promise<void> {
+  /**
+   * Creates the index unless it exists and waits until it is active.
+   * @returns When this process first saw it, or `undefined` when it is filled already.
+   */
+  private async _make(
+    table: string,
+    collection: string,
+    index: DocumentIndex,
+  ): Promise<number | undefined> {
     const [hash = '', range] = index.fields;
     this._check(collection, index, hash, range);
     const key = [hash, ...(range === undefined ? [] : [range])].map((p) =>
@@ -330,19 +430,8 @@ export class DynamoTableIndexes {
       }
       await sleep(delay);
     }
-    if (!(await this._ready(table)).has(index.name)) {
-      // Until then a writer may still write without the copies; a fill before it could be
-      // followed by such a write, and readers would miss its document.
-      const leftMs =
-        (this._seen.get(seenKey) ?? performance.now()) + this.settleMs - performance.now();
-      if (leftMs > 0) {
-        await sleep(Math.ceil(leftMs));
-      }
-      await this.fill(table, collection);
-      await this._markReady(table, index.name);
-    }
-    this._seen.delete(seenKey);
-    this.forget(table);
+    const isReady = (await this._ready(table)).has(index.name);
+    return isReady ? undefined : (this._seen.get(seenKey) ?? performance.now());
   }
 
   /**
@@ -511,7 +600,7 @@ export class DynamoTableIndexes {
     return ready instanceof Set ? (ready as Set<string>) : new Set();
   }
 
-  private async _markReady(table: string, name: string): Promise<void> {
+  private async _markReady(table: string, names: readonly string[]): Promise<void> {
     const { client } = this._host.connected;
     await this._send('ensureIndex', () =>
       client.send(
@@ -520,7 +609,7 @@ export class DynamoTableIndexes {
           Key: { pk: INDEX_MARKER },
           UpdateExpression: 'ADD #r :n',
           ExpressionAttributeNames: { '#r': 'ready' },
-          ExpressionAttributeValues: { ':n': new Set([name]) },
+          ExpressionAttributeValues: { ':n': new Set(names) },
         }),
       ),
     );
@@ -541,13 +630,16 @@ export class DynamoTableIndexes {
     return found.Item as RawItem | undefined;
   }
 
-  /** Writes the copies of one item when they differ, under its CAS; reads it again when it changed. */
+  /**
+   * Writes the copies of one item when they differ, under its CAS; reads it again when it changed.
+   * @returns Whether it wrote.
+   */
   private async _fillItem(
     table: string,
     collection: string,
     item: RawItem | undefined,
     paths: readonly string[],
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { client } = this._host.connected;
     const { lib } = dynamodbSdk.get();
     let current: RawItem | undefined = item;
@@ -559,7 +651,7 @@ export class DynamoTableIndexes {
       );
       const changed = Object.entries(expected).filter(([a, copy]) => now[a] !== copy);
       if (stale.length === 0 && changed.length === 0) {
-        return;
+        return false;
       }
       const names: Record<string, string> = {};
       const values: Record<string, unknown> = { ':cas': now.cas };
@@ -588,7 +680,7 @@ export class DynamoTableIndexes {
             ExpressionAttributeValues: values,
           }),
         );
-        return;
+        return true;
       } catch (e) {
         if (!(e instanceof Error && e.name === 'ConditionalCheckFailedException')) {
           throw this._host.mapError(e, 'ensureIndex');
@@ -606,6 +698,7 @@ export class DynamoTableIndexes {
       // Rewritten or removed in between: a writer that knows the index wrote the copies itself.
       current = await this._read(table, now.pk);
     }
+    return false;
   }
 
   private async _send<T>(op: string, call: () => Promise<T>): Promise<T> {

@@ -943,8 +943,9 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
    * It waits until the index is active (`indexWaitMs`) and has settled (`indexRefreshMs` and the
    * allowance of a write under way after the call first saw it: by then every process that writes
    * the table knows the index), then gives the documents written before their copies; queries use
-   * the index after that. A new index therefore takes at least that long, 65 s by default; an
-   * index that is ready costs one `DescribeTable` and one read.
+   * the index after that. A new index therefore takes at least that long, 65 s by default; the
+   * waits of indexes asked at once overlap, and one scan fills those that have settled. An index
+   * that is ready costs one `DescribeTable` and one read.
    * @throws {DeveloperError} `leyyo.document.dynamodb.invalid-index`,
    * `leyyo.document.dynamodb.index-differs`, `leyyo.document.dynamodb.invalid-fill-segments`.
    * @throws {DocumentTimeoutError} When the index is not active in time; calling again goes on.

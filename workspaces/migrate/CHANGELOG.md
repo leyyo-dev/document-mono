@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.18 (2026-12-24)
+
+DynamoDB: the settle waits of new indexes overlap and one scan fills them (4 indexes 261 -> 68 s); the warning of a late source is logged (common-2070)
+
 ## 2.0.17 (2026-12-23)
 
 migrate hosts warn once for a source attached after the start (record-39)

@@ -873,6 +873,207 @@ describe.skipIf(endpoint === undefined)(
       );
       assert.equal(await col.count([eq('status', 'open')]), 30);
     });
+
+    /** The requests of a store that say what `ensureIndex` did, on the monotonic clock. */
+    const watchOf = (
+      watched: DocumentDynamodb,
+      beforeScan: (scan: number) => Promise<void> = () => Promise.resolve(),
+    ): {
+      readonly seen: Map<string, number>;
+      readonly scans: number[];
+      readonly marks: { readonly at: number; readonly names: string[] }[];
+    } => {
+      const seen = new Map<string, number>();
+      const scans: number[] = [];
+      const marks: { at: number; names: string[] }[] = [];
+      const raw = watched.connected.raw.send.bind(watched.connected.raw);
+      vi.spyOn(watched.connected.raw, 'send').mockImplementation((async (command: never) => {
+        const answer: unknown = await raw(command);
+        const described = (
+          answer as { Table?: { GlobalSecondaryIndexes?: { IndexName?: string }[] } }
+        ).Table;
+        for (const made of described?.GlobalSecondaryIndexes ?? []) {
+          const name = made.IndexName ?? '';
+          seen.set(name, seen.get(name) ?? performance.now());
+        }
+        return answer;
+      }) as never);
+      const send = watched.native.send.bind(watched.native);
+      vi.spyOn(watched.native, 'send').mockImplementation((async (command: never) => {
+        const { constructor, input } = command as {
+          constructor: { name: string };
+          input: {
+            Segment?: number;
+            ExclusiveStartKey?: unknown;
+            ExpressionAttributeValues?: Record<string, unknown>;
+          };
+        };
+        if (constructor.name === 'ScanCommand' && input.Segment === 0) {
+          scans.push(performance.now());
+          await beforeScan(scans.length);
+        }
+        const names = input.ExpressionAttributeValues?.[':n'];
+        if (names instanceof Set) {
+          marks.push({ at: performance.now(), names: [...(names as Set<string>)].sort() });
+        }
+        return send(command);
+      }) as never);
+      return { seen, scans, marks };
+    };
+
+    test('[document-t340] indexes asked at once settle side by side and one scan fills all that have settled, each only after its own settle time; one that settles during a scan waits for the next', async () => {
+      const writer = storeOf('overlap-writer', { indexRefreshMs: 2500 });
+      const creator = storeOf('overlap', { indexRefreshMs: 2500, indexFillSegmentCount: 1 });
+      await writer.connect();
+      await creator.connect();
+      const base = await collectionOf();
+      const written = sameOf(writer, base);
+      const created = sameOf(creator, base);
+      const settleMs = creator.indexes.settleMs;
+      // The writer reads the indexes of the table now: none, for the next 2500 ms.
+      await written.insert('w0', { a: 1, b: 1, c: 1, d: 1, e: 1 });
+      let late: Promise<void> | undefined;
+      // The first scan is held until the other three have settled; `e` is made meanwhile.
+      const watch = watchOf(creator, async (scan) => {
+        if (scan === 1) {
+          late = created.ensureIndex({ name: 'ix_e', fields: ['e'] });
+          await sleep((watch.seen.get('ix_d') ?? Infinity) + settleMs + 200 - performance.now());
+        }
+      });
+      const startedAt = performance.now();
+      const ensured = Promise.all(
+        ['a', 'b', 'c', 'd'].map((f) => created.ensureIndex({ name: `ix_${f}`, fields: [f] })),
+      );
+      // Written on the old state while the indexes come and settle: without a copy.
+      await sleep(1000);
+      await written.insert('w1', { a: 1, b: 1, c: 1, d: 1, e: 1 });
+      assert.equal((await itemOf(base, 'w1'))?.['ix.a'], undefined);
+      // All four exist before the first has settled.
+      await sleep(startedAt + 4500 - performance.now());
+      assert.deepEqual([...watch.seen.keys()].sort(), ['ix_a', 'ix_b', 'ix_c', 'ix_d']);
+      assert.equal(watch.scans.length, 0);
+      await ensured;
+      const tookMs = performance.now() - startedAt;
+      assert.ok(tookMs < 2 * settleMs, `four settle waits overlap: ${String(tookMs)}`);
+      await late;
+      // Every index was marked by a scan that began after its own settle time.
+      assert.equal(watch.marks.length, watch.scans.length);
+      for (const [at, mark] of watch.marks.entries()) {
+        for (const name of mark.names) {
+          const settledMs = (watch.scans[at] ?? 0) - (watch.seen.get(name) ?? Infinity);
+          // The watch sees the answer a moment before the driver does.
+          assert.ok(settledMs >= settleMs - 1, `${name} settled ${String(settledMs)}`);
+        }
+      }
+      assert.deepEqual(watch.marks.flatMap((m) => m.names).sort(), [
+        'ix_a',
+        'ix_b',
+        'ix_c',
+        'ix_d',
+        'ix_e',
+      ]);
+      // The held scan took what had settled when it began, the second the rest, the last `ix_e`.
+      assert.equal(watch.scans.length, 3, JSON.stringify(watch.marks));
+      assert.deepEqual(watch.marks.at(-1)?.names, ['ix_e']);
+      vi.restoreAllMocks();
+      for (const f of ['a', 'b', 'c', 'd', 'e']) {
+        assert.deepEqual(await keysOf(created, { where: [eq(f, 1)] }), ['w0', 'w1'], f);
+      }
+      const reads = await readsOf(() => base.find({ where: [eq('e', 1)] }));
+      assert.equal(reads.length, 1);
+    });
+
+    test('[document-t341] what another process knew or left behind never costs a document: a writer that saw no table yet, a fill that began before an index existed, and a process that ended between the creation and the fill; of indexes asked at once the others finish when one fails', async () => {
+      const writer = storeOf('no-table-writer', { indexRefreshMs: 1000 });
+      const creator = storeOf('new-table', { indexRefreshMs: 1000 });
+      await writer.connect();
+      await creator.connect();
+      const created = creator.collection(`ix_${run}_${String(++serial)}`);
+      const written = sameOf(writer, created);
+      // The writer runs already and looks for the table before anybody made it.
+      await assert.rejects(written.insert('w0', { status: 'open' }));
+      await created.ensureCollection();
+      tables.add(created.table);
+      const ensured = created.ensureIndex({ name: 'ix_status', fields: ['status'] });
+      await sleep(500);
+      await written.insert('w1', { status: 'open' });
+      // Why an empty table made by this very run settles too: the document has no copy.
+      assert.equal((await itemOf(created, 'w1'))?.['ix.status'], undefined);
+      await ensured;
+      const where = [eq('status', 'open')];
+      const spied = vi.spyOn(creator.native, 'send');
+      assert.deepEqual(await keysOf(created, { where }), ['w1']);
+      assert.equal(spied.mock.calls.at(-1)?.[0].constructor.name, 'QueryCommand');
+      vi.restoreAllMocks();
+
+      // A long fill of another process: its scan reaches the document after the index was made.
+      const filler = storeOf('filler', { indexRefreshMs: 100, indexFillSegmentCount: 1 });
+      await filler.connect();
+      const col = await collectionOf();
+      await col.ensureIndex({ name: 'ix_kind', fields: ['kind'] });
+      watchOf(filler, async () => {
+        await col.ensureIndex({ name: 'ix_status', fields: ['status'] });
+        await col.insert('d', { kind: 'x', status: 'open' });
+      });
+      await sameOf(filler, col).fillIndexes();
+      assert.equal((await itemOf(col, 'd'))?.['ix.status'], 's:open');
+      assert.deepEqual(await bothOf(col, where, 'ix_status'), ['d']);
+
+      // Another process ends between the creation and the fill; and of indexes asked at once the
+      // others finish when one fails.
+      const left = await collectionOf();
+      await left.insert('a', { p: 1, q: 1, r: 1 });
+      await left.ensureIndex({ name: 'ix_q', fields: ['q'] });
+      const results = await Promise.allSettled([
+        left.ensureIndex({ name: 'ix_p', fields: ['p'] }),
+        left.ensureIndex({ name: 'ix_q', fields: ['other'] }),
+        left.ensureIndex({ name: 'ix_r', fields: ['r'] }),
+      ]);
+      assert.deepEqual(
+        results.map((r) => r.status),
+        ['fulfilled', 'rejected', 'fulfilled'],
+      );
+      assert.deepEqual(await bothOf(left, [eq('r', 1)], 'ix_r'), ['a']);
+
+      // The process ends between the creation and the fill: its scans never answer.
+      const ended = storeOf('ended', { indexRefreshMs: 20 });
+      await ended.connect();
+      const watch = watchOf(ended, () =>
+        Promise.reject(Object.assign(new Error('gone'), { name: 'InternalServerError' })),
+      );
+      const names = ['s', 't'];
+      const failed = await Promise.allSettled(
+        names.map((f) => sameOf(ended, left).ensureIndex({ name: `ix_${f}`, fields: [f] })),
+      );
+      assert.ok(failed.every((r) => r.status === 'rejected'));
+      assert.deepEqual(watch.marks, []);
+      // A document of a writer that knew neither index, on the tables as the process left them.
+      await store.native.send(
+        new PutCommand({
+          TableName: left.table,
+          Item: { pk: 'b', v: { s: 1, t: 1 }, cas: 'c1' },
+        }),
+      );
+      const next = storeOf('next', { indexRefreshMs: 300 });
+      await next.connect();
+      assert.deepEqual((await next.indexes.of(left.table)).usable.map((u) => u.name).sort(), [
+        'ix_p',
+        'ix_q',
+        'ix_r',
+      ]);
+      const updates = vi.spyOn(next.connected.raw, 'send');
+      const startedAt = performance.now();
+      await Promise.all(
+        names.map((f) => sameOf(next, left).ensureIndex({ name: `ix_${f}`, fields: [f] })),
+      );
+      // Its own settle time: it cannot know when the other process made them.
+      const tookMs = performance.now() - startedAt;
+      assert.ok(tookMs >= next.indexes.settleMs - 1, String(tookMs));
+      assert.ok(updates.mock.calls.every(([c]) => c.constructor.name === 'DescribeTableCommand'));
+      store.indexes.forget(left.table);
+      assert.deepEqual(await bothOf(left, [eq('s', 1)], 'ix_s'), ['b']);
+      assert.deepEqual(await bothOf(left, [eq('t', 1)], 'ix_t'), ['b']);
+    });
   },
   120_000,
 );

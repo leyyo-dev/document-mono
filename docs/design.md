@@ -452,7 +452,7 @@ Every time setting of a store (`*Ms`) is a whole number of milliseconds from 0 (
   in a task) observes the pool's watch (`observe` of `AttachWatch`, `@leyyo/core` 2.0.270:
   told after `DocumentHost` took the store, cannot refuse or break the attach), and once
   `DocumentSeedHost.seedLate` ran the last pass (`finish()`), an attach logs the developer warning
-  `leyyo.document.migrate.late-source` (`skipped`, `hint`, `fix`), once per name. Not a warning when
+  `leyyo.document.migrate.late.source` (`skipped`, `hint`, `fix`), once per name. Not a warning when
   neither `DOCUMENT_MIGRATE_ON_START` nor `DOCUMENT_SEED_ON_START` is on: the check of the history
   alone (`DOCUMENT_MIGRATE_SHOULD_CHECK`, on by default) would make every application that attaches
   at runtime warn, for a step that only warns itself. No counts of pending steps: they need the
@@ -578,7 +578,8 @@ equality on its partition key is a `Query` on it instead of a scan.
   carried the mark, but DynamoDB Local has no tagging; the marker's key is 256 bytes, longer than
   any document key (250), and scans filter it out (`pk <> marker`).
 - **One at a time.** DynamoDB creates one global secondary index of a table at a time. Calls of
-  one process for a table run in a queue; `ResourceInUseException` and `LimitExceededException` of
+  one process for a table are created in a queue, each held until its index is `ACTIVE` (since
+  2026-12-24; before, until it was filled); `ResourceInUseException` and `LimitExceededException` of
   `UpdateTable` (another process, or the table updating) are waited out by the same loop.
 - **What a store knows.** `DescribeTable` (and the marker when the table has indexes of the
   driver) on the first use of a table, kept for `indexRefreshMs` (60 s). Every write needs it, to
@@ -613,12 +614,47 @@ equality on its partition key is a `Query` on it instead of a scan.
     own writer. Readers never see the index before that.
   - **What it costs.** `ensureIndex` of a new index takes at least `settleMs` (65 s by default),
     counted from its creation, so it overlaps the minutes DynamoDB needs to build an index of a
-    large table; an empty table waits the full minute, once per index. A resumed call in another
+    large table; an empty table waits the full minute, once for the indexes asked at once (see "Settling side
+    by side"). A resumed call in another
     process starts its own `settleMs`. `indexWaitMs` limits only the wait for `ACTIVE`.
   - **What it does not cover.** Processes with a longer `indexRefreshMs` than the creator's (a
     rule of the README, not checked: the processes do not know each other); a writer that dies
     between its late write and its catch-up, or whose write DynamoDB applied after the caller
     gave up (a timeout). `fillIndexes()` repairs those.
+- **Settling side by side (common-2070, 2026-12-24; decided by proposal (2026-12-24)).** Until
+  then the queue of a table held an index through its settle time and its fill, so four indexes on
+  empty tables took 260 s. Now:
+  - _Created in turn, settled together._ DynamoDB takes no second index while one is allocated or
+    backfilled ("You cannot add or delete other indexes on the table",
+    <https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GSI.OnlineOps.html>), so the
+    queue stays until `ACTIVE`. The settle time runs outside it, per index, from the moment that
+    index was first seen: what the wait guarantees is unchanged.
+  - _One fill takes what has settled when it begins._ At most one fill of `ensureIndex` runs per
+    table and process. An index that settles during a scan is not marked by it (the scan may have
+    passed a document written without the copy before the index settled); it waits for the next
+    one, with every other that settled meanwhile. The marker gets all names of a fill in one write.
+  - _A fill waits while this process creates an index of the table._ It then takes more indexes in
+    one scan of a large table, and the last index of a list is ready no later; the earlier ones
+    are, and that is the price. It also keeps the fill's writes away from DynamoDB Local's
+    defect: Local answers the writes of a table with `InternalFailure` while it creates an index
+    of it (measured: about 0.3 to 0.7 s per index), where DynamoDB keeps the table available.
+  - _A fill reads the indexes again as writers do_ (every `indexRefreshMs`). It kept the paths of
+    its beginning before, and took the copies of an index made meanwhile away as stale: harmless
+    only when that index was filled later, not when another process had filled it already.
+  - _A new, empty table settles too._ Skipping it was weighed and refused. Emptiness says nothing
+    about the next minute: a store keeps "this table has no indexes" for `indexRefreshMs` also for a
+    table that does not exist yet, so a process that looked before the creation writes without
+    copies into the new table (document-t341 does), after a fill that found nothing; that document
+    would be missing from every query on the index. It holds also for a table made by this very run:
+    several pods start at once, and an older version may run beside them. Declaring the indexes in
+    `CreateTable` and not keeping the answer for a missing table would shorten the wait to the
+    allowance of a write under way (5 s), not remove it; it needs `ensureCollection` to know the
+    indexes, so it is left out.
+  - _Failure._ An index that fails (another key, a timeout) does not stop the others. A fill that
+    fails, fails every index it was for; those that wait for the next one go on. A process that
+    ends between the creation and the fill leaves an index that is `ACTIVE` and not in the marker:
+    no query uses it, writers copy its path, and the next `ensureIndex`, of any process, settles,
+    fills and marks it (document-t341).
 - **The fill (document-292).** A parallel scan (`Segment` / `TotalSegments`, consistent) with
   `indexFillSegmentCount` segments at once (8; 1 to 64, else
   `leyyo.document.dynamodb.invalid-fill-segments`), each sequential, so at most that many

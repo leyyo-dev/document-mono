@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.28 (2026-12-24)
+
+DynamoDB: the settle waits of new indexes overlap and one scan fills them (4 indexes 261 -> 68 s); the warning of a late source is logged (common-2070)
+
 ## 2.0.27 (2026-12-23)
 
 tests: the suite passes against the built packages (test:dist)

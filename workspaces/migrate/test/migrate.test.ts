@@ -5,6 +5,7 @@ import {
   config,
   connections,
   developerWarnings,
+  type DeveloperWarning,
   Injectable,
   Logger,
   OnBootstrap,
@@ -380,7 +381,7 @@ describe('at start', () => {
       assert.equal(warn.mock.calls.length, 0);
       const runtime = DocumentMemory.create('runtime').configure({ eager: false }).attach();
       DocumentMemory.create('reports').configure({ eager: false }).attach();
-      const late = warn.mock.calls.filter((c) => c[0] === 'leyyo.document.migrate.late-source');
+      const late = warn.mock.calls.filter((c) => c[0] === 'leyyo.document.migrate.late.source');
       assert.deepEqual(
         late.map((c) => c[2]?.['store']),
         ['runtime', 'reports'],
@@ -416,6 +417,47 @@ describe('at start', () => {
       await quiet.stop();
       connections.$testReset();
       developerWarnings.$testReset();
+    }
+  });
+
+  test('[document-t342] the warning about a store attached while the application runs is logged with its key, and the application goes on with the store', async () => {
+    config.$testReset();
+    config.load({
+      sources: [testTool.source({ DEPLOY_ENV: 'test', DOCUMENT_MIGRATE_ON_START: 'true' }, 'env')],
+    });
+    DocumentMemory.create().configure({}).attach();
+    developerWarnings.$testReset();
+    const errors = vi.fn();
+    vi.spyOn(
+      Logger.prototype as unknown as Record<'error', unknown>,
+      'error',
+      'get',
+    ).mockReturnValue(errors);
+    const lines = vi.fn();
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      lines,
+    );
+    const lifecycle = testTool.lifecycle([DocumentSeedHost, DocumentMigrateHost, DocumentHost]);
+    await lifecycle.start();
+    try {
+      const runtime = DocumentMemory.create('runtime').configure({}).attach();
+      const logged = lines.mock.calls
+        .filter(([message]) => message === 'developer warning')
+        .map(([, warning]) => warning as DeveloperWarning);
+      assert.deepEqual(
+        logged.map((w) => w.key),
+        ['leyyo.document.migrate.late.source'],
+      );
+      assert.equal(logged[0]?.params['store'], 'runtime');
+      assert.deepEqual(errors.mock.calls, []);
+      await runtime.connect();
+      await runtime.collection('bikes').insert('b1', { name: 'Velo' });
+      assert.equal(lifecycle.state, 'running');
+    } finally {
+      await lifecycle.stop();
+      connections.$testReset();
+      developerWarnings.$testReset();
+      vi.restoreAllMocks();
     }
   });
 });

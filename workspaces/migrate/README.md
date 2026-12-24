@@ -119,7 +119,7 @@ itself, because no start is left to fail: the application runs them and handles 
 `await documentMigrate.migrate(['--mongodb', 'tenant-7'])`, then `documentMigrate.seed(...)`.
 
 The application is told so, once per store: a developer warning,
-`leyyo.document.migrate.late-source`, with the name (`store`), the `driver`, what the start would
+`leyyo.document.migrate.late.source`, with the name (`store`), the `driver`, what the start would
 have run (`skipped`: `migrations`, `seeds`) and the call that runs it as its `fix`. It is logged
 when at least one of `DOCUMENT_MIGRATE_ON_START` and `DOCUMENT_SEED_ON_START` is on (with both off
 nothing runs at start either), never for one attached during the start, and never in a task.

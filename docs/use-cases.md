@@ -372,10 +372,11 @@ await orders.ensureIndex({ name: 'ix_orders_owner', fields: ['owner.id'] });
   that need it and never overwrites a concurrent change.
 - The waits and the width are settings (`DOCUMENT_DYNAMODB_INDEX_WAIT_MS`, `_INDEX_REFRESH_MS`,
   `_INDEX_FILL_SEGMENT_COUNT`), not code.
-- The price is stated: a new index takes at least 65 s by default, even on an empty table.
+- The price is stated: a new index takes at least 65 s by default, even on an empty table. Indexes
+  asked at once share the wait and the scan (`Promise.all` of `ensureIndex`; `entitySchema` does it).
 
 **document-u303** document-t293, document-t294, document-t295, document-t296, document-t297,
-document-t298, document-t299, document-t300
+document-t298, document-t299, document-t300, document-t340, document-t341
 
 ## "This e-mail is taken" as the error of its field (2026-11-26)
 
@@ -434,8 +435,8 @@ attached inside a ready hook before the application runs, the migrations always 
 failing step stopping the start; a store attached while the application runs is migrated by the
 application itself, `documentMigrate.migrate(['--mongodb', name])` (2026-12-23, document-t318). It
 is told once per store that the steps of the start did not run for it, with the call as the fix
-(the developer warning `leyyo.document.migrate.late-source`, 2026-12-23, sql-t461 of the sql
-block).
+(the developer warning `leyyo.document.migrate.late.source`, 2026-12-23, sql-t461 of the sql
+block, document-t342).
 
 ```ts
 DocumentMongodb.configure(DOCUMENT_MONGODB_CONFIG); // checked at start, opened by its first call

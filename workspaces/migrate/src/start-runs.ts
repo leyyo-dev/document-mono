@@ -18,7 +18,7 @@ export interface DocumentStartRuns {
   /**
    * Asks the pool to tell of every store attached from now on (`observe` of its watch): one
    * attached once the start ended (`finish`) gets no steps, and is warned of once
-   * (`leyyo.document.migrate.late-source`). `DocumentHost` ends it as it stops.
+   * (`leyyo.document.migrate.late.source`). `DocumentHost` ends it as it stops.
    */
   watchLate(): void;
   /** The last pass of the start ran: a store attached from now on gets no steps. */
@@ -82,7 +82,7 @@ class DocumentStartRunsImpl implements DocumentStartRuns {
       return;
     }
     developerWarnings.warn(
-      'leyyo.document.migrate.late-source',
+      'leyyo.document.migrate.late.source',
       `The document store ${store.name} (${store.tech}) was attached after the start: its ${skipped.join(' and ')} did not run`,
       {
         store: store.name,
