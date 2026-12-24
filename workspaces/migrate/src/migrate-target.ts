@@ -47,10 +47,12 @@ export class DocumentMigrateTarget implements MigrateTarget<DocumentBase> {
    */
   async locked<T>(work: (session: MigrateSession<DocumentBase>) => Promise<T>): Promise<T> {
     const collection = this._store.collection(DOCUMENT_MIGRATE_COLLECTION);
-    await collection.ensureCollection();
     return migrateLock.hold(
-      (held) =>
-        work({
+      async (held) => {
+        // Under the lock, which is asked for first: a missing lock store is found at the start also
+        // while an optional store is down.
+        await collection.ensureCollection();
+        return work({
           applied: () => this._read(collection),
           apply: async (step: MigrateStep<DocumentBase>): Promise<number> => {
             // Another process may hold the lock by now: no step runs without it.
@@ -68,7 +70,8 @@ export class DocumentMigrateTarget implements MigrateTarget<DocumentBase> {
             });
             return durationMs;
           },
-        }),
+        });
+      },
       { connection: `${this.tech}/${this.name}` },
     );
   }

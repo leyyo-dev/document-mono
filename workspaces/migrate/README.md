@@ -121,7 +121,8 @@ itself, because no start is left to fail: the application runs them and handles 
 An optional store (`.optional()`) that is down at start stops nothing: the other stores get their
 steps, a warning is logged, and its own run when it is back, the migrations before the seeds,
 retried until they succeed (document-t347). A required one that is down stops the start
-(document-t348).
+(document-t348). A missing lock store stops the start also while
+the optional one is down (document-t349).
 
 The application is told so, once per store: a developer warning,
 `leyyo.document.migrate.late.source`, with the name (`connection`), the `driver`, what the start would

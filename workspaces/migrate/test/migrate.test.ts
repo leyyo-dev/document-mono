@@ -564,6 +564,24 @@ describe('at start', () => {
     }
   });
 
+  test('[document-t349] a missing lock store stops the start also while an optional source with steps is down: a mistake of the setup is not found only when it is back', async () => {
+    const ran: string[] = [];
+    loadOnStart();
+    locks.$testReset();
+    lateSteps('reports', ran);
+    FlakyMemory.down.add('reports');
+    FlakyMemory.create('reports').configure({}).optional().attach();
+    const lifecycle = testTool.lifecycle([DocumentSeedHost, DocumentMigrateHost, DocumentHost]);
+    try {
+      const error = (await testTool.rejectionOf(lifecycle.start())) as DeveloperError;
+      assert.equal(error.code, 'leyyo.migrate.no-lock-store');
+      testMatch.same(ran, []);
+    } finally {
+      FlakyMemory.down.clear();
+      connections.$testReset();
+    }
+  });
+
   test('[document-t348] a required document store that is down for its steps stops the start, also next to an optional one that is down', async () => {
     const ran: string[] = [];
     loadOnStart();
