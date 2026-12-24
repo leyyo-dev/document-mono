@@ -56,7 +56,7 @@ const found = await products.find({
 | `aggregate({ where, groupBy, values, having, orderBy, limit, offset })` | groups with `count`, `sum`, `avg`, `min`, `max` (over numbers), and how many groups match                                  |
 | `ensureIndex({ name, fields, where, unique, isList, isDescending })`    | run by a command, never on connect; `unique` only where `hasUniqueIndexes`                                                 |
 | `ensureIndexes([...])`                                                  | several: at once where `hasConcurrentIndexes` (DynamoDB), else one after the other; at once, one that fails stops no other |
-| `ensureCollection()`                                                    | creates the collection where the store needs that; run by a command, never on connect                                      |
+| `ensureCollection(indexes?)`                                            | creates the collection where the store needs that, on DynamoDB with the indexes given; run by a command, never on connect  |
 | `store.transaction(async (tx) => ...)`                                  | all writes of the work or none                                                                                             |
 
 A document is a JSON object; `null`, arrays and plain values are refused

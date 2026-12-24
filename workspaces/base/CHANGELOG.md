@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.53 (2026-12-24)
+
+dynamodb: a new table is made with its indexes, one made again after a deletion waits for its fill (document-t352, document-t353)
+
 ## 2.0.52 (2026-12-24)
 
 indexes: isDescending, so Couchbase reads a page from the newest on from the index (document-t350, document-t351)

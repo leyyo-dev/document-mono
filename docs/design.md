@@ -652,8 +652,16 @@ equality on its partition key is a `Query` on it instead of a scan.
     would be missing from every query on the index. It holds also for a table made by this very run:
     several pods start at once, and an older version may run beside them. Declaring the indexes in
     `CreateTable` and not keeping the answer for a missing table would shorten the wait to the
-    allowance of a write under way (5 s), not remove it; it needs `ensureCollection` to know the
-    indexes, so it is left out.
+    allowance of a write under way (5 s), not remove it.
+  - _Declared with the table (2026-12-24, by proposal)._ `ensureCollection(indexes)` puts them into
+    `CreateTable` (at most 20), because on AWS each index added to an existing table is built on its
+    own, one after the other, and those of a new table come with it. They still settle and are
+    marked by `ensureIndex`, for the reasons above; what is saved is the building in turn. The other
+    stores ignore the list; an index that would be refused is refused before the table is made
+    (document-t352).
+  - _An index deleted by hand_ stays named in the marker. `ensureIndex` takes the name out before it
+    makes the index again, else queries used it before its fill (document-t353). One made again by
+    hand is not seen: run `fillIndexes()`.
   - _Failure._ An index that fails (another key, a timeout) does not stop the others. A fill that
     fails, fails every index it was for; those that wait for the next one go on. A process that
     ends between the creation and the fill leaves an index that is `ACTIVE` and not in the marker:

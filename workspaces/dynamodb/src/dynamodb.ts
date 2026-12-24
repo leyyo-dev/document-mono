@@ -592,16 +592,25 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     return `${this._store.connected.tablePrefix}${this.name}`;
   }
 
-  /** Creates the table (on demand capacity) unless it exists and waits until it is active. */
-  protected override async writeCollection(): Promise<void> {
+  /**
+   * Creates the table (on demand capacity) unless it exists and waits until it is active. The
+   * indexes are created with it: DynamoDB adds them to an existing table one at a time, minutes
+   * each. `ensureIndex` finds them there, lets them settle, fills them and marks them ready.
+   */
+  protected override async writeCollection(indexes: readonly DocumentIndex[]): Promise<void> {
     const { raw } = this._store.connected;
+    const declared = this._store.indexes.declared(indexes);
     try {
       await raw.send(
         new (dynamodbSdk.get().client.CreateTableCommand)({
           TableName: this.table,
-          AttributeDefinitions: [{ AttributeName: 'pk', AttributeType: 'S' }],
+          AttributeDefinitions: [
+            { AttributeName: 'pk', AttributeType: 'S' },
+            ...declared.attributes,
+          ],
           KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }],
           BillingMode: 'PAY_PER_REQUEST',
+          ...(declared.indexes.length === 0 ? {} : { GlobalSecondaryIndexes: declared.indexes }),
         }),
       );
     } catch (e) {

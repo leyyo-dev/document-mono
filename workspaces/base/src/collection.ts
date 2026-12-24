@@ -354,9 +354,20 @@ export abstract class DocumentCollection<N = unknown> {
    * Creates the collection (a table, a container, a collection of a scope) unless it exists, and
    * waits until it takes writes; run by a command, never on connect. A store whose collections
    * appear on the first write does nothing.
+   *
+   * `indexes` are the ones `ensureIndex` is called for next: a store that builds an index faster
+   * with a new collection than on an existing one makes them along with it (DynamoDB), the others
+   * ignore them. They never replace `ensureIndex`, which checks an index and makes it ready, and
+   * they change nothing of a collection that exists.
+   * @throws {DeveloperError} For an index `ensureIndex` would refuse, as it does.
    */
-  async ensureCollection(): Promise<void> {
-    await this._run('ensureCollection', () => this.writeCollection());
+  async ensureCollection(indexes: readonly DocumentIndex[] = []): Promise<void> {
+    indexes.forEach((i) => {
+      this._checkIndex(i);
+    });
+    await this._run('ensureCollection', async () => {
+      await this.writeCollection?.(indexes);
+    });
   }
 
   /**
@@ -366,52 +377,7 @@ export abstract class DocumentCollection<N = unknown> {
    * @throws {DocumentExistsError} When a unique index finds documents that break it.
    */
   async ensureIndex(index: DocumentIndex): Promise<void> {
-    if (!NAME.test(index.name) || index.fields.length === 0) {
-      throw new DeveloperError(
-        'leyyo.document.invalid-index',
-        `The index "${index.name}" of the collection "${this.name}" is not valid`,
-        {
-          collection: this.name,
-          name: index.name,
-          hint: 'An index name is letters, digits and underscores, starting with a letter, and an index covers at least one field.',
-          fix: "Call ensureIndex({ name: 'ix_orders_status', fields: ['status'] }).",
-        },
-      );
-    }
-    index.fields.forEach((f) => queryCheck.path(f));
-    queryCheck.query({ where: index.where ?? [] });
-    if (
-      index.isList === true &&
-      (index.fields.length !== 1 ||
-        index.unique === true ||
-        index.isDescending === true ||
-        (index.where ?? []).length > 0)
-    ) {
-      throw new DeveloperError(
-        'leyyo.document.invalid-list-index',
-        `The list index "${index.name}" of the collection "${this.name}" has one field, is not unique and has neither conditions nor a direction`,
-        {
-          collection: this.name,
-          name: index.name,
-          fields: index.fields,
-          hint: 'An index over the elements of a list takes one list field; stores index no other fields, no uniqueness, no conditions and no direction with it.',
-          fix: "Give the list field alone: ensureIndex({ name: 'ix_items_tags', fields: ['tags'], isList: true }).",
-        },
-      );
-    }
-    if (index.unique === true && !this.store.capabilities.hasUniqueIndexes) {
-      throw new DeveloperError(
-        'leyyo.document.no-unique-indexes',
-        `The document store "${this.store.name}" (${this.store.tech}) enforces no unique indexes`,
-        {
-          connection: this.store.name,
-          driver: this.store.tech,
-          name: index.name,
-          hint: 'A unique index is created only where the store enforces it (capabilities.hasUniqueIndexes); elsewhere it would promise what nobody checks.',
-          fix: 'Check store.capabilities.hasUniqueIndexes first, and elsewhere keep the value unique by using it as the key (insert fails when it is taken) or a document per value.',
-        },
-      );
-    }
+    this._checkIndex(index);
     await this._run('ensureIndex', () => this.writeIndex(index));
   }
 
@@ -502,10 +468,11 @@ export abstract class DocumentCollection<N = unknown> {
     isConsistent: boolean,
   ): AsyncIterable<DocumentRecord>;
 
-  /** Creates the collection unless it exists; nothing by default (made on the first write). */
-  protected writeCollection(): Promise<void> {
-    return Promise.resolve();
-  }
+  /**
+   * Creates the collection unless it exists; left out by a store that makes it on the first write.
+   * `indexes`: see `ensureCollection`.
+   */
+  protected writeCollection?(indexes: readonly DocumentIndex[]): Promise<void>;
 
   /** Reads a document. */
   protected abstract readOne(key: string): Promise<DocumentRecord | undefined>;
@@ -653,6 +620,56 @@ export abstract class DocumentCollection<N = unknown> {
         fix: `In a maintenance window, drop ${names.join(' and ')} of "${this.name}" and call ensureIndex again (queries on it scan until it is built). Nothing drops an index for you.`,
       },
     );
+  }
+
+  /** Refuses an index no store could make, before anything is sent. */
+  private _checkIndex(index: DocumentIndex): void {
+    if (!NAME.test(index.name) || index.fields.length === 0) {
+      throw new DeveloperError(
+        'leyyo.document.invalid-index',
+        `The index "${index.name}" of the collection "${this.name}" is not valid`,
+        {
+          collection: this.name,
+          name: index.name,
+          hint: 'An index name is letters, digits and underscores, starting with a letter, and an index covers at least one field.',
+          fix: "Call ensureIndex({ name: 'ix_orders_status', fields: ['status'] }).",
+        },
+      );
+    }
+    index.fields.forEach((f) => queryCheck.path(f));
+    queryCheck.query({ where: index.where ?? [] });
+    if (
+      index.isList === true &&
+      (index.fields.length !== 1 ||
+        index.unique === true ||
+        index.isDescending === true ||
+        (index.where ?? []).length > 0)
+    ) {
+      throw new DeveloperError(
+        'leyyo.document.invalid-list-index',
+        `The list index "${index.name}" of the collection "${this.name}" has one field, is not unique and has neither conditions nor a direction`,
+        {
+          collection: this.name,
+          name: index.name,
+          fields: index.fields,
+          hint: 'An index over the elements of a list takes one list field; stores index no other fields, no uniqueness, no conditions and no direction with it.',
+          fix: "Give the list field alone: ensureIndex({ name: 'ix_items_tags', fields: ['tags'], isList: true }).",
+        },
+      );
+    }
+    if (index.unique === true && !this.store.capabilities.hasUniqueIndexes) {
+      throw new DeveloperError(
+        'leyyo.document.no-unique-indexes',
+        `The document store "${this.store.name}" (${this.store.tech}) enforces no unique indexes`,
+        {
+          connection: this.store.name,
+          driver: this.store.tech,
+          name: index.name,
+          hint: 'A unique index is created only where the store enforces it (capabilities.hasUniqueIndexes); elsewhere it would promise what nobody checks.',
+          fix: 'Check store.capabilities.hasUniqueIndexes first, and elsewhere keep the value unique by using it as the key (insert fails when it is taken) or a document per value.',
+        },
+      );
+    }
   }
 
   private _key(key: string): void {

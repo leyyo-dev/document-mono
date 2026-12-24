@@ -6,6 +6,7 @@ import {
   CreateTableCommand,
   DeleteTableCommand,
   DescribeTableCommand,
+  UpdateTableCommand,
 } from '@aws-sdk/client-dynamodb';
 import { GetCommand, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -981,6 +982,91 @@ describe.skipIf(endpoint === undefined)(
       }
       const reads = await readsOf(() => base.find({ where: [eq('e', 1)] }));
       assert.equal(reads.length, 1);
+    });
+
+    test('[document-t352] ensureCollection creates the indexes it is given with the table, and ensureIndexes makes them ready; one DynamoDB does not take is left to ensureIndex, a wrong one is refused before anything is sent', async () => {
+      const col = store.collection(`ix_${run}_${String(++serial)}`);
+      const indexes = [
+        { name: 'ix_status', fields: ['status'] },
+        { name: 'ix_status_total', fields: ['status', 'total', 'at'] },
+        { name: 'ix_tags', fields: ['tags'], isList: true },
+        { name: 'ix_long', fields: ['p'.repeat(300)] },
+      ];
+      await assert.rejects(
+        col.ensureCollection([{ name: 'ix wrong', fields: ['a'] }]),
+        (e: DeveloperError) => e.message.includes('ix wrong'),
+      );
+      await col.ensureCollection(indexes);
+      tables.add(col.table);
+      const { raw } = store.connected;
+      const described = await raw.send(new DescribeTableCommand({ TableName: col.table }));
+      assert.deepEqual(described.Table?.GlobalSecondaryIndexes?.map((g) => g.IndexName).sort(), [
+        'ix_status',
+        'ix_status_total',
+      ]);
+      await col.insert('a', { status: 'open', total: 3 });
+      const where: DocumentWhere[] = [{ path: 'status', op: 'eq', values: ['open'] }];
+      // Not ready before `ensureIndex`: a writer may not know it yet.
+      const before = await readsOf(() => col.find({ where }));
+      assert.deepEqual(
+        before.map((r) => r.command),
+        ['ScanCommand'],
+      );
+      const spied = vi.spyOn(raw, 'send');
+      await col.ensureIndexes(indexes.slice(0, 3));
+      assert.equal(
+        spied.mock.calls.some(([c]) => c.constructor.name === 'UpdateTableCommand'),
+        false,
+      );
+      vi.restoreAllMocks();
+      assert.deepEqual(await bothOf(col, where, 'ix_status'), ['a']);
+      // The table exists: nothing of it changes.
+      await col.ensureCollection([{ name: 'ix_other', fields: ['other'] }]);
+      const after = await raw.send(new DescribeTableCommand({ TableName: col.table }));
+      assert.equal(after.Table?.GlobalSecondaryIndexes?.length, 2);
+    });
+
+    test('[document-t353] an index deleted by hand and made again is not used before it is filled', async () => {
+      const col = await collectionOf();
+      await col.ensureIndex({ name: 'ix_status', fields: ['status'] });
+      const { raw } = store.connected;
+      await raw.send(
+        new UpdateTableCommand({
+          TableName: col.table,
+          GlobalSecondaryIndexUpdates: [{ Delete: { IndexName: 'ix_status' } }],
+        }),
+      );
+      for (;;) {
+        const { Table } = await raw.send(new DescribeTableCommand({ TableName: col.table }));
+        if ((Table?.GlobalSecondaryIndexes ?? []).length === 0) {
+          break;
+        }
+        await sleep(50);
+      }
+      // A document of a writer that knows no index: it has no copy.
+      await store.native.send(
+        new PutCommand({
+          TableName: col.table,
+          Item: { pk: 'a', v: { status: 'open' }, cas: 'c' },
+        }),
+      );
+      const other = storeOf('settling', { indexRefreshMs: 400 });
+      await other.connect();
+      const made = other
+        .collection(col.name)
+        .ensureIndex({ name: 'ix_status', fields: ['status'] });
+      const where: DocumentWhere[] = [{ path: 'status', op: 'eq', values: ['open'] }];
+      const state = { isMade: false };
+      void made.finally(() => {
+        state.isMade = true;
+      });
+      while (!state.isMade) {
+        assert.deepEqual(await keysOf(col, { where }), ['a']);
+        await sleep(20);
+      }
+      await made;
+      await other.close();
+      assert.deepEqual(await bothOf(col, where, 'ix_status'), ['a']);
     });
 
     test('[document-t341] what another process knew or left behind never costs a document: a writer that saw no table yet, a fill that began before an index existed, and a process that ended between the creation and the fill; of indexes asked at once the others finish when one fails', async () => {

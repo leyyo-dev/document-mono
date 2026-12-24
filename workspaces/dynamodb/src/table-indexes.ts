@@ -5,7 +5,12 @@ import {
   type DocumentIndex,
   type DocumentValue,
 } from '@leyyo/document';
-import type { DynamoDBClient, TableDescription } from '@aws-sdk/client-dynamodb';
+import type {
+  AttributeDefinition,
+  DynamoDBClient,
+  GlobalSecondaryIndex,
+  TableDescription,
+} from '@aws-sdk/client-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
@@ -25,6 +30,8 @@ export const INDEX_MARKER = 'leyyo.indexes'.padEnd(256, '.');
 
 /** The shortest allowance for a write under way, whatever `refreshMs` is. */
 const MIN_WRITE_GRACE_MS = 100;
+/** The global secondary indexes a table takes (the default quota of DynamoDB). */
+const MAX_INDEXES = 20;
 /** The shortest name DynamoDB takes for an index. */
 const MIN_INDEX_NAME = 3;
 /** The waits between two looks at an index that is being built: 100 ms doubling up to 5 s. */
@@ -139,6 +146,41 @@ export class DynamoTableIndexes {
   /** Forgets what was read of a table; the next call reads it again. */
   forget(table: string): void {
     this._tables.delete(table);
+  }
+
+  /**
+   * The indexes of a table about to be created, for `CreateTable`: at most 20, the number a table
+   * takes. One that `ensure` would refuse (its name, its paths) is left out, so the table is made
+   * and `ensure` names the mistake.
+   */
+  declared(indexes: readonly DocumentIndex[]): {
+    readonly attributes: AttributeDefinition[];
+    readonly indexes: GlobalSecondaryIndex[];
+  } {
+    const names = new Set<string>();
+    const attributes = new Set<string>();
+    const out: GlobalSecondaryIndex[] = [];
+    for (const { name, fields, isList } of indexes) {
+      const paths = fields.slice(0, 2);
+      if (
+        out.length === MAX_INDEXES ||
+        names.has(name) ||
+        isList === true ||
+        paths[0] === paths[1] ||
+        name.length < MIN_INDEX_NAME ||
+        !paths.every((p) => dynamoIndexKey.isIndexable(p))
+      ) {
+        continue;
+      }
+      names.add(name);
+      const key = paths.map((p) => dynamoIndexKey.attribute(p));
+      key.forEach((a) => attributes.add(a));
+      out.push(this._definition(name, key));
+    }
+    return {
+      attributes: [...attributes].map((a) => ({ AttributeName: a, AttributeType: 'S' })),
+      indexes: out,
+    };
   }
 
   /** Forgets every table; the store closed. */
@@ -285,7 +327,7 @@ export class DynamoTableIndexes {
           const missing = [...names].filter((n) => !ready.has(n));
           if (missing.length > 0) {
             await this.fill(table, collection);
-            await this._markReady(table, missing);
+            await this._mark(table, 'ADD', missing);
           }
         } finally {
           fills.running = undefined;
@@ -395,10 +437,17 @@ export class DynamoTableIndexes {
     const seenKey = `${table}\n${index.name}`;
     const startedAt = Date.now();
     let status: string | undefined;
+    let isUnmarked = false;
     for (let delay = FIRST_POLL_MS; ; delay = Math.min(delay * 2, MAX_POLL_MS)) {
       const described = await this._describe(table);
       const found = described?.GlobalSecondaryIndexes?.find((g) => g.IndexName === index.name);
       if (found === undefined) {
+        // An index deleted by hand is still named in the marker: made again, it would be used
+        // before it is filled.
+        if (!isUnmarked && described !== undefined && (await this._ready(table)).has(index.name)) {
+          await this._mark(table, 'DELETE', [index.name]);
+        }
+        isUnmarked = true;
         await this._create(table, described, index.name, key);
       } else {
         const existing = (['HASH', 'RANGE'] as const).flatMap(
@@ -526,12 +575,7 @@ export class DynamoTableIndexes {
           GlobalSecondaryIndexUpdates: [
             {
               Create: {
-                IndexName: name,
-                KeySchema: key.map((a, at) => ({
-                  AttributeName: a,
-                  KeyType: at === 0 ? 'HASH' : 'RANGE',
-                })),
-                Projection: { ProjectionType: 'ALL' },
+                ...this._definition(name, key),
                 ...(isProvisioned
                   ? {
                       ProvisionedThroughput: {
@@ -550,6 +594,15 @@ export class DynamoTableIndexes {
         throw this._host.mapError(e, 'ensureIndex');
       }
     }
+  }
+
+  /** An index as DynamoDB takes it: its key attributes and a full projection. */
+  private _definition(name: string, key: readonly string[]): GlobalSecondaryIndex {
+    return {
+      IndexName: name,
+      KeySchema: key.map((a, at) => ({ AttributeName: a, KeyType: at === 0 ? 'HASH' : 'RANGE' })),
+      Projection: { ProjectionType: 'ALL' },
+    };
   }
 
   private async _load(table: string, readAt: number): Promise<DynamoTableState> {
@@ -600,14 +653,19 @@ export class DynamoTableIndexes {
     return ready instanceof Set ? (ready as Set<string>) : new Set();
   }
 
-  private async _markReady(table: string, names: readonly string[]): Promise<void> {
+  /** Adds names to the marker item of the table, or takes them out. */
+  private async _mark(
+    table: string,
+    action: 'ADD' | 'DELETE',
+    names: readonly string[],
+  ): Promise<void> {
     const { client } = this._host.connected;
     await this._send('ensureIndex', () =>
       client.send(
         new (dynamodbSdk.get().lib.UpdateCommand)({
           TableName: table,
           Key: { pk: INDEX_MARKER },
-          UpdateExpression: 'ADD #r :n',
+          UpdateExpression: `${action} #r :n`,
           ExpressionAttributeNames: { '#r': 'ready' },
           ExpressionAttributeValues: { ':n': new Set(names) },
         }),

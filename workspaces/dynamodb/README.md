@@ -177,6 +177,19 @@ whatever its documents hold: `s:` and the text (cut to 250 code points), `n:` an
 form that sorts as numbers do, `b:0` / `b:1`. A counter whose `value` is indexed is read and
 written back under its CAS instead of being added to on the server.
 
+For a new table give the indexes to `ensureCollection` too: DynamoDB then makes them with the table,
+where it adds them to an existing one in turn, each built on its own. `ensureIndexes` follows all the
+same; it lets them settle and makes them ready (document-t352). `leyyo run entity.schema` does both.
+
+```ts
+const indexes = [
+  { name: 'ix_orders_status_total', fields: ['status', 'total'] },
+  { name: 'ix_orders_customer', fields: ['customerId'] },
+];
+await orders.ensureCollection(indexes);
+await orders.ensureIndexes(indexes);
+```
+
 `ensureIndex` creates the index, waits until it is `ACTIVE` (`indexWaitMs`, 10 minutes; past it
 `DocumentTimeoutError`, and the next call goes on; `0` waits without a limit), lets it settle,
 gives the documents written before their copies and then marks the index ready in an item of the
