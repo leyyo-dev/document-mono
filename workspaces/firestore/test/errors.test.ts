@@ -10,6 +10,7 @@ import {
   documents,
 } from '@leyyo/document';
 import { DocumentFirestore } from '@leyyo/document-firestore';
+import { documentFailureSuite } from '@leyyo/document-testing';
 
 // The driver maps the SDK's errors once it loaded the SDK, on the first open of a store. A store
 // that cannot open at a closed port loads it, in the sources and in the built package alike.
@@ -58,3 +59,17 @@ describe('error mapping', () => {
     assert.ok(store().mapError(grpcError(UNAVAILABLE), 'get') instanceof DocumentUnavailableError);
   });
 });
+
+documentFailureSuite(
+  () => ({
+    store: [RESOURCE_EXHAUSTED, DEADLINE_EXCEEDED, ABORTED, UNAUTHENTICATED, UNAVAILABLE].map(
+      grpcError,
+    ),
+  }),
+  (client) => {
+    const store = DocumentFirestore.create('failing').configure({ projectId: 'x' }).attach();
+    // Open, on the client that fails.
+    Object.assign(store, { _db: client });
+    return store.collection('orders');
+  },
+);

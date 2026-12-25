@@ -115,8 +115,14 @@ describe('index planner', () => {
     for (const where of unfit) {
       assert.equal(dynamoIndexPlanner.plan(where, indexes), undefined, JSON.stringify(where));
     }
-    // A second field that no condition names leaves the partition key alone.
-    assert.equal(dynamoIndexPlanner.plan([open], [byStatusTotal])?.range, undefined);
+    // A second field that no condition narrows: a document without it is not in the index.
+    for (const where of [
+      [open],
+      [open, { path: 'total', op: 'undefined' }],
+      [open, { path: 'total', op: 'not-eq', values: [5] }],
+    ] as const) {
+      assert.equal(dynamoIndexPlanner.plan(where, [byStatusTotal]), undefined);
+    }
   });
 
   test('[document-t279] the sort key takes an equality, a range or a prefix; the index that narrows most wins, then the name', () => {

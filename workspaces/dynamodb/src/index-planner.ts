@@ -29,7 +29,9 @@ interface DynamoIndexPlan {
  * Chooses the global secondary index of a query. An index fits when the conditions (the top
  * level, joined with AND) hold an equality (`eq`, `true`, `false`) on the path of its partition
  * key; a condition on the path of its sort key (`eq`, `true`, `false`, `gt`, `gte`, `lt`, `lte`,
- * `between`, `starts`) narrows the query further. The key conditions only narrow what is read:
+ * `between`, `starts`) narrows the query further. An index with a sort key fits only with such a
+ * condition: a document without a value there is not in it, and the condition on the partition key
+ * alone would lose the document. The key conditions only narrow what is read:
  * every condition stays in the filter, which decides.
  *
  * Among several fitting indexes the one that narrows most wins: an equality on the sort key, then
@@ -56,6 +58,10 @@ class DynamoIndexPlannerImpl implements DynamoIndexPlanner {
         continue;
       }
       const range = index.range === undefined ? undefined : this._range(conditions, index.range);
+      if (index.range !== undefined && range === undefined) {
+        // A document without a value at the sort key's path is not in the index: it would be lost.
+        continue;
+      }
       const score = range === undefined ? 0 : range.op === 'eq' ? 2 : 1;
       if (
         best === undefined ||

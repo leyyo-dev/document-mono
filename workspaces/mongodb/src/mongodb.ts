@@ -34,6 +34,7 @@ import {
   type DocumentValue,
   type DocumentWhere,
   type DocumentWriteOptions,
+  type DocumentOpened,
 } from '@leyyo/document';
 import type {
   ClientSession,
@@ -46,11 +47,15 @@ import type {
 } from 'mongodb';
 import {
   DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS,
+  DOCUMENT_MONGODB_DEFAULT_CONNECT_TIMEOUT_MS,
+  DOCUMENT_MONGODB_DEFAULT_SERVER_SELECTION_TIMEOUT_MS,
+  DOCUMENT_MONGODB_DEFAULT_WRITE_TIMEOUT_MS,
   DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS,
   DocumentMongodbConfig,
   type DocumentMongodbOptions,
 } from './config/mongodb.config.ts';
 import { MongoFilter } from './filter.ts';
+import { withinLimit } from './time-limit.ts';
 import { mongodbSdk } from './mongodb-sdk.ts';
 
 /**
@@ -75,11 +80,14 @@ interface Connected {
   readonly db: Db;
   /** The `maxTimeMS` of every query, from `queryTimeoutMs`; none when it is off. */
   readonly maxTimeMs?: number | undefined;
+  /** The limit of a write of a document, from `writeTimeoutMs`; none when it is off. */
+  readonly writeMs?: number | undefined;
 }
 
 // The key of a document and the CAS that changes on every write; a body never holds them.
 const RESERVED = ['_id', '_cas'];
 const DUPLICATE_KEY = 11000;
+const BROKEN_INDEX = 'The {{collection}} documents already break the unique index {{index}}';
 // The collection exists already.
 const NAMESPACE_EXISTS = 48;
 // An index of the same keys has another name (IndexOptionsConflict), or one of the same name has
@@ -97,6 +105,8 @@ const REGEX_EXECUTION_FAILED = 51156;
 const WRITE_CONFLICT = 112;
 // The driver's mark of an error after which the whole transaction may run again.
 const TRANSIENT_TRANSACTION = 'TransientTransactionError';
+// The driver's mark of a commit without an answer: the transaction may have happened.
+const UNKNOWN_COMMIT = 'UnknownTransactionCommitResult';
 // A socket limit above this leaves the server 500 ms less for a query, so the server ends it before
 // the socket gives up (the Couchbase SDK does the same with the timeout of a query).
 const QUERY_MARGIN_ABOVE_MS = 5000;
@@ -144,11 +154,11 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
     const pattern: unknown = e['keyPattern'];
     const fields =
       typeof pattern === 'object' && pattern !== null ? Object.keys(pattern) : ([] as string[]);
-    return new DocumentExistsError({
-      ...params,
-      index,
-      ...(fields.length === 0 ? {} : { fields }),
-    });
+    const broken = { ...params, index, ...(fields.length === 0 ? {} : { fields }) };
+    // Without a key it is the index itself that cannot be made: documents of it break it already.
+    return params['key'] === undefined
+      ? new DocumentExistsError(BROKEN_INDEX, { ...broken, $variant: 'index' })
+      : new DocumentExistsError(broken);
   }
   // The timeout of one operation (`timeoutMS`), of a socket that stopped answering
   // (`socketTimeoutMS`) or of the wait for a pooled connection (`waitQueueTimeoutMS`): a busy or
@@ -175,6 +185,38 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
     return DocumentUnavailableError.from(e, params);
   }
   return e;
+}
+
+/**
+ * The error of a write: one that ran out of time may have happened (`isAmbiguous`), unless it never
+ * got a connection of the pool.
+ */
+function ambiguousOf(e: unknown, params: Record<string, unknown>): unknown {
+  const mapped = mapError(e, params);
+  if (!(mapped instanceof DocumentTimeoutError)) {
+    return mapped;
+  }
+  if (e instanceof Error && e.name === WAIT_QUEUE_TIMEOUT) {
+    return mapped;
+  }
+  const given = { ...mapped.params, isAmbiguous: true };
+  const [cause] = mapped.$causes;
+  return cause === undefined
+    ? new DocumentTimeoutError(given)
+    : DocumentTimeoutError.from(cause, given);
+}
+
+/**
+ * The limits a connection string sets, by the driver's name of the option, whatever its case. One
+ * that is no number is left to the driver, which refuses the URL.
+ */
+function limitsOf(url: string): (name: string) => number | undefined {
+  const query = new URLSearchParams(url.split('?')[1]);
+  const given = new Map([...query].map(([name, value]) => [name.toLowerCase(), value]));
+  return (name) => {
+    const value = given.get(name.toLowerCase());
+    return value === undefined || !/^\d+$/.test(value) ? undefined : Number(value);
+  };
 }
 
 /**
@@ -366,26 +408,43 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
    * @throws {ConfigLoadError} when the config of the store is missing or wrong.
    * @throws {DocumentUnavailableError} when the server cannot be reached, or the DNS lookup of a
    * `mongodb+srv` URL fails.
-   * @throws {DeveloperError} `leyyo.document.mongodb.bad-settings` when the URL, an option or the
-   * credentials are wrong.
+   * @throws {DeveloperError} `leyyo.document.mongodb.bad-settings` when the URL, the database name, an
+   * option or the credentials are wrong.
    */
-  protected async open(): Promise<void> {
+  protected async open(): Promise<DocumentOpened | undefined> {
     if (this._connected !== undefined) {
-      return;
+      return undefined;
     }
+    const options = this.resolved();
     const { url, database, username, password, socketTimeoutMs, acquireTimeoutMs, queryTimeoutMs } =
-      this.resolved();
+      options;
     const client = this._library;
-    // The options win over `.native(...)`; without either, the ceilings of dsr.10.3. `0` is the
-    // driver's own "no limit".
+    // The options win over `.native(...)`, which wins over the URL; without any, the ceilings of
+    // dsr.10.3. `0` is the driver's own "no limit".
+    const inUrl = limitsOf(url);
     const limits = {
       socketTimeoutMS:
-        socketTimeoutMs ?? client.socketTimeoutMS ?? DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS,
+        socketTimeoutMs ??
+        client.socketTimeoutMS ??
+        inUrl('socketTimeoutMS') ??
+        DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS,
       waitQueueTimeoutMS:
         acquireTimeoutMs ??
         client.waitQueueTimeoutMS ??
+        inUrl('waitQueueTimeoutMS') ??
         DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS,
+      connectTimeoutMS:
+        options.connectTimeoutMs ??
+        client.connectTimeoutMS ??
+        inUrl('connectTimeoutMS') ??
+        DOCUMENT_MONGODB_DEFAULT_CONNECT_TIMEOUT_MS,
+      serverSelectionTimeoutMS:
+        options.serverSelectionTimeoutMs ??
+        client.serverSelectionTimeoutMS ??
+        inUrl('serverSelectionTimeoutMS') ??
+        DOCUMENT_MONGODB_DEFAULT_SERVER_SELECTION_TIMEOUT_MS,
     };
+    const writeMs = options.writeTimeoutMs ?? DOCUMENT_MONGODB_DEFAULT_WRITE_TIMEOUT_MS;
     const auth =
       client.auth === undefined && username !== undefined
         ? { auth: { username, ...(password === undefined ? {} : { password }) } }
@@ -393,9 +452,11 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
     // Loaded on the first open: importing the store loads no driver.
     const m = await mongodbSdk.load();
     let opened: MongoClient | undefined;
+    let db: Db;
     try {
-      // The constructor parses the URL; a wrong one throws here.
+      // The constructor parses the URL; a wrong one throws here, as does a wrong database name.
       opened = new m.MongoClient(url, { ...client, ...auth, ...limits });
+      db = opened.db(database);
       await opened.connect();
     } catch (e) {
       await closing.quietly(() => opened?.close(), {
@@ -423,16 +484,42 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
           $code: 'leyyo.document.mongodb.bad-settings',
           connection: this.name,
           driver: this.tech,
-          hint: 'The server refused the settings, or the driver could not read them (the URL, an option, the credentials); only an unreachable server is retried.',
-          fix: 'Correct the url, username, password or the options of .native(...) of this store (DOCUMENT_MONGODB_* for the config); the cause says which.',
+          hint: 'The server refused the settings, or the driver could not read them (the URL, the database name, an option, the credentials); only an unreachable server is retried.',
+          fix: 'Correct the url, database, username, password or the options of .native(...) of this store (DOCUMENT_MONGODB_* for the config); the cause says which.',
         },
       );
     }
-    this._connected = {
-      client: opened,
-      db: opened.db(database),
-      maxTimeMs: maxTimeOf(queryTimeoutMs, limits.socketTimeoutMS),
+    return {
+      keep: () => {
+        this._connected = {
+          client: opened,
+          db,
+          maxTimeMs: maxTimeOf(queryTimeoutMs, limits.socketTimeoutMS),
+          writeMs: writeMs > 0 ? writeMs : undefined,
+        };
+      },
+      close: () => opened.close(),
     };
+  }
+
+  /**
+   * Runs a call on a document or a query within the limit of the whole call: `writeTimeoutMs` for
+   * a write; for a read the server's limit (`maxTimeMS`) and a margin, so the server answers first.
+   */
+  limited<T>(
+    isWrite: boolean,
+    params: Record<string, unknown>,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const { maxTimeMs, writeMs } = this.connected;
+    const readMs = maxTimeMs === undefined ? undefined : maxTimeMs + QUERY_MARGIN_MS;
+    return withinLimit(isWrite ? writeMs : readMs, () => params, work);
+  }
+
+  /** The server's limit of a write, `{ maxTimeMS }` from `writeTimeoutMs`. */
+  get writeLimit(): { maxTimeMS?: number } {
+    const { writeMs } = this.connected;
+    return writeMs === undefined ? {} : { maxTimeMS: writeMs };
   }
 
   /** Closes the connection. */
@@ -468,9 +555,16 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
     const session = this.native.startSession();
     try {
       // The driver runs the work again on a transient error, as Couchbase does.
-      return await session.withTransaction(() => work(new MongoTransaction(session)));
+      return await session.withTransaction(() => work(new MongoTransaction(this, session)));
     } catch (e) {
-      throw mapError(e, { connection: this.name, driver: this.tech, op: 'transaction' });
+      const { MongoError } = mongodbSdk.get();
+      const isAmbiguous = e instanceof MongoError && e.hasErrorLabel(UNKNOWN_COMMIT);
+      throw mapError(e, {
+        connection: this.name,
+        driver: this.tech,
+        op: 'transaction',
+        ...(isAmbiguous ? { isAmbiguous } : {}),
+      });
     } finally {
       await session.endSession();
     }
@@ -479,10 +573,12 @@ export class DocumentMongodb extends DocumentBase<MongoClient, DocumentMongodbOp
 
 /** The work of a MongoDB transaction; every call goes through its session. */
 class MongoTransaction implements DocumentTransaction {
+  private readonly _store: DocumentMongodb;
   private readonly _session: ClientSession;
   private readonly _reads = new WeakSet<DocumentRecord>();
 
-  constructor(session: ClientSession) {
+  constructor(store: DocumentMongodb, session: ClientSession) {
+    this._store = store;
     this._session = session;
   }
 
@@ -503,7 +599,7 @@ class MongoTransaction implements DocumentTransaction {
     await this._call(collection, key, () =>
       this._native(collection).insertOne(
         { ...value, _id: key, _cas: newCas() },
-        { session: this._session },
+        { ...this._store.writeLimit, session: this._session },
       ),
     );
   }
@@ -519,9 +615,7 @@ class MongoTransaction implements DocumentTransaction {
       this._native(collection).replaceOne(
         filter,
         { ...value, _cas: newCas() },
-        {
-          session: this._session,
-        },
+        { ...this._store.writeLimit, session: this._session },
       ),
     );
     if (result.matchedCount === 0) {
@@ -532,7 +626,10 @@ class MongoTransaction implements DocumentTransaction {
   async remove(collection: DocumentCollection, record: DocumentRecord): Promise<void> {
     const filter = this._read(collection, record);
     const result = await this._call(collection, record.key, () =>
-      this._native(collection).deleteOne(filter, { session: this._session }),
+      this._native(collection).deleteOne(filter, {
+        ...this._store.writeLimit,
+        session: this._session,
+      }),
     );
     if (result.deletedCount === 0) {
       throw new DocumentChangedError({ key: record.key, collection: collection.name });
@@ -565,8 +662,16 @@ class MongoTransaction implements DocumentTransaction {
     key: string,
     call: () => Promise<T>,
   ): Promise<T> {
+    const params = {
+      connection: this._store.name,
+      driver: this._store.tech,
+      collection: collection.name,
+      op: 'transaction',
+      key,
+    };
     try {
-      return await call();
+      // A write that runs out of time here is no ambiguous one: the transaction is aborted.
+      return await this._store.limited(true, params, call);
     } catch (e) {
       // Left as it is: `withTransaction` runs the work again only for its own error with this
       // mark, and `runTransaction` maps the last one.
@@ -574,7 +679,7 @@ class MongoTransaction implements DocumentTransaction {
       if (e instanceof MongoError && e.hasErrorLabel(TRANSIENT_TRANSACTION)) {
         throw e;
       }
-      throw mapError(e, { key, collection: collection.name });
+      throw mapError(e, params);
     }
   }
 }
@@ -614,12 +719,14 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
   }
 
   protected async readOne(key: string): Promise<DocumentRecord | undefined> {
-    const found = await this._call(key, () => this.native.findOne({ _id: key }));
+    const found = await this._call('get', key, () =>
+      this.native.findOne({ _id: key }, this._limit),
+    );
     return found === null ? undefined : toRecord(found);
   }
 
   protected async readMany(keys: readonly string[]): Promise<(DocumentRecord | undefined)[]> {
-    const found = await this._call(undefined, () =>
+    const found = await this._call('getMany', undefined, () =>
       this.native.find({ _id: { $in: [...keys] } }, this._limit).toArray(),
     );
     const byId = new Map(found.map((d) => [d._id, toRecord(d)]));
@@ -628,6 +735,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
 
   protected async checkExists(key: string): Promise<boolean> {
     return this._call(
+      'exists',
       key,
       async () =>
         (await this.native.countDocuments({ _id: key }, { ...this._limit, limit: 1 })) > 0,
@@ -637,7 +745,9 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
   protected async writeNew(key: string, value: DocumentValue): Promise<string | undefined> {
     checkFields(Object.keys(value), this.name);
     const cas = newCas();
-    await this._call(key, () => this.native.insertOne({ ...value, _id: key, _cas: cas }));
+    await this._write('insert', key, () =>
+      this.native.insertOne({ ...value, _id: key, _cas: cas }, this._store.writeLimit),
+    );
     return cas;
   }
 
@@ -648,8 +758,12 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
   ): Promise<string | undefined> {
     checkFields(Object.keys(value), this.name);
     const cas = newCas();
-    const result = await this._call(key, () =>
-      this.native.replaceOne(byKey(key, options.cas), { ...value, _cas: cas }),
+    const result = await this._write('replace', key, () =>
+      this.native.replaceOne(
+        byKey(key, options.cas),
+        { ...value, _cas: cas },
+        this._store.writeLimit,
+      ),
     );
     await this._matched(key, result.matchedCount);
     return cas;
@@ -658,8 +772,12 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
   protected async writeUpsert(key: string, value: DocumentValue): Promise<string | undefined> {
     checkFields(Object.keys(value), this.name);
     const cas = newCas();
-    await this._call(key, () =>
-      this.native.replaceOne({ _id: key }, { ...value, _cas: cas }, { upsert: true }),
+    await this._write('upsert', key, () =>
+      this.native.replaceOne(
+        { _id: key },
+        { ...value, _cas: cas },
+        { ...this._store.writeLimit, upsert: true },
+      ),
     );
     return cas;
   }
@@ -677,15 +795,17 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       $set: { ...set, _cas: cas },
       ...(unset.length === 0 ? {} : { $unset: Object.fromEntries(unset.map((p) => [p, ''])) }),
     };
-    const result = await this._call(key, () =>
-      this.native.updateOne(byKey(key, options.cas), update),
+    const result = await this._write('patch', key, () =>
+      this.native.updateOne(byKey(key, options.cas), update, this._store.writeLimit),
     );
     await this._matched(key, result.matchedCount);
     return cas;
   }
 
   protected async writeRemove(key: string, options: DocumentWriteOptions): Promise<void> {
-    const result = await this._call(key, () => this.native.deleteOne(byKey(key, options.cas)));
+    const result = await this._write('remove', key, () =>
+      this.native.deleteOne(byKey(key, options.cas), this._store.writeLimit),
+    );
     await this._matched(key, result.deletedCount);
   }
 
@@ -720,10 +840,11 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     ];
     const run = (): Promise<MongoDocument | null> =>
       this.native.findOneAndUpdate(counter, update, {
+        ...this._store.writeLimit,
         upsert: true,
         returnDocument: 'after',
       });
-    const found = await this._call(key, async () => {
+    const found = await this._write('increment', key, async () => {
       try {
         return await run();
       } catch (e) {
@@ -782,7 +903,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       _id:
         documentMatcher.keyDirection(query.orderBy ?? []) === 'asc' ? (1 as const) : (-1 as const),
     };
-    const found = await this._call(undefined, () =>
+    const found = await this._call('query', undefined, () =>
       this.native
         .find(filter, {
           ...this._limitOf(query.where),
@@ -806,7 +927,9 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
 
   protected async readCount(where: readonly DocumentWhere[]): Promise<number> {
     const filter = new MongoFilter().filter(where);
-    return this._call(undefined, () => this.native.countDocuments(filter, this._limitOf(where)));
+    return this._call('query', undefined, () =>
+      this.native.countDocuments(filter, this._limitOf(where)),
+    );
   }
 
   protected async readGroups(query: DocumentGroupQuery): Promise<DocumentGroupResult> {
@@ -876,7 +999,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       { $skip: query.offset ?? 0 },
       ...(query.limit === undefined ? [] : [{ $limit: query.limit }]),
     ];
-    const [result] = await this._call(undefined, () =>
+    const [result] = await this._call('query', undefined, () =>
       this.native
         .aggregate<{ rows: Document[]; total: { n: number }[] }>(
           [
@@ -918,7 +1041,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
       index.fields.map((f) => [f, 1 as const]),
     );
     const make = (keys: Record<string, 1>): Promise<unknown> =>
-      this._call(undefined, () => this.native.createIndex(keys, options, undefined));
+      this._index(() => this.native.createIndex(keys, options, undefined));
     if (
       !this.canEndWithKey(index) ||
       declared['_id'] !== undefined ||
@@ -959,7 +1082,7 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     grouped: Document[],
     toGroup: (r: Document) => DocumentGroup,
   ): Promise<DocumentGroupResult> {
-    const rows = await this._call(undefined, () =>
+    const rows = await this._call('query', undefined, () =>
       this.native.aggregate(grouped, this._limitOf(query.where)).toArray(),
     );
     const group =
@@ -1076,16 +1199,45 @@ export class MongoCollection extends DocumentCollection<Collection<MongoDocument
     return { maxTimeMS: Math.max(1, Math.ceil(Math.min(left, limit.maxTimeMS ?? left))) };
   }
 
-  private async _call<T>(key: string | undefined, call: () => Promise<T>): Promise<T> {
+  /** A read, within its limit. */
+  private async _call<T>(op: string, key: string | undefined, call: () => Promise<T>): Promise<T> {
+    const params = this._params(op, key);
+    try {
+      return await this._store.limited(false, params, call);
+    } catch (e) {
+      throw mapError(e, params);
+    }
+  }
+
+  /**
+   * The build of an index: as long as the socket limit lets it, then it may go on on the server.
+   */
+  private async _index<T>(call: () => Promise<T>): Promise<T> {
     try {
       return await call();
     } catch (e) {
-      throw mapError(e, {
-        ...(key === undefined
-          ? { connection: this._store.name, driver: this._store.tech, op: 'query' }
-          : { key }),
-        collection: this.name,
-      });
+      throw ambiguousOf(e, this._params('ensureIndex'));
     }
+  }
+
+  /** A write of a document, within `writeTimeoutMs`; one out of time may have happened. */
+  private async _write<T>(op: string, key: string, call: () => Promise<T>): Promise<T> {
+    const params = this._params(op, key);
+    try {
+      return await this._store.limited(true, params, call);
+    } catch (e) {
+      throw ambiguousOf(e, params);
+    }
+  }
+
+  /** What every error of a call carries. */
+  private _params(op: string, key?: string): Record<string, unknown> {
+    return {
+      connection: this._store.name,
+      driver: this._store.tech,
+      collection: this.name,
+      op,
+      ...(key === undefined ? {} : { key }),
+    };
   }
 }

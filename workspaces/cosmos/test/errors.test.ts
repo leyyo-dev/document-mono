@@ -11,6 +11,7 @@ import {
   documents,
 } from '@leyyo/document';
 import { DocumentCosmos } from '@leyyo/document-cosmos';
+import { documentFailureSuite } from '@leyyo/document-testing';
 
 afterEach(() => {
   documents.$testReset();
@@ -143,3 +144,18 @@ describe('insert of a taken key', () => {
     }
   });
 });
+
+documentFailureSuite(
+  () => ({
+    store: [sdkError(401), sdkError(408), sdkError(429), sdkError(449), sdkError('ECONNREFUSED')],
+    document: [sdkError(409), sdkError(412)],
+  }),
+  (client) => {
+    const store = DocumentCosmos.create('failing')
+      .configure({ endpoint: 'http://127.0.0.1:1', database: 'x' })
+      .attach();
+    // Open, on the client that fails.
+    Object.assign(store, { _connected: { client, database: client, container: client } });
+    return store.collection('orders');
+  },
+);

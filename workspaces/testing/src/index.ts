@@ -3,6 +3,12 @@
 import './guard.ts';
 
 export {
+  documentFailureSuite,
+  type DocumentFailureAnswer,
+  type DocumentFailureFactory,
+  type DocumentFailures,
+} from './failures.ts';
+export {
   documentSuite,
   documentUniqueSuite,
   type DocumentSuiteFactory,

@@ -46,6 +46,28 @@ export interface DocumentMongodbOptions extends DocumentOptions {
    */
   readonly queryTimeoutMs?: number | undefined;
   /**
+   * The longest a write of a document may take, the driver's own second try included, in
+   * milliseconds; also sent as `maxTimeMS`. `0` leaves it to the socket limit, waited for twice.
+   * Without it `DOCUMENT_MONGODB_DEFAULT_WRITE_TIMEOUT_MS` (30000). A write that runs out of it is
+   * `DocumentTimeoutError` (504) with `isAmbiguous: true`: it may have happened. An index is not a
+   * write of a document; `ensureIndex` waits up to the socket limit.
+   */
+  readonly writeTimeoutMs?: number | undefined;
+  /**
+   * The longest wait for a connection to open, in milliseconds (the driver's `connectTimeoutMS`);
+   * `0` turns it off. Without it, `connectTimeoutMS` of `.native(...)`, else
+   * `DOCUMENT_MONGODB_DEFAULT_CONNECT_TIMEOUT_MS` (10000).
+   */
+  readonly connectTimeoutMs?: number | undefined;
+  /**
+   * The longest wait for a server that takes the call, in milliseconds (the driver's
+   * `serverSelectionTimeoutMS`): at open, and for a call while a new primary is elected. Without
+   * it, `serverSelectionTimeoutMS` of `.native(...)`, else
+   * `DOCUMENT_MONGODB_DEFAULT_SERVER_SELECTION_TIMEOUT_MS` (20000): above an election (about 12 s),
+   * and below the 30 s an open may take (`CONNECTIONS_OPEN_TIMEOUT_MS`), so its error says why.
+   */
+  readonly serverSelectionTimeoutMs?: number | undefined;
+  /**
    * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the `url` must ask for TLS (`mongodb+srv://`, or `tls=true`) with the
    * certificate verified unless the store has `insecure: { reason }`, which lets a plain URL or
    * `tlsAllowInvalidCertificates` through.
@@ -64,10 +86,22 @@ export const DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS = 300_000;
 /** The default of `acquireTimeoutMs`: 10 seconds, the pool wait of the SQL drivers. */
 export const DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS = 10_000;
 
+/** The default of `writeTimeoutMs`: 30 seconds, for a write of one document. */
+export const DOCUMENT_MONGODB_DEFAULT_WRITE_TIMEOUT_MS = 30_000;
+
+/** The default of `connectTimeoutMs`: 10 seconds. */
+export const DOCUMENT_MONGODB_DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
+
+/** The default of `serverSelectionTimeoutMs`: 20 seconds. */
+export const DOCUMENT_MONGODB_DEFAULT_SERVER_SELECTION_TIMEOUT_MS = 20_000;
+
 /**
  * The config of a MongoDB store, `DOCUMENT_MONGODB_*`, read only when a store uses it
  * (`.configure(DOCUMENT_MONGODB_CONFIG)`). The MongoDB driver reads no environment variable of its
  * own, so there are no aliases.
+ *
+ * A limit without a key stays missing here, so `.native(...)` and the URL are asked before its
+ * default.
  */
 @Config(DOCUMENT_MONGODB_CONFIG, {
   prefix: 'DOCUMENT_MONGODB',
@@ -103,17 +137,26 @@ export class DocumentMongodbConfig implements DocumentMongodbOptions {
   @Field('boolean | undefined')
   eager: boolean | undefined;
   /** `DOCUMENT_MONGODB_SOCKET_TIMEOUT_MS`: 300000 by default, `0` for none. A tuning field. */
-  @Field('leyyo.core.Integer')
-  socketTimeoutMs = DOCUMENT_MONGODB_DEFAULT_SOCKET_TIMEOUT_MS;
+  @Field('leyyo.core.Integer | undefined')
+  socketTimeoutMs: number | undefined;
   /** `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS`: 10000 by default, `0` for none. A tuning field. */
-  @Field('leyyo.core.Integer')
-  acquireTimeoutMs = DOCUMENT_MONGODB_DEFAULT_ACQUIRE_TIMEOUT_MS;
+  @Field('leyyo.core.Integer | undefined')
+  acquireTimeoutMs: number | undefined;
   /**
    * `DOCUMENT_MONGODB_QUERY_TIMEOUT_MS`: from the socket limit when missing, `0` for none. A
    * tuning field.
    */
   @Field('leyyo.core.Integer | undefined')
   queryTimeoutMs: number | undefined;
+  /** `DOCUMENT_MONGODB_WRITE_TIMEOUT_MS`: 30000 by default, `0` for none. A tuning field. */
+  @Field('leyyo.core.Integer')
+  writeTimeoutMs = DOCUMENT_MONGODB_DEFAULT_WRITE_TIMEOUT_MS;
+  /** `DOCUMENT_MONGODB_CONNECT_TIMEOUT_MS`: 10000 by default, `0` for none. A tuning field. */
+  @Field('leyyo.core.Integer | undefined')
+  connectTimeoutMs: number | undefined;
+  /** `DOCUMENT_MONGODB_SERVER_SELECTION_TIMEOUT_MS`: 20000 by default. A tuning field. */
+  @Field('leyyo.core.Integer | undefined')
+  serverSelectionTimeoutMs: number | undefined;
   /** `DOCUMENT_MONGODB_INSECURE_REASON`: the exception from the transport policy, with its reason. */
   @Field(TransportInsecureConfig)
   @Sealed()

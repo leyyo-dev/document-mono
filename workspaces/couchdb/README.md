@@ -112,6 +112,10 @@ over both. `.native` before the open throws `leyyo.document.not-open`.
   `DocumentQuotaError`, 409 `DocumentConflictError`, a request that never reached the server
   `DocumentUnavailableError`; each carries `connection`, `driver`, `op` and CouchDB's own `reason`
   (`conflict`, `unauthorized`, ...). Other answers become `DocumentStoreError`.
+- **Behaviour change (2026-12-25): refused credentials fail the open at once** with
+  `DocumentAuthenticationError` (it was `DocumentUnavailableError`, tried 6 times), and are not
+  sent again for 2 minutes: CouchDB locks an account after 5 refusals in 5 minutes. Meanwhile every
+  open fails with the same error (document-t363, document-t369).
 - Tests: the Mango selectors are checked as text (`test/mango.test.ts`); the shared suite runs
   when `DOCUMENT_COUCHDB_URL` (with `DOCUMENT_COUCHDB_USERNAME` and `DOCUMENT_COUCHDB_PASSWORD`)
   names a server; each store of it uses a database of its own (`leyyo_test_<store>`, or

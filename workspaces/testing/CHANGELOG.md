@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.12 (2026-12-25)
+
+document: open, close and transactions hold when they meet; leases, indexes and time limits
+
 ## 2.0.11 (2026-12-24)
 
 Say a document lost to another write in a Couchbase transaction as DocumentChangedError

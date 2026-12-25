@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError, transportPolicy } from '@leyyo/core';
+import { BaseError, closing, connections, DeveloperError, transportPolicy } from '@leyyo/core';
 import {
   DocumentChangedError,
   DocumentCollection,
@@ -23,6 +23,7 @@ import {
   type DocumentTransaction,
   type DocumentValue,
   type DocumentWriteOptions,
+  type DocumentOpened,
 } from '@leyyo/document';
 import type {
   Bucket,
@@ -89,6 +90,11 @@ const unreachableOf = (cb: CouchbaseModule): readonly (new (...args: never[]) =>
   cb.TemporaryFailureError,
 ];
 
+/** The longest a ping waits for the nodes. */
+const PING_TIMEOUT_MS = 5000;
+/** How often at most a timeout makes the store look whether the cluster still answers. */
+const SUSPECT_EVERY_MS = 10_000;
+
 // How often, and how far apart, a new collection is asked whether it takes requests.
 const READY_TRIES = 40;
 const READY_WAIT_MS = 250;
@@ -120,6 +126,12 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
       e instanceof couchbase.AmbiguousTimeoutError ? { ...params, isAmbiguous: true } : params,
     );
   }
+  if (e instanceof couchbase.TransactionExpiredError) {
+    return DocumentTimeoutError.from(e, params);
+  }
+  if (e instanceof couchbase.TransactionCommitAmbiguousError) {
+    return DocumentTimeoutError.from(e, { ...params, isAmbiguous: true });
+  }
   if (quotaOf(couchbase).some((cls) => e instanceof cls)) {
     return DocumentQuotaError.from(e, params);
   }
@@ -138,6 +150,8 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
 export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOptions> {
   private readonly _library: DocumentCouchbaseNative;
   private _connected: Connected | undefined;
+  /** When a timeout last made the store look for the cluster. */
+  private _suspectedAt: number | undefined;
 
   /** The setup of a Couchbase store. */
   static create(name?: string): DocumentCouchbaseSetup {
@@ -250,9 +264,9 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
    * @throws {DeveloperError} `leyyo.document.couchbase.bad-settings` when the connection string,
    * an option or the credentials are wrong.
    */
-  protected async open(): Promise<void> {
+  protected async open(): Promise<DocumentOpened | undefined> {
     if (this._connected !== undefined) {
-      return;
+      return undefined;
     }
     const { url, bucket, scope, username, password, kvTimeoutMs, queryTimeoutMs } = this.resolved();
     // Durability is for transactions; the rest goes to the SDK's connect.
@@ -273,15 +287,28 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
     };
     // Loaded on the first open: importing the driver loads no SDK.
     const couchbase = await couchbaseSdk.load();
+    let cluster: Cluster | undefined;
     try {
-      const cluster = await couchbase.connect(url, {
+      const connected = await couchbase.connect(url, {
         ...connect,
         username,
         ...(password === undefined ? {} : { password }),
       });
-      const opened = cluster.bucket(bucket);
-      this._connected = { cluster, bucket: opened, scope: opened.scope(scope ?? '_default') };
+      cluster = connected;
+      const opened = connected.bucket(bucket);
+      const inner = opened.scope(scope ?? '_default');
+      return {
+        keep: () => {
+          this._connected = { cluster: connected, bucket: opened, scope: inner };
+        },
+        close: () => connected.close(),
+      };
     } catch (e) {
+      await closing.quietly(() => cluster?.close(), {
+        area: 'document',
+        tech: 'couchbase',
+        what: 'cluster of a failed connect',
+      });
       if (unreachableOf(couchbase).some((cls) => e instanceof cls)) {
         throw DocumentUnavailableError.from(e, {
           connection: this.name,
@@ -325,12 +352,67 @@ export class DocumentCouchbase extends DocumentBase<Cluster, DocumentCouchbaseOp
     return new CouchbaseCollection(this, name);
   }
 
+  /**
+   * Asks the nodes for the key-value and the query service, at most 5 s. The SDK's ping never
+   * fails for a node that does not answer: its report says so, node by node. A service none of
+   * whose nodes answers fails the ping; one node of several does not.
+   */
   protected async sendPing(): Promise<void> {
+    const silent = (await this._reached()).filter((s) => !s.isAnswering).map((s) => s.service);
+    if (silent.length > 0) {
+      throw this._silent(silent);
+    }
+  }
+
+  /**
+   * After a call that ran out of time: looks in the background whether the cluster still answers,
+   * once at a time and at most every 10 seconds. The SDK reports a cluster that went away as a
+   * timeout, which alone never takes a store down; when no node of any service answers, the
+   * connection is reported down.
+   */
+  suspect(): void {
+    if (this._suspectedAt !== undefined && Date.now() - this._suspectedAt < SUSPECT_EVERY_MS) {
+      return;
+    }
+    this._suspectedAt = Date.now();
+    void this._reached()
+      .then((services) => {
+        if (services.length > 0 && services.every((s) => !s.isAnswering)) {
+          connections
+            .find('document', this.name)
+            ?.report(this._silent(services.map((s) => s.service)));
+        }
+      })
+      // The ping itself failed (the store closed meanwhile): the next call says why.
+      .catch(() => undefined);
+  }
+
+  /** The services of the cluster, and whether a node of each answers. */
+  private async _reached(): Promise<{ service: string; isAnswering: boolean }[]> {
+    const { ServiceType, PingState } = couchbaseSdk.get();
     try {
-      await this.connected.bucket.ping();
+      const report = await this.connected.bucket.ping({
+        serviceTypes: [ServiceType.KeyValue, ServiceType.Query],
+        timeout: PING_TIMEOUT_MS,
+      });
+      return Object.entries(report.services)
+        .filter(([, nodes]) => nodes.length > 0)
+        .map(([service, nodes]) => ({
+          service,
+          isAnswering: nodes.some((n) => n.state === PingState.Ok),
+        }));
     } catch (e) {
       throw mapError(e, { connection: this.name, driver: this.tech, op: 'ping' });
     }
+  }
+
+  private _silent(services: readonly string[]): DocumentUnavailableError {
+    return new DocumentUnavailableError({
+      connection: this.name,
+      driver: this.tech,
+      op: 'ping',
+      services,
+    });
   }
 
   protected async runTransaction<T>(work: (tx: DocumentTransaction) => Promise<T>): Promise<T> {
@@ -372,7 +454,7 @@ class CouchbaseTransaction implements DocumentTransaction {
       if (e instanceof couchbaseSdk.get().DocumentNotFoundError) {
         return undefined;
       }
-      throw mapError(e, { key, collection: collection.name });
+      throw mapError(e, this._params(collection, key));
     }
     // The CAS of the document, as a read outside gives it, so a caller can compare revisions.
     const record: DocumentRecord = {
@@ -388,7 +470,7 @@ class CouchbaseTransaction implements DocumentTransaction {
     try {
       await this._ctx.insert(this._native(collection), key, value);
     } catch (e) {
-      throw mapError(e, { key, collection: collection.name });
+      throw mapError(e, this._params(collection, key));
     }
   }
 
@@ -414,6 +496,12 @@ class CouchbaseTransaction implements DocumentTransaction {
     }
   }
 
+  /** What every error of a call carries. */
+  private _params(collection: DocumentCollection, key: string): Record<string, unknown> {
+    const { name, tech } = collection.store;
+    return { connection: name, driver: tech, collection: collection.name, op: 'transaction', key };
+  }
+
   private _native(collection: DocumentCollection): Collection {
     return (collection as CouchbaseCollection).native;
   }
@@ -424,7 +512,7 @@ class CouchbaseTransaction implements DocumentTransaction {
    * only in the text of the cause: `unable to create staged replace ec="cas_mismatch (9)"`.
    */
   private _lostOr(e: unknown, collection: DocumentCollection, key: string): unknown {
-    const params = { key, collection: collection.name };
+    const params = this._params(collection, key);
     const cause = (e as { cause?: unknown }).cause;
     return e instanceof couchbaseSdk.get().TransactionOperationFailedError &&
       cause instanceof Error &&
@@ -518,7 +606,7 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
       if (e instanceof couchbaseSdk.get().DocumentNotFoundError) {
         return undefined;
       }
-      throw this._error(e, key);
+      throw this._error(e, 'get', key);
     }
   }
 
@@ -528,11 +616,13 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
   }
 
   protected async checkExists(key: string): Promise<boolean> {
-    return this._call(key, async () => (await this.native.exists(key)).exists);
+    return this._call('exists', key, async () => (await this.native.exists(key)).exists);
   }
 
   protected async writeNew(key: string, value: DocumentValue): Promise<string | undefined> {
-    return this._call(key, async () => (await this.native.insert(key, value)).cas.toString());
+    return this._call('insert', key, async () =>
+      (await this.native.insert(key, value)).cas.toString(),
+    );
   }
 
   protected async writeReplace(
@@ -540,13 +630,15 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     value: DocumentValue,
     options: DocumentWriteOptions,
   ): Promise<string | undefined> {
-    return this._call(key, async () =>
+    return this._call('replace', key, async () =>
       (await this.native.replace(key, value, this._cas(options))).cas.toString(),
     );
   }
 
   protected async writeUpsert(key: string, value: DocumentValue): Promise<string | undefined> {
-    return this._call(key, async () => (await this.native.upsert(key, value)).cas.toString());
+    return this._call('upsert', key, async () =>
+      (await this.native.upsert(key, value)).cas.toString(),
+    );
   }
 
   protected async writePatch(
@@ -555,7 +647,7 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
     options: DocumentWriteOptions,
   ): Promise<string | undefined> {
     const unset = patch.unset ?? [];
-    return this._call(key, async () => {
+    return this._call('patch', key, async () => {
       // A removed path that is missing fails the whole sub-document call, so only the existing
       // ones are removed, under the CAS of the lookup.
       const looked = await this.native.lookupIn(key, [
@@ -582,11 +674,12 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
   }
 
   protected async writeRemove(key: string, options: DocumentWriteOptions): Promise<void> {
-    await this._call(key, () => this.native.remove(key, this._cas(options)));
+    await this._call('remove', key, () => this.native.remove(key, this._cas(options)));
   }
 
   protected async writeIncrement(key: string, delta: number, initial: number): Promise<number> {
     return this._call(
+      'increment',
       key,
       async () => (await this.native.binary().increment(key, delta, { initial })).value,
     );
@@ -794,25 +887,39 @@ export class CouchbaseCollection extends DocumentCollection<Collection> {
       });
       return result.rows;
     } catch (e) {
-      throw mapError(e, {
-        connection: this._store.name,
-        driver: this._store.tech,
-        collection: this.name,
-        op: 'query',
-      });
+      throw this._seen(mapError(e, this._params('query')));
     }
   }
 
-  private async _call<T>(key: string, call: () => Promise<T>): Promise<T> {
+  /** What every error of a call carries. */
+  private _params(op: string, key?: string): Record<string, unknown> {
+    return {
+      connection: this._store.name,
+      driver: this._store.tech,
+      collection: this.name,
+      op,
+      ...(key === undefined ? {} : { key }),
+    };
+  }
+
+  private async _call<T>(op: string, key: string, call: () => Promise<T>): Promise<T> {
     try {
       return await call();
     } catch (e) {
-      throw this._error(e, key);
+      throw this._error(e, op, key);
     }
   }
 
-  private _error(e: unknown, key: string): unknown {
-    return e instanceof BaseError ? e : mapError(e, { key, collection: this.name });
+  private _error(e: unknown, op: string, key: string): unknown {
+    return e instanceof BaseError ? e : this._seen(mapError(e, this._params(op, key)));
+  }
+
+  /** The error, after a timeout made the store look whether the cluster is still there. */
+  private _seen(e: unknown): unknown {
+    if (e instanceof DocumentTimeoutError) {
+      this._store.suspect();
+    }
+    return e;
   }
 
   private _cas(options: DocumentWriteOptions): { cas?: string } {

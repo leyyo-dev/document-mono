@@ -27,11 +27,10 @@ export interface DocumentCosmosOptions extends DocumentOptions, AzureCredentials
   /** The container of every collection of the store; `documents` when missing. */
   readonly container?: string | undefined;
   /**
-   * The longest wait for the answer of one request, in milliseconds (the SDK's
-   * `connectionPolicy.requestTimeout`); `0` leaves the SDK's own default, since the SDK has no
-   * "no limit". Without it, `requestTimeout` of `.native({ client })`, else
-   * `DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS` (60000). A timed-out request is
-   * `DocumentTimeoutError` (504).
+   * The longest a whole call may take, in milliseconds, the SDK's requests, retries and waits
+   * together; `0` for no limit of the call (one request keeps the SDK's own). Without it,
+   * `requestTimeout` of `.native({ client })`, else `DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS`
+   * (60000). A call that runs out is `DocumentTimeoutError` (504).
    */
   readonly requestTimeoutMs?: number | undefined;
   /**
@@ -56,6 +55,8 @@ export const DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
  * so there are no aliases. The Entra ID fields come from `@leyyo/cloud-azure` (`_TENANT_ID`,
  * `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_CERTIFICATE_PATH`, `_CLIENT_CERTIFICATE_PASSWORD`,
  * `_FEDERATED_TOKEN_FILE`, `_MANAGED_IDENTITY_CLIENT_ID`, `_AUTHORITY_HOST`).
+ *
+ * A limit without a key stays missing here, so `.native(...)` is asked before its default.
  */
 @Config(DOCUMENT_COSMOS_CONFIG, {
   prefix: 'DOCUMENT_COSMOS',
@@ -92,9 +93,9 @@ export class DocumentCosmosConfig
    */
   @Field('boolean | undefined')
   eager: boolean | undefined;
-  /** `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`: 60000 by default, `0` for the SDK's own. A tuning field. */
-  @Field('leyyo.core.Integer')
-  requestTimeoutMs = DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS;
+  /** `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`: 60000 by default, `0` for none. A tuning field. */
+  @Field('leyyo.core.Integer | undefined')
+  requestTimeoutMs: number | undefined;
   /** `DOCUMENT_COSMOS_INSECURE_REASON`: the exception from the transport policy, with its reason. */
   @Field(TransportInsecureConfig)
   @Sealed()

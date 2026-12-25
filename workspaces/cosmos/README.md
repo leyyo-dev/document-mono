@@ -82,11 +82,29 @@ open throws `leyyo.document.not-open`.
   `leyyo.document.cosmos.repeated-credential`. The data-plane roles of Cosmos DB cannot create
   databases or containers: with Entra ID, create them beforehand (portal, Bicep, Terraform) or run
   the migration with the key.
-- `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS` (`requestTimeoutMs`, 60000 by default, the SDK's own value)
-  goes to the SDK's `connectionPolicy.requestTimeout`: the longest wait for one request (the
-  leyyo `dsr.10.3` rule). The SDK has no "no limit", so `0` keeps its own default; a value of the
-  options wins over `client.connectionPolicy.requestTimeout` of `.native(...)`, which wins over
-  the default. A request that runs out of it is `DocumentTimeoutError` (504).
+- **Behaviour change (2026-12-25):** a key or a grant the account refuses at open is
+  `DocumentAuthenticationError` and fails the start at once; it was `DocumentUnavailableError`,
+  tried again (document-t365).
+- `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS` (`requestTimeoutMs`, 60000 by default) is the longest a
+  whole call takes (the leyyo `dsr.10.3` rule): the requests of the SDK, its retries, its waits
+  after a 429 and the requests it adds itself (document-t359, document-t360). A call that runs out
+  is `DocumentTimeoutError` (504), a write with `isAmbiguous: true` (it may have happened), and
+  nothing more is sent for it. A query, a count and a `getMany` have the limit as a whole, a
+  streamed scan for each page; of a transaction each read and the batch have it, the work between
+  does not. The open has it too, as a call of its own: a first call that also opens the store may
+  take twice as long.
+  - A value of the options wins over `client.connectionPolicy.requestTimeout` of `.native(...)`,
+    which wins over the default. When both are given, a smaller `requestTimeout` stays the limit
+    of one request, so the SDK can try again (another region) within the limit of the call
+    (document-t362). **Behaviour change (2026-12-25):** this holds with `DOCUMENT_COSMOS_CONFIG`
+    too, whose default beat `.native(...)` before (document-t386).
+  - `0` means no limit of the call; one request keeps the limit of the SDK (60 s), and the SDK
+    sends a read that times out again up to 120 times.
+
+  **Behaviour change (2026-12-24):** before, the value bounded one request only, so with 1 s a
+  read of an account that stopped answering took two minutes. A query or a count that needs more
+  than 60 seconds over all its pages now fails: raise the value for it.
+
 - Cosmos DB has no way to stop a query on the server, and needs none: a query runs page by page,
   each page a request the service ends within its own 5 s execution limit (the rest comes with a
   continuation). A request that timed out or failed ends the query, so no further page is asked
@@ -177,7 +195,7 @@ server's certificate verified, in every environment, through the transport polic
 | `DOCUMENT_COSMOS_CONTAINER`                   | text \| undefined    | (optional) |        |         |
 | `DOCUMENT_COSMOS_SCAN_LIMIT`                  | integer \| undefined | (optional) |        |         |
 | `DOCUMENT_COSMOS_EAGER`                       | boolean \| undefined | (optional) |        |         |
-| `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`          | integer              | `60000`    |        |         |
+| `DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS`          | integer \| undefined | (optional) |        |         |
 | `DOCUMENT_COSMOS_INSECURE_REASON`             | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.

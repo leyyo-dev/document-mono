@@ -192,7 +192,10 @@ describe.skipIf(endpoint === undefined)(
           ['ix.total', 'RANGE'],
         ],
       );
-      assert.deepEqual(await bothOf(col, [eq('status', 'open')], 'ix_status_total'), ['a', 'b']);
+      assert.deepEqual(
+        await bothOf(col, [eq('status', 'open'), eq('total', 5)], 'ix_status_total'),
+        ['a'],
+      );
       // The second call sends no UpdateTable and fills nothing.
       const raw = vi.spyOn(store.connected.raw, 'send');
       const reads = await readsOf(() => col.ensureIndex(index));
@@ -394,6 +397,28 @@ describe.skipIf(endpoint === undefined)(
       assert.deepEqual(await bothOf(col, [eq('value', 5)], 'ix_value'), []);
     });
 
+    test('[document-t374] a document without a value at the sort key of an index is found: such an index serves only a condition that narrows its sort key', async () => {
+      const col = await collectionOf();
+      await col.ensureIndex({ name: 'ix_t_n', fields: ['t', 'n'] });
+      await col.insert('a', { t: 'x', n: 1 });
+      await col.insert('b', { t: 'x' });
+      await col.insert('c', { t: 'x', n: null });
+      const reads = await readsOf(async () => {
+        const keys = (await col.find({ where: [eq('t', 'x')] })).map((r) => r.key);
+        assert.deepEqual(keys.sort(), ['a', 'b', 'c']);
+        assert.equal(await col.count([eq('t', 'x')]), 3);
+        assert.equal(await col.count([eq('t', 'x'), eq('n', 1)]), 1);
+      });
+      assert.deepEqual(
+        reads.map((r) => [r.command, r.index]),
+        [
+          ['ScanCommand', undefined],
+          ['ScanCommand', undefined],
+          ['QueryCommand', 'ix_t_n'],
+        ],
+      );
+    });
+
     test('[document-t286] a sorted query and groups read through the index too; the order comes from the base, not from the sort key', async () => {
       const col = await collectionOf();
       await col.ensureIndex({ name: 'ix_t_n', fields: ['t', 'n'] });
@@ -401,7 +426,7 @@ describe.skipIf(endpoint === undefined)(
       await col.insert('b', { t: 'x', n: 1, name: 'c' });
       await col.insert('c', { t: 'x', n: 2, name: 'a' });
       await col.insert('d', { t: 'y', n: 0, name: 'a' });
-      const where = [eq('t', 'x')];
+      const where = [eq('t', 'x'), { path: 'n', op: 'gte', values: [0] }] as const;
       const reads = await readsOf(async () => {
         const sorted = await col.find({ where, orderBy: [{ path: 'name', direction: 'desc' }] });
         assert.deepEqual(

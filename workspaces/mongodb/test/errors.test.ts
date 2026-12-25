@@ -10,6 +10,7 @@ import {
   documents,
 } from '@leyyo/document';
 import { DocumentMongodb } from '@leyyo/document-mongodb';
+import { documentFailureSuite } from '@leyyo/document-testing';
 import { mongodb } from '@leyyo/document-mongodb/sdk';
 
 // The store maps the driver's errors once it loaded the driver, on the first open of a store. A
@@ -101,3 +102,24 @@ describe('error mapping', () => {
     }
   });
 });
+
+documentFailureSuite(
+  () => ({
+    store: [
+      new mongodb.MongoOperationTimeoutError('timed out'),
+      new mongodb.MongoNetworkError('connection reset'),
+      new mongodb.MongoServerError({ message: 'WriteConflict', code: 112 }),
+    ],
+    document: [
+      new mongodb.MongoServerError({ message: 'E11000 index: ux_a dup key', code: 11000 }),
+    ],
+  }),
+  (client) => {
+    const store = DocumentMongodb.create('failing')
+      .configure({ url: 'mongodb://127.0.0.1:1', database: 'x' })
+      .attach();
+    // Open, on the client that fails.
+    Object.assign(store, { _connected: { client, db: client } });
+    return store.collection('orders');
+  },
+);

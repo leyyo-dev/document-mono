@@ -287,7 +287,10 @@ Each driver maps its library's errors so:
   `RequestLimitExceeded` and a transaction cancelled for throttling are quota; a transaction
   cancelled for a conflict with another one (no condition of the caller failed) is a conflict; the
   `TimeoutError` of the HTTP handler is a timeout when the socket had connected, unavailable when it
-  did not or broke (`syscall`); `UnrecognizedClientException` is authentication;
+  did not or broke (`syscall`); refused credentials (`UnrecognizedClientException`,
+  `InvalidSignatureException`, `ExpiredTokenException`, ...) and `AccessDeniedException` are
+  authentication, also at open, but for the table of the ping, where a refused grant is a store
+  that was reached (2026-12-25);
   socket errors stay unavailable; `ServiceUnavailable` and a 503 are quota (a busy moment),
   `InternalServerError` and other 5xx a `DocumentStoreError` (`dsr.10.1`, 2026-11-15). Keys a
   throttled table leaves unprocessed in `BatchGetItem` (`getMany`) are asked again with
@@ -295,14 +298,19 @@ Each driver maps its library's errors so:
   most); then the read fails with `DocumentQuotaError` (2026-11-15).
 - Cosmos DB: 429 and 503 are quota, 408 and the SDK's `TimeoutError` a timeout, 449 (retry with) a
   conflict, 500 a `DocumentStoreError`; a failed operation of a transactional batch maps the same
-  way (2026-11-15).
+  way (2026-11-15). 401, and 403 at open, are authentication (2026-12-25).
+- CouchDB: refused credentials fail the open as authentication and are kept for 2 minutes, not sent
+  again: the lockout of CouchDB is per account, and any use of a closed store opens it
+  (2026-12-25).
 - Firestore: `RESOURCE_EXHAUSTED` is quota, `DEADLINE_EXCEEDED` a timeout, `ABORTED` a conflict,
   `UNAUTHENTICATED` authentication; `UNAVAILABLE` stays unavailable.
 - Couchbase: `TimeoutError` and its subclasses are a timeout, `AmbiguousTimeoutError` with
   `isAmbiguous: true` in the params (the write may have happened); `RateLimitedError`,
   `QuotaLimitedError` and `TemporaryFailureError` are quota; `ServiceNotAvailableError` and
   `RequestCanceledError` stay unavailable. At connect a timeout still means the cluster cannot be
-  reached.
+  reached. The SDK reports a cluster lost after that as timeouts too, so a timeout makes the store
+  ping in the background (at most every 10 s); only when no node of any service answers is it
+  reported down. A busy moment still never takes it down (2026-12-25).
 - MongoDB: `MongoOperationTimeoutError`, `MongoNetworkTimeoutError` (`socketTimeoutMS`) and the
   driver's `MongoWaitQueueTimeoutError` (`waitQueueTimeoutMS`) are a timeout (2026-11-16); network,
   server selection and closed errors
@@ -331,6 +339,34 @@ deadlines and retries, so leyyo races the call against a timer: a call that runs
 `DocumentTimeoutError`, a write with `isAmbiguous: true` (it may still happen on the server), and
 the call left behind runs on until its gRPC deadline. The work of a transaction and a streamed scan
 are not bounded (2026-11-24).
+
+The limit of Cosmos DB is one of the whole call (2026-12-24; it was one of a request, and the SDK
+sends a read that timed out up to 120 times more). The SDK has no such limit, and its internal
+requests do not take the `abortSignal` of a call, so `CallLimit` races the call against a timer and
+hands the timer's signal to every request through a request plugin of the SDK (`plugins`, an option
+the SDK hides in its types): the SDK stops retrying on an aborted signal. Checked with
+`@azure/cosmos` 4.10; document-t359 fails when a later version drops the plugins.
+
+The other limits of a whole call (2026-12-25). MongoDB: `writeTimeoutMs` (30 s) races a write
+against a timer (`withinLimit`), since the driver waits for the socket twice; a read races its
+`maxTimeMS` and 500 ms. DynamoDB: `callTimeoutMs` (60 s) in a middleware of the SDK's first step, so
+it holds for every command, all tries included; `queryTimeoutMs` (5 min) and the call's deadline
+end the pages of a read. The item count of a scan has no ceiling of its own: `scanLimit` counts the
+documents given to the base, and a lower one for the items read would refuse counts of large tables
+that work today. Couchbase needs none: the SDK's `kvTimeout` and `queryTimeout` include its retries.
+A write out of time carries `isAmbiguous: true`.
+So does a MongoDB or Couchbase transaction whose commit had no answer.
+
+A limit is taken from the options, then `.native(...)`, then the URL (MongoDB), then the default. A
+config class therefore declares such a limit without a value: a default there is an option like any
+other and beat the other two (2026-12-25, document-t382 to document-t387).
+
+An open that is aborted ends at once in the base (`_openWithin`), for every driver, since most
+libraries take no signal (2026-12-25, document-t381). The client lives in a field of its driver, so
+`open` returns `DocumentOpened`: the base calls `keep()` for the open that still counts and `close()`
+for a late one, which would otherwise replace the client of a newer open. A driver on this contract
+needs a base that calls `keep()`. `_shutting` is cleared after it was assigned, not in the shut
+itself: a driver whose `shut` throws in the call left a rejected promise there for good.
 
 A call the client gave up on never goes on working on the server (2026-11-16): MongoDB queries (a
 find, a count, a group) carry `maxTimeMS` from `queryTimeoutMs`, by default the socket limit less

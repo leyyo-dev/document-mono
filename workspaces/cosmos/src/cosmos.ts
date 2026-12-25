@@ -7,6 +7,7 @@ import {
   DocumentMissingError,
   DocumentSetup,
   type DocumentSettings,
+  DocumentAuthenticationError,
   DocumentBase,
   DocumentQuotaError,
   DocumentStoreError,
@@ -28,6 +29,7 @@ import {
   type DocumentValue,
   type DocumentWhere,
   type DocumentWriteOptions,
+  type DocumentOpened,
 } from '@leyyo/document';
 import type {
   Container,
@@ -38,6 +40,7 @@ import type {
   JSONObject,
   OperationInput,
   OperationResponse,
+  PluginConfig,
 } from '@azure/cosmos';
 import { azureCredentials } from '@leyyo/cloud-azure';
 import { createHash } from 'node:crypto';
@@ -46,6 +49,7 @@ import {
   DocumentCosmosConfig,
   type DocumentCosmosOptions,
 } from './config/cosmos.config.ts';
+import { CallLimit, type LimitedCall } from './call-limit.ts';
 import { BODY, CosmosSql } from './sql.ts';
 
 /**
@@ -163,6 +167,9 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   if (status === 409) {
     return new DocumentExistsError(params);
   }
+  if (status === 401) {
+    return DocumentAuthenticationError.from(e, params);
+  }
   if (status === QUOTA || status === BUSY) {
     return DocumentQuotaError.from(e, params);
   }
@@ -203,6 +210,8 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
   private readonly _library: DocumentCosmosNative;
   private readonly _partitioner: CosmosPartitioner;
   private _connected: Connected | undefined;
+  /** The time limit of a whole call, for the store and its collections. */
+  readonly callLimit = new CallLimit(() => this._limitMs());
 
   /** The setup of a Cosmos store. */
   static create(name?: string): DocumentCosmosSetup {
@@ -340,12 +349,12 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
    * @throws {DeveloperError} `leyyo.document.cosmos.repeated-credential` with a key and an Entra ID
    * source; `leyyo.cloud.azure.*` when the Entra ID options don't fit together.
    */
-  protected async open(signal?: AbortSignal): Promise<void> {
+  protected async open(signal?: AbortSignal): Promise<DocumentOpened | undefined> {
     if (this._connected !== undefined) {
-      return;
+      return undefined;
     }
     const options = this.resolved();
-    const { endpoint, key, database, container, requestTimeoutMs } = options;
+    const { endpoint, key, database, container } = options;
     if (key !== undefined && azureCredentials.hasSource(options)) {
       throw new DeveloperError(
         'leyyo.document.cosmos.repeated-credential',
@@ -358,17 +367,18 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
         },
       );
     }
-    const given = this._library.client;
-    // The options win over `.native(...)`; without either, the ceiling of dsr.10.3. `0` keeps the
-    // SDK's own default.
-    const requestTimeout =
-      requestTimeoutMs ??
-      given?.connectionPolicy?.requestTimeout ??
-      DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS;
+    // The SDK takes `plugins` but leaves it out of the type of its options.
+    const given = this._library.client as
+      (Partial<CosmosClientOptions> & { readonly plugins?: readonly PluginConfig[] }) | undefined;
+    // `0` keeps the SDK's own default. A smaller `requestTimeout` of `.native(...)` stays the limit
+    // of one request, so the SDK can try another region within the limit of the call.
+    const limitMs = this._limitMs();
+    const requestTimeout = Math.min(given?.connectionPolicy?.requestTimeout ?? limitMs, limitMs);
     // Loaded on the first open (Node keeps it once loaded): importing the driver loads no SDK.
     const { CosmosClient } = await import('@azure/cosmos');
-    const client = new CosmosClient({
+    const clientOptions: CosmosClientOptions & { readonly plugins: readonly PluginConfig[] } = {
       ...given,
+      plugins: [...(given?.plugins ?? []), this.callLimit.plugin],
       ...(requestTimeout > 0
         ? { connectionPolicy: { ...given?.connectionPolicy, requestTimeout } }
         : {}),
@@ -378,24 +388,53 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
         : given?.aadCredentials !== undefined || given?.tokenProvider !== undefined
           ? {}
           : { aadCredentials: azureCredentials.credentialOf(options) }),
-    });
+    };
+    // Outside the limited call: the client's background refresh must not run under its signal.
+    const client = new CosmosClient(clientOptions);
     try {
       // The signal of a shared first open stops the probe when the open is given up.
-      await client.getDatabaseAccount(signal === undefined ? undefined : { abortSignal: signal });
+      await this.callLimit.run({ params: this._params('connect'), signal }, () =>
+        client.getDatabaseAccount(),
+      );
     } catch (e) {
       client.dispose();
-      throw DocumentUnavailableError.from(e, {
-        connection: this.name,
-        driver: this.tech,
-        op: 'connect',
-      });
+      const params = this._params('connect');
+      const status = statusOf(e);
+      // A refused key or grant is no account that is away: trying it again never helps.
+      throw status === 401 || status === 403
+        ? DocumentAuthenticationError.from(e, params)
+        : DocumentUnavailableError.from(e, params);
     }
     const db = client.database(database);
-    this._connected = {
-      client,
-      database: db,
-      container: db.container(container ?? DEFAULT_CONTAINER),
+    return {
+      keep: () => {
+        this._connected = {
+          client,
+          database: db,
+          container: db.container(container ?? DEFAULT_CONTAINER),
+        };
+      },
+      close: () => {
+        client.dispose();
+      },
     };
+  }
+
+  /**
+   * The limit of a call: the options win over `.native(...)`; without either, the ceiling of
+   * dsr.10.3.
+   */
+  private _limitMs(): number {
+    return (
+      this.resolved().requestTimeoutMs ??
+      this._library.client?.connectionPolicy?.requestTimeout ??
+      DOCUMENT_COSMOS_DEFAULT_REQUEST_TIMEOUT_MS
+    );
+  }
+
+  /** What the errors of a call of the store carry. */
+  private _params(op: string): Record<string, unknown> {
+    return { connection: this.name, driver: this.tech, op };
   }
 
   /** Closes the connection. */
@@ -424,7 +463,8 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
 
   protected async sendPing(): Promise<void> {
     try {
-      await this.native.getDatabaseAccount();
+      const { native } = this;
+      await this.callLimit.run({ params: this._params('ping') }, () => native.getDatabaseAccount());
     } catch (e) {
       throw mapError(e, { connection: this.name, driver: this.tech, op: 'ping' });
     }
@@ -481,7 +521,9 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
         },
       );
     }
-    await this._batch(steps, partitions[0] ?? COSMOS_DEFAULT_PARTITION);
+    await this.callLimit.run({ params: this._params('transaction'), isWrite: true }, () =>
+      this._batch(steps, partitions[0] ?? COSMOS_DEFAULT_PARTITION),
+    );
     return result;
   }
 
@@ -513,10 +555,14 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
     cause: unknown,
     step?: BatchStep,
   ): unknown {
+    // Without the failed step, the ones it may be.
+    const about = step === undefined ? steps : [step];
     const params = {
       connection: this.name,
       driver: this.tech,
-      ...(step === undefined ? {} : { key: step.key, collection: step.collection }),
+      op: 'transaction',
+      collection: [...new Set(about.map((i) => i.collection))].join(', '),
+      key: about.map((i) => i.key).join(', '),
     };
     if (status === 409) {
       return new DocumentExistsError(params);
@@ -542,7 +588,7 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
     }
     if (cause === undefined) {
       // An operation of the batch answers like a single call: busy, out of time or in conflict.
-      const failed = { ...params, op: 'transaction', status };
+      const failed = { ...params, status };
       if (status === QUOTA || status === BUSY) {
         return new DocumentQuotaError(failed);
       }
@@ -554,7 +600,7 @@ export class DocumentCosmos extends DocumentBase<CosmosClient, DocumentCosmosOpt
       }
       return new DocumentStoreError(failed);
     }
-    return mapError(cause, { ...params, op: 'transaction' });
+    return mapError(cause, params);
   }
 
   /** The operation of a write. */
@@ -673,7 +719,7 @@ export class CosmosCollection extends DocumentCollection<Container> {
    */
   protected override async writeCollection(): Promise<void> {
     const { client, database, container } = this._store.connected;
-    await this._call(undefined, async () => {
+    await this._write('create-collection', undefined, async () => {
       await client.databases.createIfNotExists({ id: database.id });
       await database.containers.createIfNotExists({
         id: container.id,
@@ -683,13 +729,13 @@ export class CosmosCollection extends DocumentCollection<Container> {
   }
 
   protected async readOne(key: string): Promise<DocumentRecord | undefined> {
-    const found = await this._call(key, () => this._native(key).read<Item>());
+    const found = await this._read('get', key, () => this._native(key).read<Item>());
     return found.resource === undefined ? undefined : toRecord(found.resource);
   }
 
   /** The keys one by one, at most `DOCUMENT_READ_CONCURRENCY` at once. */
   protected async readMany(keys: readonly string[]): Promise<(DocumentRecord | undefined)[]> {
-    return this.readEach(keys, (k) => this.readOne(k));
+    return this._limited('get-many', undefined, () => this.readEach(keys, (k) => this.readOne(k)));
   }
 
   protected async checkExists(key: string): Promise<boolean> {
@@ -697,7 +743,7 @@ export class CosmosCollection extends DocumentCollection<Container> {
   }
 
   protected async writeNew(key: string, value: DocumentValue): Promise<string | undefined> {
-    return this._create(key, value);
+    return this._limited('insert', key, () => this._create('insert', key, value), true);
   }
 
   protected async writeReplace(
@@ -705,11 +751,18 @@ export class CosmosCollection extends DocumentCollection<Container> {
     value: DocumentValue,
     options: DocumentWriteOptions,
   ): Promise<string | undefined> {
-    return this._replace(key, value, options.cas);
+    return this._limited(
+      'replace',
+      key,
+      () => this._replace('replace', key, value, options.cas),
+      true,
+    );
   }
 
   protected async writeUpsert(key: string, value: DocumentValue): Promise<string | undefined> {
-    const written = await this._call(key, () => this.native.items.upsert(this.itemOf(key, value)));
+    const written = await this._write('upsert', key, () =>
+      this.native.items.upsert(this.itemOf(key, value)),
+    );
     return written.etag;
   }
 
@@ -719,19 +772,35 @@ export class CosmosCollection extends DocumentCollection<Container> {
     patch: DocumentPatch,
     options: DocumentWriteOptions,
   ): Promise<string | undefined> {
-    return this.rewritePatch(key, patch, options, (value, cas) => this._replace(key, value, cas));
+    return this._limited(
+      'patch',
+      key,
+      () =>
+        this.rewritePatch(key, patch, options, (value, cas) =>
+          this._replace('patch', key, value, cas),
+        ),
+      true,
+    );
   }
 
   protected async writeRemove(key: string, options: DocumentWriteOptions): Promise<void> {
+    return this._limited('remove', key, () => this._remove(key, options.cas), true);
+  }
+
+  private async _remove(key: string, cas: string | undefined): Promise<void> {
     try {
-      await this._native(key).delete(this._ifMatch(options.cas));
+      await this._native(key).delete(this._ifMatch(cas));
     } catch (e) {
-      throw this._failed(e, key);
+      throw this._failed(e, 'remove', key);
     }
   }
 
   /** A counter is a document `{ value }`, added to by a patch (`incr`), so it is atomic. */
   protected async writeIncrement(key: string, delta: number, initial: number): Promise<number> {
+    return this._limited('increment', key, () => this._increment(key, delta, initial), true);
+  }
+
+  private async _increment(key: string, delta: number, initial: number): Promise<number> {
     for (;;) {
       try {
         const patched = await this._native(key).patch<Item>([
@@ -740,11 +809,11 @@ export class CosmosCollection extends DocumentCollection<Container> {
         return (patched.resource?.v as { value: number }).value;
       } catch (e) {
         if (statusOf(e) !== 404) {
-          throw mapError(e, { key, collection: this.name });
+          throw mapError(e, this._params('increment', key));
         }
       }
       try {
-        await this._create(key, { value: initial });
+        await this._create('increment', key, { value: initial });
         return initial;
       } catch (e) {
         // Another caller made the counter first: add to it.
@@ -832,7 +901,7 @@ export class CosmosCollection extends DocumentCollection<Container> {
         : '',
     ].join(' ');
     try {
-      const found = await this._call(undefined, () =>
+      const found = await this._read('query', undefined, () =>
         this.native.items.query<Item>({ query: statement, parameters: sql.parameters }).fetchAll(),
       );
       return found.resources.map(toRecord);
@@ -849,7 +918,7 @@ export class CosmosCollection extends DocumentCollection<Container> {
   protected async readCount(where: readonly DocumentWhere[]): Promise<number> {
     const sql = new CosmosSql();
     const statement = `SELECT VALUE COUNT(1) FROM c WHERE ${this._scope(sql)} AND ${sql.where(where)}`;
-    const found = await this._call(undefined, () =>
+    const found = await this._read('count', undefined, () =>
       this.native.items.query<number>({ query: statement, parameters: sql.parameters }).fetchAll(),
     );
     return found.resources.reduce((a, b) => a + b, 0);
@@ -909,6 +978,7 @@ export class CosmosCollection extends DocumentCollection<Container> {
 
   /** Replaces the whole body of an existing document, under an ETag when one is given. */
   private async _replace(
+    op: string,
     key: string,
     value: DocumentValue,
     cas: string | undefined,
@@ -917,7 +987,7 @@ export class CosmosCollection extends DocumentCollection<Container> {
       const written = await this._native(key).replace(this.itemOf(key, value), this._ifMatch(cas));
       return written.etag;
     } catch (e) {
-      throw this._failed(e, key);
+      throw this._failed(e, op, key);
     }
   }
 
@@ -927,8 +997,12 @@ export class CosmosCollection extends DocumentCollection<Container> {
    * 2026-10-19) answers a taken id with a 500 of its gateway instead, so such an answer is told
    * apart by a read of the key (`_isTaken`).
    */
-  private async _create(key: string, value: DocumentValue): Promise<string | undefined> {
-    const params = { key, collection: this.name };
+  private async _create(
+    op: string,
+    key: string,
+    value: DocumentValue,
+  ): Promise<string | undefined> {
+    const params = this._params(op, key);
     try {
       const written = await this.native.items.create(this.itemOf(key, value));
       return written.etag;
@@ -970,8 +1044,8 @@ export class CosmosCollection extends DocumentCollection<Container> {
   }
 
   /** Why a guarded write failed: missing (404) or changed (412). */
-  private _failed(e: unknown, key: string): unknown {
-    const params = { key, collection: this.name };
+  private _failed(e: unknown, op: string, key: string): unknown {
+    const params = this._params(op, key);
     const status = statusOf(e);
     if (status === 404) {
       return new DocumentMissingError(params);
@@ -983,34 +1057,70 @@ export class CosmosCollection extends DocumentCollection<Container> {
   }
 
   /**
-   * The pages of a query, its errors mapped.
+   * The pages of a query, its errors mapped. Each page has the time limit of a call; the time the
+   * caller takes with it does not count.
    * @yields {Item[]} The items of each page.
    */
   private async *_pages(pages: AsyncIterable<{ resources: Item[] }>): AsyncIterable<Item[]> {
+    const iterator = pages[Symbol.asyncIterator]();
     try {
-      for await (const page of pages) {
-        yield page.resources;
+      for (;;) {
+        const step = await this._read('query', undefined, () => iterator.next());
+        if (step.done === true) {
+          return;
+        }
+        yield step.value.resources;
       }
-    } catch (e) {
-      throw mapError(e, {
-        connection: this._store.name,
-        driver: this._store.tech,
-        collection: this.name,
-        op: 'query',
-      });
+    } finally {
+      // Never awaited: after a timeout the page it waits for may still be on its way.
+      void Promise.resolve(iterator.return?.()).catch(() => undefined);
     }
   }
 
-  private async _call<T>(key: string | undefined, call: () => Promise<T>): Promise<T> {
+  /** What the errors of a call of the collection carry. */
+  private _params(op: string, key: string | undefined): Record<string, unknown> {
+    return {
+      connection: this._store.name,
+      driver: this._store.tech,
+      op,
+      ...(key === undefined ? {} : { key }),
+      collection: this.name,
+    };
+  }
+
+  /** Runs a call within the time limit of the store; its other errors come as they are. */
+  private _limited<T>(
+    op: string,
+    key: string | undefined,
+    call: () => Promise<T>,
+    isWrite = false,
+  ): Promise<T> {
+    const limited: LimitedCall = { params: this._params(op, key), isWrite };
+    return this._store.callLimit.run(limited, call);
+  }
+
+  /** Runs a read within the time limit, its errors mapped. */
+  private async _read<T>(op: string, key: string | undefined, call: () => Promise<T>): Promise<T> {
     try {
-      return await call();
+      return await this._limited(op, key, call);
     } catch (e) {
-      throw mapError(e, {
-        ...(key === undefined
-          ? { connection: this._store.name, driver: this._store.tech, op: 'query' }
-          : { key }),
-        collection: this.name,
-      });
+      throw mapError(e, this._params(op, key));
     }
+  }
+
+  /** Runs a write within the time limit, its errors mapped. */
+  private _write<T>(op: string, key: string | undefined, call: () => Promise<T>): Promise<T> {
+    return this._limited(
+      op,
+      key,
+      async () => {
+        try {
+          return await call();
+        } catch (e) {
+          throw mapError(e, this._params(op, key));
+        }
+      },
+      true,
+    );
   }
 }

@@ -76,6 +76,7 @@ export {
   DocumentBase,
   type DocumentBaseLeyyo,
   type DocumentCapabilities,
+  type DocumentOpened,
   type DocumentOptions,
   type DocumentSettings,
   type DocumentTransaction,

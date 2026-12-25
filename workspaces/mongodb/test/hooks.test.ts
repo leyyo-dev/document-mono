@@ -28,8 +28,8 @@ class OfflineMongodb extends DocumentMongodb {
     super(name, settings, library);
   }
 
-  protected override open(): Promise<void> {
-    return Promise.resolve();
+  protected override open(): Promise<undefined> {
+    return Promise.resolve(undefined);
   }
 
   protected override shut(): Promise<void> {

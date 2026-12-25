@@ -12,6 +12,7 @@ import {
   type BufferedRead,
   type BufferedWrite,
   type DocumentCapabilities,
+  type DocumentOpened,
   type DocumentGroupQuery,
   type DocumentIndex,
   type DocumentGroupResult,
@@ -138,9 +139,9 @@ export class DocumentMemory extends DocumentBase<Data> {
   }
 
   /** Opens the connection. */
-  protected open(): Promise<void> {
+  protected open(): Promise<DocumentOpened | undefined> {
     this._isConnected = true;
-    return Promise.resolve();
+    return Promise.resolve(undefined);
   }
 
   /** Closes the connection. */

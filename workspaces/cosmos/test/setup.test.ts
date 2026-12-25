@@ -1,8 +1,10 @@
-import { afterEach, describe, test, vi } from 'vitest';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { documents, DocumentUnavailableError } from '@leyyo/document';
+import { documents, DocumentTimeoutError, DocumentUnavailableError } from '@leyyo/document';
 import { azureCredentials } from '@leyyo/cloud-azure';
 import * as driver from '@leyyo/document-cosmos';
 import {
@@ -88,7 +90,7 @@ describe('setup without a server', () => {
       DOCUMENT_COSMOS_DATABASE: 'x',
     };
     config.load({ sources: [testTool.source(keys)] });
-    assert.equal(config.get(DocumentCosmosConfig).requestTimeoutMs, 60_000);
+    assert.equal(config.get(DocumentCosmosConfig).requestTimeoutMs, undefined);
     config.$testReset();
     config.load({
       sources: [testTool.source({ ...keys, DOCUMENT_COSMOS_REQUEST_TIMEOUT_MS: '0' })],
@@ -99,6 +101,40 @@ describe('setup without a server', () => {
         .decoratorsOf(DocumentCosmosConfig, { member: 'requestTimeoutMs' })
         .some((e) => e.def.isA(registry.get(Sealed))),
       false,
+    );
+  });
+
+  test('[document-t386] with the config, requestTimeout of .native(...) is the limit of a call instead of the default', async () => {
+    const server = createServer((socket) => {
+      socket.on('error', () => undefined);
+      onTestFinished(() => {
+        socket.destroy();
+      });
+    });
+    server.listen(0, '127.0.0.1');
+    onTestFinished(() => {
+      server.close();
+    });
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address !== null && typeof address === 'object');
+    config.load({
+      sources: [
+        testTool.source({
+          DOCUMENT_COSMOS_ENDPOINT: `http://127.0.0.1:${String(address.port)}/`,
+          DOCUMENT_COSMOS_DATABASE: 'x',
+          DOCUMENT_COSMOS_KEY: 'a2V5',
+        }),
+      ],
+    });
+    const store = DocumentCosmos.create()
+      .configure(DOCUMENT_COSMOS_CONFIG)
+      .native({ client: { connectionPolicy: { requestTimeout: 200 } } })
+      .attach();
+    const error = await testTool.rejectionOf(store.connect());
+    assert.ok(
+      error instanceof DocumentTimeoutError || error instanceof DocumentUnavailableError,
+      String(error),
     );
   });
 

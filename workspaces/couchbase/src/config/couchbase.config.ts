@@ -57,6 +57,8 @@ export const DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS = 300_000;
  * The config of a Couchbase store, `DOCUMENT_COUCHBASE_*`, read only when a store uses it
  * (`.configure(DOCUMENT_COUCHBASE_CONFIG)`). The Couchbase SDK reads no environment variable of its
  * own, so there are no aliases.
+ *
+ * A limit without a key stays missing here, so `.native(...)` is asked before its default.
  */
 @Config(DOCUMENT_COUCHBASE_CONFIG, {
   prefix: 'DOCUMENT_COUCHBASE',
@@ -95,11 +97,11 @@ export class DocumentCouchbaseConfig implements DocumentCouchbaseOptions {
   @Field('boolean | undefined')
   eager: boolean | undefined;
   /** `DOCUMENT_COUCHBASE_KV_TIMEOUT_MS`: 10000 by default, `0` for the SDK's own. A tuning field. */
-  @Field('leyyo.core.Integer')
-  kvTimeoutMs = DOCUMENT_COUCHBASE_DEFAULT_KV_TIMEOUT_MS;
+  @Field('leyyo.core.Integer | undefined')
+  kvTimeoutMs: number | undefined;
   /** `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS`: 300000 by default, `0` for the SDK's own. A tuning field. */
-  @Field('leyyo.core.Integer')
-  queryTimeoutMs = DOCUMENT_COUCHBASE_DEFAULT_QUERY_TIMEOUT_MS;
+  @Field('leyyo.core.Integer | undefined')
+  queryTimeoutMs: number | undefined;
   /** `DOCUMENT_COUCHBASE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
   @Field(TransportInsecureConfig)
   @Sealed()

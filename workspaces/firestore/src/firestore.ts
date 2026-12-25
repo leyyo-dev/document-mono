@@ -1,6 +1,7 @@
 import { backgroundWork, BaseError, DeveloperError, transportPolicy } from '@leyyo/core';
 import {
   BufferedTransaction,
+  type BufferedWrite,
   DocumentAuthenticationError,
   DocumentChangedError,
   DocumentCollection,
@@ -31,6 +32,7 @@ import {
   type DocumentWhere,
   type DocumentWriteOptions,
   documentPatcher,
+  type DocumentOpened,
 } from '@leyyo/document';
 import type {
   CollectionReference,
@@ -316,9 +318,9 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
    * @throws {DeveloperError} `leyyo.cloud.gcp.invalid-credentials` for a credentials JSON that is
    * not an object.
    */
-  protected async open(): Promise<void> {
+  protected async open(): Promise<DocumentOpened | undefined> {
     if (this._db !== undefined) {
-      return;
+      return undefined;
     }
     const options = this.resolved();
     const { projectId, databaseId, emulatorHost } = options;
@@ -359,9 +361,14 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
       }
       throw DocumentUnavailableError.from(e, params);
     }
-    this._isEmulator = emulatorHost !== undefined;
-    this._settings = resolved;
-    this._db = db;
+    return {
+      keep: () => {
+        this._isEmulator = emulatorHost !== undefined;
+        this._settings = resolved;
+        this._db = db;
+      },
+      close: () => db.terminate(),
+    };
   }
 
   /** Closes the connection. */
@@ -416,12 +423,14 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
    * contention.
    */
   protected async runTransaction<T>(work: (tx: DocumentTransaction) => Promise<T>): Promise<T> {
+    let inserts: readonly BufferedWrite[] = [];
     try {
       return await this.native.runTransaction(async (t) => {
         const tx = new BufferedTransaction(async (c, k) => toRecord(await t.get(this._ref(c, k))));
         const result = await work(tx);
         const writes = tx.writes;
-        for (const write of writes.filter((w) => w.op === 'insert')) {
+        inserts = writes.filter((w) => w.op === 'insert');
+        for (const write of inserts) {
           if ((await t.get(this._ref(write.collection, write.key))).exists) {
             throw new DocumentExistsError({ key: write.key, collection: write.collection.name });
           }
@@ -432,7 +441,19 @@ export class DocumentFirestore extends DocumentBase<Firestore, DocumentFirestore
         return result;
       });
     } catch (e) {
-      throw mapError(e, { connection: this.name, driver: this.tech, op: 'transaction' });
+      // Another caller took a key after the check: with one insert its own, else one of these.
+      const isTaken = statusOf(e) === firestoreSdk.get().GrpcStatus.ALREADY_EXISTS;
+      throw mapError(e, {
+        connection: this.name,
+        driver: this.tech,
+        op: 'transaction',
+        ...(isTaken
+          ? {
+              collection: [...new Set(inserts.map((w) => w.collection.name))].join(', '),
+              key: inserts.map((w) => w.key).join(', '),
+            }
+          : {}),
+      });
     }
   }
 
@@ -502,7 +523,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     value: DocumentValue,
     options: DocumentWriteOptions,
   ): Promise<string | undefined> {
-    return this._rewrite(key, options, () => value);
+    return this._rewrite('replace', key, options, () => value);
   }
 
   protected async writeUpsert(key: string, value: DocumentValue): Promise<string | undefined> {
@@ -519,7 +540,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     patch: DocumentPatch,
     options: DocumentWriteOptions,
   ): Promise<string | undefined> {
-    return this._rewrite(key, options, (current) => documentPatcher.apply(current, patch));
+    return this._rewrite('patch', key, options, (current) => documentPatcher.apply(current, patch));
   }
 
   protected async writeRemove(key: string, options: DocumentWriteOptions): Promise<void> {
@@ -535,7 +556,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
       ) {
         await this._failed(key);
       }
-      throw mapError(e, { key, collection: this.name });
+      throw mapError(e, this._params('remove', key));
     }
   }
 
@@ -849,13 +870,14 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
    * unless the caller gave a CAS.
    */
   private async _rewrite(
+    op: string,
     key: string,
     options: DocumentWriteOptions,
     next: (current: DocumentValue) => DocumentValue,
   ): Promise<string | undefined> {
     const ref = this._ref(key);
     for (let attempt = 1; ; attempt++) {
-      const snap = await this._call('get', key, () => ref.get());
+      const snap = await this._call(op, key, () => ref.get());
       if (!snap.exists || snap.updateTime === undefined) {
         throw new DocumentMissingError({ key, collection: this.name });
       }
@@ -881,7 +903,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
       }
       try {
         const written = await this._bounded(
-          'update',
+          op,
           key,
           ref.update(first, firstValue, ...more, { lastUpdateTime: snap.updateTime }),
           true,
@@ -893,7 +915,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
           status === firestoreSdk.get().GrpcStatus.FAILED_PRECONDITION ||
           status === firestoreSdk.get().GrpcStatus.NOT_FOUND;
         if (!isChanged) {
-          throw mapError(e, { key, collection: this.name });
+          throw mapError(e, this._params(op, key));
         }
         if (options.cas !== undefined || attempt >= MAX_TRIES) {
           await this._failed(key);
@@ -1038,13 +1060,19 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     try {
       return await this._bounded(op, key, call(), isWrite);
     } catch (e) {
-      throw mapError(e, {
-        ...(key === undefined
-          ? { connection: this._store.name, driver: this._store.tech, op: 'query' }
-          : { key }),
-        collection: this.name,
-      });
+      throw mapError(e, this._params(op, key));
     }
+  }
+
+  /** What every error of a call carries. */
+  private _params(op: string, key?: string): Record<string, unknown> {
+    return {
+      connection: this._store.name,
+      driver: this._store.tech,
+      collection: this.name,
+      op,
+      ...(key === undefined ? {} : { key }),
+    };
   }
 
   /** The call, or `DocumentTimeoutError` once `requestTimeoutMs` passed. */
@@ -1055,11 +1083,7 @@ export class FirestoreCollection extends DocumentCollection<CollectionReference>
     isWrite: boolean,
   ): Promise<T> {
     return bounded(call, this._store.requestTimeoutMs, {
-      connection: this._store.name,
-      driver: this._store.tech,
-      collection: this.name,
-      op,
-      ...(key === undefined ? {} : { key }),
+      ...this._params(op, key),
       ...(isWrite ? { isAmbiguous: true } : {}),
     });
   }

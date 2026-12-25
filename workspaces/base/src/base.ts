@@ -2,11 +2,13 @@ import {
   closing,
   config,
   type Connection,
+  ConnectionsConfig,
   type ConnectionDirection,
   DeveloperError,
   sourceHookTool,
   sourceSettings,
   type SourceSettings,
+  timeLimits,
   type HookSet,
 } from '@leyyo/core';
 import { documentCalls } from './calls.ts';
@@ -14,7 +16,11 @@ import { DocumentConfig } from './config/document.config.ts';
 import type { DocumentCollection, DocumentRecord, DocumentValue } from './collection.ts';
 import type { DocumentConnectionScope } from './document-connection-scope.ts';
 import { documentHooks, type DocumentHook } from './hooks.ts';
+import { DocumentUnavailableError } from './errors/document-unavailable.error.ts';
 import { documentLimits } from './limits.ts';
+
+/** How long a connect waits for a close that runs before the config is loaded, as `ConnectionsConfig`. */
+const OPEN_TIMEOUT_MS = 30_000;
 
 /** What a driver can do natively; a caller checks it before it relies on one of them. */
 export interface DocumentCapabilities {
@@ -48,6 +54,17 @@ export interface DocumentTransaction {
   ): Promise<void>;
   /** Removes a document read by this transaction. */
   remove(collection: DocumentCollection, record: DocumentRecord): Promise<void>;
+}
+
+/**
+ * A client a driver opened and does not use yet. The base keeps it, or closes it when the open was
+ * given up meanwhile, so a client that comes late never takes the place of a newer one.
+ */
+export interface DocumentOpened {
+  /** Makes it the client of the store. */
+  keep(): void;
+  /** Closes it, unused. */
+  close(): Promise<void> | void;
 }
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -176,6 +193,7 @@ export abstract class DocumentBase<
   private _leyyo: DocumentBaseLeyyo<O> | undefined;
   private _openedAt: number | undefined;
   private _connecting: Promise<void> | undefined;
+  private _shutting: Promise<void> | undefined;
   private _ownHooks: HookSet<DocumentHook> | undefined;
   private _connection: Connection | undefined;
 
@@ -424,22 +442,23 @@ export abstract class DocumentBase<
    * in `connections` of `@leyyo/core`, so its health check pings it from then on. Once it is open,
    * the hooks are told (`opened`), without waiting for them: the store's own (`.hook(...)` of its
    * setup) when it has any, else those of `documents.hook(...)` and of every data source.
-   * A second call while one is in flight waits for that one, so the driver opens one client.
+   * A second call while one is in flight waits for that one, so the driver opens one client; its own
+   * `signal` ends only its wait.
    * @param signal aborts the open (the deadline of a shared first open, `CONNECTIONS_OPEN_TIMEOUT_MS`
-   * of `@leyyo/core`): a driver whose library takes a signal passes it on, and a client that opens
-   * anyway is closed.
+   * of `@leyyo/core`): it fails at once with `DocumentUnavailableError`, so the next call opens
+   * again, and a client that opens anyway is closed when it arrives. A driver whose library takes
+   * a signal passes it on.
    * @throws {ConfigLoadError} when the config of the store is missing or wrong, and what the
    * driver's library throws.
    */
   async connect(signal?: AbortSignal): Promise<void> {
     if (this._connection?.isIdle === true) {
       // Its spec's open calls this again once the open was begun (no longer idle).
-      return this._connection.ensureOpen();
+      return this._joined(this._connection.ensureOpen(), signal);
     }
     if (this._connecting !== undefined) {
-      return this._connecting;
+      return this._joined(this._connecting, signal);
     }
-    signal?.throwIfAborted();
     const connecting = this._open(signal);
     this._connecting = connecting;
     try {
@@ -451,17 +470,49 @@ export abstract class DocumentBase<
     }
   }
 
+  /**
+   * Waits for `work`, which others wait for too, no longer than `signal`: the caller gives up, the
+   * work goes on.
+   */
+  private async _joined(work: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+    if (signal === undefined) {
+      return work;
+    }
+    const aborted = Promise.withResolvers<never>();
+    const onAbort = (): void => {
+      aborted.reject(
+        new DocumentUnavailableError({
+          connection: this.name,
+          driver: this.tech,
+          op: 'connect',
+          reason: 'aborted',
+        }),
+      );
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) {
+      onAbort();
+    }
+    try {
+      await Promise.race([work, aborted.promise]);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
   /** Opens the driver's client, then tells the hooks; `connect` keeps it in flight. */
   private async _open(signal: AbortSignal | undefined): Promise<void> {
-    await this.open(signal);
-    if (signal?.aborted === true) {
-      // The open was given up; most libraries take no signal, so what they opened is closed here.
-      await closing.quietly(() => this.shut(), {
+    const opened = await this._openWithin(signal);
+    try {
+      opened?.keep();
+    } catch (e) {
+      // Nobody else holds the client.
+      await closing.quietly(() => opened?.close(), {
         area: 'document',
         connection: this.name,
-        what: 'client of an open given up',
+        what: 'client that could not be kept',
       });
-      signal.throwIfAborted();
+      throw e;
     }
     if (this._openedAt !== undefined) {
       return;
@@ -480,15 +531,113 @@ export abstract class DocumentBase<
   }
 
   /**
+   * `open` until `signal` aborts: then it fails at once, and a client that opens late is closed
+   * when it arrives, whatever the store opened since.
+   */
+  private async _openWithin(signal: AbortSignal | undefined): Promise<DocumentOpened | undefined> {
+    const aborted = Promise.withResolvers<never>();
+    const state = { isAborted: false };
+    const onAbort = (): void => {
+      state.isAborted = true;
+      aborted.reject(
+        new DocumentUnavailableError({
+          connection: this.name,
+          driver: this.tech,
+          op: 'connect',
+          reason: 'aborted',
+        }),
+      );
+    };
+    if (signal?.aborted === true) {
+      onAbort();
+      return aborted.promise;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const opening =
+      this._shutting === undefined ? this.open(signal) : this._openAfter(this._shutting, signal);
+    try {
+      return (await Promise.race([opening, aborted.promise])) ?? undefined;
+    } catch (e) {
+      if (state.isAborted) {
+        void opening.then(
+          (late) =>
+            closing.quietly(() => this._drop(late ?? undefined), {
+              area: 'document',
+              connection: this.name,
+              what: 'client of an open given up',
+            }),
+          // An open that fails late opened nothing.
+          () => undefined,
+        );
+      }
+      throw e;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /**
+   * `open` once a close that runs has ended, however it ended; not when `signal` aborted meanwhile.
+   * @throws {DocumentUnavailableError} When the close takes longer than an open may
+   * (`CONNECTIONS_OPEN_TIMEOUT_MS`).
+   */
+  private async _openAfter(
+    shutting: Promise<void>,
+    signal: AbortSignal | undefined,
+  ): Promise<DocumentOpened | undefined> {
+    const timeoutMs = config.isLoaded
+      ? config.get(ConnectionsConfig).openTimeoutMs
+      : OPEN_TIMEOUT_MS;
+    if (await timeLimits.outlasts(shutting, timeoutMs)) {
+      throw new DocumentUnavailableError({
+        connection: this.name,
+        driver: this.tech,
+        op: 'connect',
+        reason: 'closing',
+        timeoutMs,
+      });
+    }
+    signal?.throwIfAborted();
+    return (await this.open(signal)) ?? undefined;
+  }
+
+  /**
+   * Closes the client of an open given up. A driver that gave none keeps it itself: the store is
+   * shut then, unless it opened, or opens, again.
+   */
+  private async _drop(late: DocumentOpened | undefined): Promise<void> {
+    if (late !== undefined) {
+      await late.close();
+    } else if (this._connecting === undefined && this._openedAt === undefined) {
+      await this.shut();
+    }
+  }
+
+  /**
    * Closes the connection; the lifecycle calls it at shutdown. The same hooks as at `connect` are
    * told (`closed`), without waiting for them. An open still in flight is waited for and its
-   * client closed, so none is left behind.
+   * client closed, so none is left behind. A `connect` during the close opens after it, so the
+   * hooks hear `closed` before the next `opened`; a second close meanwhile waits for the first.
    */
   async close(): Promise<void> {
     if (this._connecting !== undefined) {
       // Its failure belongs to the caller of `connect`; there is nothing more to close then.
       await this._connecting.catch(() => undefined);
     }
+    if (this._shutting === undefined) {
+      // Cleared here, after it was set: a shut that throws in the call itself settles at once.
+      const shutting = this._shutAndTell().finally(() => {
+        if (this._shutting === shutting) {
+          this._shutting = undefined;
+        }
+      });
+      this._shutting = shutting;
+    }
+    await this._shutting;
+  }
+
+  /** Shuts the driver's client, then tells the hooks; `close` keeps it in flight. */
+  private async _shutAndTell(): Promise<void> {
     try {
       await this.shut();
     } finally {
@@ -509,10 +658,13 @@ export abstract class DocumentBase<
 
   /**
    * Opens the connection of the driver's library; does nothing when it is open. `signal` is
-   * aborted when the open is given up; a library that takes a signal gets it, and the base closes
-   * what opened anyway.
+   * aborted when the open is given up; a library that takes a signal gets it. A driver gives the
+   * client it opened to the base (`DocumentOpened`), which keeps it, or closes it when the open was
+   * given up; one that keeps its client itself gives nothing.
    */
-  protected abstract open(signal?: AbortSignal): Promise<void>;
+  protected abstract open(
+    signal?: AbortSignal,
+  ): Promise<DocumentOpened | undefined> | Promise<void>;
 
   /** Closes the connection of the driver's library; does nothing when it is closed. */
   protected abstract shut(): Promise<void>;

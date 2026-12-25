@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.32 (2026-12-25)
+
+document: open, close and transactions hold when they meet; leases, indexes and time limits
+
 ## 2.0.31 (2026-12-24)
 
 READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)

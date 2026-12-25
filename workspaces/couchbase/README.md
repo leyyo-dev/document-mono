@@ -87,9 +87,20 @@ open throws `leyyo.document.not-open`.
   forever (the leyyo `dsr.10.3` rule). The SDK's own defaults are 2.5 s for key-value calls and
   75 s for queries; leyyo's 10 s and 5 min sit above them, so a busy moment never cuts work short (document-t137). The SDK has no "no limit", so `0` keeps its own default; a value of the options
   wins over `timeouts` of `.native(...)`, which wins over the default.
+  **Behaviour change (2026-12-25):** this holds with `DOCUMENT_COUCHBASE_CONFIG` too, whose
+  defaults beat `.native(...)` before (document-t385).
+- **Behaviour change (2026-12-25):** a transaction that ran out of time is `DocumentTimeoutError`
+  (504), with `isAmbiguous: true` when its commit may have happened; before, the error said nothing
+  of either (document-t377).
 - A query never runs on after its caller gave up: the SDK sends its timeout with the query as
   the request's `timeout` (500 ms less when it is above 5 s), and the query service stops the
   statement itself when it passed. A key-value call is one short request; nothing is left to stop.
+- **Behaviour change (2026-12-25): a cluster that went away is noticed.** `ping()` asks the
+  key-value and the query service for at most 5 s and reads the report of the SDK, which never
+  fails by itself: a service none of whose nodes answers is `DocumentUnavailableError`
+  (document-t371). The SDK reports a lost cluster as timeouts, and a timeout alone never takes the
+  store down; so after one the store pings in the background, at most every 10 s, and is down only
+  when no node of any service answers (document-t372).
 - `getMany` reads its keys one by one, at most `DOCUMENT_READ_CONCURRENCY` (32) at once.
 - Transactions use durability `none` by default, which suits a single node; set `majority` on a
   cluster with replicas.
@@ -153,8 +164,8 @@ server's certificate verified, in every environment, through the transport polic
 | `DOCUMENT_COUCHBASE_SCOPE`            | text                 | `_default` |        |         |
 | `DOCUMENT_COUCHBASE_SCAN_LIMIT`       | integer \| undefined | (optional) |        |         |
 | `DOCUMENT_COUCHBASE_EAGER`            | boolean \| undefined | (optional) |        |         |
-| `DOCUMENT_COUCHBASE_KV_TIMEOUT_MS`    | integer              | `10000`    |        |         |
-| `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS` | integer              | `300000`   |        |         |
+| `DOCUMENT_COUCHBASE_KV_TIMEOUT_MS`    | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_COUCHBASE_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
 | `DOCUMENT_COUCHBASE_INSECURE_REASON`  | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.

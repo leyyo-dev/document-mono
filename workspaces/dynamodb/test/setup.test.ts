@@ -110,4 +110,39 @@ describe('setup without a server', () => {
     const error = await testTool.rejectionOf(store.connect());
     assert.equal((error as DeveloperError).code, 'leyyo.cloud.aws.missing-role');
   });
+
+  test('[document-t387] a timeout in the handler options of .native(...) wins over the default, the options of the store over both', async () => {
+    const handled = async (
+      name: string,
+      own: { connectTimeoutMs?: number },
+    ): Promise<Record<string, unknown>> => {
+      const send = vi
+        .spyOn(dynamodbDocument.DynamoDBDocumentClient.prototype, 'send')
+        .mockResolvedValue({} as never);
+      const store = DocumentDynamodb.create(name)
+        .configure({ endpoint: 'http://127.0.0.1:1', region: 'local', ...own })
+        .native({
+          credentials: { accessKeyId: 'local', secretAccessKey: 'local' },
+          requestHandler: { connectionTimeout: 111, requestTimeout: 222 },
+        })
+        .attach();
+      try {
+        await store.connect();
+        const { requestHandler } = store.native.config;
+        // The handler reads its options when the first request goes out.
+        return { ...((await Reflect.get(requestHandler, 'configProvider')) as object) };
+      } finally {
+        send.mockRestore();
+      }
+    };
+    testMatch.like(await handled('native', {}), {
+      connectionTimeout: 111,
+      requestTimeout: 222,
+      throwOnRequestTimeout: true,
+    });
+    testMatch.like(await handled('own', { connectTimeoutMs: 333 }), {
+      connectionTimeout: 333,
+      requestTimeout: 222,
+    });
+  });
 });

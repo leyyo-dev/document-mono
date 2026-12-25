@@ -1,17 +1,18 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { DeveloperError, logger, Logger } from '@leyyo/core';
+import { config, DeveloperError, logger, Logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   DOCUMENT_CLOSE_TIMEOUT_MS,
   DOCUMENT_READ_CONCURRENCY,
   DocumentHost,
   DocumentStoreError,
+  DocumentUnavailableError,
   documents,
   type DocumentRecord,
 } from '@leyyo/document';
 import { DocumentMemory, MemoryCollection } from '@leyyo/document/testing';
-import { GatedMemory } from './flaky.ts';
+import { GatedMemory, SlowMemory } from './flaky.ts';
 
 afterEach(() => {
   documents.$testReset();
@@ -66,12 +67,131 @@ describe('connect in flight', () => {
     const connecting = store.connect(controller.signal);
     controller.abort(new Error('open timed out'));
     store.release();
-    await assert.rejects(connecting, { message: 'open timed out' });
+    await assert.rejects(connecting, DocumentUnavailableError);
     assert.equal(store.clients.length, 1);
-    assert.equal(store.clients[0]?.isClosed, true);
+    await testTool.until(() => store.clients[0]?.isClosed === true);
     assert.equal(store.isConnected, false);
     await store.connect();
     assert.equal(store.clients.length, 2);
+    assert.equal(store.isConnected, true);
+    await store.close();
+  });
+});
+
+describe('an aborted open', () => {
+  test('[document-t381] fails at once, so the next connect opens again; the client that opens late is closed and the newer one is kept', async () => {
+    const store = GatedMemory.create('aborted').configure({}).attach() as GatedMemory;
+    const controller = new AbortController();
+    const connecting = store.connect(controller.signal);
+    controller.abort();
+    // Nothing was released: the open is still on its way.
+    const error = await Promise.race([
+      testTool.rejectionOf(connecting),
+      testTool.settle(200).then(() => 'still waiting'),
+    ]);
+    assert.ok(error instanceof DocumentUnavailableError, String(error));
+    testMatch.like(error.params, { connection: 'aborted', op: 'connect', reason: 'aborted' });
+    // Aborted before it begins: nothing is opened.
+    await assert.rejects(store.connect(controller.signal), DocumentUnavailableError);
+    assert.equal(store.clients.length, 1);
+    store.letNextOpen();
+    await store.connect(new AbortController().signal);
+    store.release();
+    await testTool.settle(20);
+    testMatch.same(
+      store.clients.map((c) => c.isClosed),
+      [true, false],
+    );
+    assert.equal(store.isConnected, true);
+    await store.close();
+    assert.equal(store.clients[1]?.isClosed, true);
+  });
+});
+
+describe('a connect while a slow close runs', () => {
+  test('[document-t376] opens after it, and the hooks hear opened, closed, opened, closed', async () => {
+    const told: string[] = [];
+    documents.hook({
+      opened: () => void told.push('opened'),
+      closed: () => void told.push('closed'),
+    });
+    const store = SlowMemory.create('slow').configure({}).attach() as SlowMemory;
+    await store.connect();
+    const closing = store.close();
+    // Given up while it waits: nothing opens, and it does not wait for the close.
+    const controller = new AbortController();
+    const given = store.connect(controller.signal);
+    controller.abort();
+    await assert.rejects(given, DocumentUnavailableError);
+    const again = store.connect();
+    await testTool.settle(5);
+    assert.equal(store.opens, 1);
+    store.release();
+    await Promise.all([closing, again]);
+    assert.equal(store.isConnected, true);
+    assert.equal(store.opens, 2);
+    await store.close();
+    await testTool.settle(5);
+    testMatch.same(told, ['opened', 'closed', 'opened', 'closed']);
+  });
+
+  test('[document-t379] a client the driver cannot keep is closed, and its error comes out', async () => {
+    const store = SlowMemory.create('unkept').configure({}).attach() as SlowMemory;
+    store.failKeep = true;
+    await assert.rejects(store.connect(), DocumentStoreError);
+    assert.equal(store.isConnected, false);
+    assert.equal(store.closedClients, 1);
+    store.failKeep = false;
+    await store.connect();
+    assert.equal(store.isConnected, true);
+    store.release();
+    await store.close();
+  });
+});
+
+describe('a close that fails or never ends', () => {
+  afterEach(() => {
+    config.$testReset();
+  });
+
+  /** An open store whose next shut is `shut`. */
+  const openedWith = async (name: string, shut: () => Promise<void>): Promise<GatedMemory> => {
+    const store = GatedMemory.create(name).configure({}).attach() as GatedMemory;
+    store.release();
+    await store.connect();
+    vi.spyOn(store as unknown as { shut(): Promise<void> }, 'shut').mockImplementationOnce(shut);
+    return store;
+  };
+
+  test('[document-t389] a shut that throws in the call itself fails its close only: the next close closes the client', async () => {
+    const store = await openedWith('throws', () => {
+      throw new DocumentStoreError({ connection: 'throws', op: 'close' });
+    });
+    await assert.rejects(store.close(), DocumentStoreError);
+    await store.close();
+    assert.deepEqual(store.clients, [{ isClosed: true }]);
+    await store.connect();
+    await store.close();
+    assert.equal(store.isConnected, false);
+  });
+
+  test('[document-t390] a connect behind a close that never ends fails after CONNECTIONS_OPEN_TIMEOUT_MS', async () => {
+    config.load({ sources: [testTool.source({ CONNECTIONS_OPEN_TIMEOUT_MS: '30' })] });
+    const store = await openedWith('stuck', () => new Promise<void>(() => undefined));
+    void store.close();
+    await testTool.settle(1);
+    await assert.rejects(store.connect(), DocumentUnavailableError);
+    assert.equal(store.clients.length, 1);
+  });
+
+  test('[document-t391] a caller that joins an open in flight waits no longer than its own signal; the open goes on', async () => {
+    const store = GatedMemory.create('joined').configure({}).attach() as GatedMemory;
+    const first = store.connect();
+    await testTool.settle(1);
+    await assert.rejects(store.connect(AbortSignal.timeout(20)), DocumentUnavailableError);
+    await assert.rejects(store.connect(AbortSignal.abort()), DocumentUnavailableError);
+    store.release();
+    await first;
     assert.equal(store.isConnected, true);
     await store.close();
   });

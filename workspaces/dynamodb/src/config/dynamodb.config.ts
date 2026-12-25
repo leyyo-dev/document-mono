@@ -34,6 +34,20 @@ export interface DocumentDynamodbOptions extends DocumentOptions, AwsCredentials
    */
   readonly requestTimeoutMs?: number | undefined;
   /**
+   * The longest one call of the SDK may take, all its tries and the waits between them included, in
+   * milliseconds; `0` leaves it to `requestTimeoutMs` and `maxAttempts`. A call that runs out of it
+   * is `DocumentTimeoutError` (504), a write with `isAmbiguous: true`.
+   * `DOCUMENT_DYNAMODB_DEFAULT_CALL_TIMEOUT_MS` (60000) when missing.
+   */
+  readonly callTimeoutMs?: number | undefined;
+  /**
+   * The longest a query, a count or a scan goes on asking for further pages, in milliseconds; `0`
+   * for no limit. It also ends at the deadline of its call. Past either it is
+   * `DocumentTimeoutError` (504). `DOCUMENT_DYNAMODB_DEFAULT_QUERY_TIMEOUT_MS` (300000) when
+   * missing.
+   */
+  readonly queryTimeoutMs?: number | undefined;
+  /**
    * The longest `ensureIndex` waits for a global secondary index to become active, in
    * milliseconds; DynamoDB builds one from the whole table, which takes minutes on a large one.
    * Past it the call fails with `DocumentTimeoutError`, and calling it again goes on waiting; `0`
@@ -65,6 +79,12 @@ export interface DocumentDynamodbOptions extends DocumentOptions, AwsCredentials
    */
   readonly insecure?: TransportInsecure | undefined;
 }
+
+/** The default of `callTimeoutMs`: 60 seconds. */
+export const DOCUMENT_DYNAMODB_DEFAULT_CALL_TIMEOUT_MS = 60_000;
+
+/** The default of `queryTimeoutMs`: 5 minutes, the ceiling of a query in the other stores. */
+export const DOCUMENT_DYNAMODB_DEFAULT_QUERY_TIMEOUT_MS = 300_000;
 
 /** The default of `connectTimeoutMs`: 5 seconds. */
 export const DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS = 5000;
@@ -101,6 +121,8 @@ export const DOCUMENT_DYNAMODB_MAX_INDEX_WRITE_GRACE_MS = 5000;
  * `_SESSION_TOKEN`, `_PROFILE`, `_ROLE_ARN`, `_ROLE_SESSION_NAME`, `_EXTERNAL_ID`,
  * `_WEB_IDENTITY_TOKEN_FILE`). The endpoint falls back to `AWS_ENDPOINT_URL_DYNAMODB` or
  * `AWS_ENDPOINT_URL`.
+ *
+ * A limit without a key stays missing here, so `.native(...)` is asked before its default.
  */
 @Config(DOCUMENT_DYNAMODB_CONFIG, {
   prefix: 'DOCUMENT_DYNAMODB',
@@ -130,11 +152,17 @@ export class DocumentDynamodbConfig
   @Field('boolean | undefined')
   eager: boolean | undefined;
   /** `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS`: 5000 by default, `0` for none. A tuning field. */
-  @Field('leyyo.core.Integer')
-  connectTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS;
+  @Field('leyyo.core.Integer | undefined')
+  connectTimeoutMs: number | undefined;
   /** `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`: 30000 by default, `0` for none. A tuning field. */
+  @Field('leyyo.core.Integer | undefined')
+  requestTimeoutMs: number | undefined;
+  /** `DOCUMENT_DYNAMODB_CALL_TIMEOUT_MS`: 60000 by default, `0` for none. A tuning field. */
   @Field('leyyo.core.Integer')
-  requestTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS;
+  callTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_CALL_TIMEOUT_MS;
+  /** `DOCUMENT_DYNAMODB_QUERY_TIMEOUT_MS`: 300000 by default, `0` for none. A tuning field. */
+  @Field('leyyo.core.Integer')
+  queryTimeoutMs = DOCUMENT_DYNAMODB_DEFAULT_QUERY_TIMEOUT_MS;
   /**
    * `DOCUMENT_DYNAMODB_INDEX_WAIT_MS`: 600000 by default, `0` for no limit. A tuning field.
    */

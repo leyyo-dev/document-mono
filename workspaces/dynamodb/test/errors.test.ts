@@ -11,6 +11,7 @@ import {
   documents,
 } from '@leyyo/document';
 import { DocumentDynamodb } from '@leyyo/document-dynamodb';
+import { documentFailureSuite } from '@leyyo/document-testing';
 
 // The tests of unprocessed keys stand in for an open store, which would have loaded the SDK. A
 // store that cannot open at a closed port loads it, in the sources and in the built package alike.
@@ -168,3 +169,26 @@ describe('keys left unprocessed', () => {
     assert.equal(sent.length, 9);
   }, 20_000);
 });
+
+documentFailureSuite(
+  () => ({
+    store: [
+      sdkError('ThrottlingException'),
+      sdkError('TimeoutError'),
+      sdkError('ExpiredTokenException'),
+      sdkError('InternalServerError', { $metadata: { httpStatusCode: 500 } }),
+      sdkError('TransactionConflictException'),
+    ],
+  }),
+  (client) => {
+    const store = DocumentDynamodb.create('failing').configure({ region: 'local' }).attach();
+    // Open, on the client that fails.
+    Object.assign(store, { _connected: { raw: client, client, tablePrefix: '' } });
+    return store.collection('orders');
+  },
+  // The table is there, without indexes, so the write itself fails.
+  (_name, [command]) =>
+    command?.constructor.name === 'DescribeTableCommand'
+      ? { Table: { TableStatus: 'ACTIVE' } }
+      : undefined,
+);

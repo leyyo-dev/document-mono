@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.32 (2026-12-25)
+
+document: open, close and transactions hold when they meet; leases, indexes and time limits
+
 ## 2.0.31 (2026-12-24)
 
 dynamodb: a new table is made with its indexes, one made again after a deletion waits for its fill (document-t352, document-t353)

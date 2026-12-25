@@ -26,6 +26,7 @@ import {
   type DocumentValue,
   type DocumentWhere,
   type DocumentWriteOptions,
+  type DocumentOpened,
 } from '@leyyo/document';
 import type { Configuration, DocumentScope, ServerScope } from 'nano';
 import {
@@ -148,6 +149,13 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   return e;
 }
 
+/**
+ * How long refused credentials are not sent again: an open meanwhile fails with the same error.
+ * CouchDB locks an account for everyone at the address of its caller after 5 refusals in 5 minutes
+ * (`[chttpd_auth_lockout]`), and every use of a closed store tries to open it.
+ */
+const REFUSED_WAIT_MS = 120_000;
+
 /** A document as a record. */
 function toRecord(doc: CouchDoc): DocumentRecord {
   return { key: doc.k, value: doc.v ?? {}, ...(doc._rev === undefined ? {} : { cas: doc._rev }) };
@@ -165,6 +173,10 @@ function toRecord(doc: CouchDoc): DocumentRecord {
 export class DocumentCouchdb extends DocumentBase<ServerScope, DocumentCouchdbOptions> {
   private readonly _library: DocumentCouchdbNative;
   private _server: ServerScope | undefined;
+  /** The last open whose credentials were refused. */
+  private _refusal:
+    | { readonly cause: unknown; readonly params: Record<string, unknown>; readonly at: number }
+    | undefined;
 
   /** The setup of a CouchDB store. */
   static create(name?: string): DocumentCouchdbSetup {
@@ -278,9 +290,9 @@ export class DocumentCouchdb extends DocumentBase<ServerScope, DocumentCouchdbOp
    * @throws {DeveloperError} `leyyo.document.couchdb.invalid-database`.
    * @throws {DocumentUnavailableError} When the server does not answer.
    */
-  protected async open(signal?: AbortSignal): Promise<void> {
+  protected async open(signal?: AbortSignal): Promise<DocumentOpened | undefined> {
     if (this._server !== undefined) {
-      return;
+      return undefined;
     }
     const { url, username, password, database } = this.resolved();
     if (!DATABASE.test(database)) {
@@ -303,6 +315,10 @@ export class DocumentCouchdb extends DocumentBase<ServerScope, DocumentCouchdbOp
       const basic = Buffer.from(`${username}:${password ?? ''}`, 'utf8').toString('base64');
       headers['Authorization'] = `Basic ${basic}`;
     }
+    const refusal = this._refusal;
+    if (refusal !== undefined && performance.now() - refusal.at < REFUSED_WAIT_MS) {
+      throw DocumentAuthenticationError.from(refusal.cause, refusal.params);
+    }
     // Loaded on the first open (Node keeps it once loaded): importing the driver loads no client.
     const { default: create } = await import('nano');
     // parseUrl: false keeps the path of a proxy in the url; it is never a database.
@@ -310,13 +326,22 @@ export class DocumentCouchdb extends DocumentBase<ServerScope, DocumentCouchdbOp
     try {
       await this._send(server, 'connect', {}, { connection: this.name, driver: this.tech }, signal);
     } catch (e) {
-      throw DocumentUnavailableError.from(e, {
-        connection: this.name,
-        driver: this.tech,
-        op: 'connect',
-      });
+      const params = { connection: this.name, driver: this.tech, op: 'connect' };
+      const mapped = mapError(e, params);
+      // Refused credentials are no server that is away.
+      if (mapped instanceof DocumentAuthenticationError) {
+        this._refusal = { cause: e, params: mapped.params, at: performance.now() };
+        throw mapped;
+      }
+      throw DocumentUnavailableError.from(e, params);
     }
-    this._server = server;
+    return {
+      keep: () => {
+        this._refusal = undefined;
+        this._server = server;
+      },
+      close: () => undefined,
+    };
   }
 
   /** Forgets the client; `fetch` keeps no connection of the store's own to close. */

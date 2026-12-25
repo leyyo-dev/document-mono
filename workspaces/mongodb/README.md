@@ -82,13 +82,35 @@ open throws `leyyo.document.not-open`.
   `socketTimeoutMS` and `waitQueueTimeoutMS`: ceilings that only stop a call from waiting forever
   on a socket that never answers or a pool whose connections are all held (the leyyo `dsr.10.3`
   rule; document-t198, document-t178). `0` turns one off; a value of the options wins over the same option of `.native(...)`,
-  which wins over the default. Running out of either is `DocumentTimeoutError` (504); the store
-  stays up. MongoDB 7's driver has no limit of a whole operation (its `timeoutMS` has no effect).
-- Every query (a find, a count, a group, `getMany`, `exists`) carries `maxTimeMS`, so the server
+  which wins over the one in the URL (`?socketTimeoutMS=...`), which wins over the default. Running out of either is `DocumentTimeoutError` (504); the store
+  stays up. MongoDB 7's driver has no limit of a whole operation (its `timeoutMS` has no effect),
+  and waits for the socket twice when it tries a call again.
+- **Behaviour change (2026-12-25): a write of a document ends at
+  `DOCUMENT_MONGODB_WRITE_TIMEOUT_MS`** (`writeTimeoutMs`, 30000 by default, `0` for none), the
+  driver's second try included; it is also sent as `maxTimeMS`. Every write that runs out of time
+  is `DocumentTimeoutError` with `isAmbiguous: true` (it may have happened), except one that never
+  got a connection of the pool and one of a transaction, which is aborted (document-t366,
+  document-t368). A read ends 500 ms after its `maxTimeMS`. The build of an index has no such
+  limit, since the driver sends none for it: `ensureIndex` waits up to the socket limit.
+- **Behaviour change (2026-12-25): opening says why it failed.**
+  `DOCUMENT_MONGODB_SERVER_SELECTION_TIMEOUT_MS` (`serverSelectionTimeoutMs`, 20000 by default) and
+  `DOCUMENT_MONGODB_CONNECT_TIMEOUT_MS` (`connectTimeoutMs`, 10000 by default) are the driver's
+  `serverSelectionTimeoutMS` and `connectTimeoutMS`. The driver's own 30 s is the time an open may
+  take (`CONNECTIONS_OPEN_TIMEOUT_MS`), so its error came too late (document-t367).
+  These two follow the same order: options, `.native(...)`, URL, default.
+  A database name the driver refuses (`a.b`) is `leyyo.document.mongodb.bad-settings` too, before
+  anything connects (document-t380).
+- **Behaviour change (2026-12-25): a limit of the URL and of `.native(...)` holds.** The default beat
+  the four limits above when they stood in the URL, and with `DOCUMENT_MONGODB_CONFIG` also those of
+  `.native(...)`; now only a key that is set does (document-t382, document-t383).
+- **Behaviour change (2026-12-25): a commit without an answer says so.** A transaction whose commit
+  timed out or lost its connection has `isAmbiguous: true` in the params of its error: it may have
+  happened (document-t384).
+- Every query (`get`, a find, a count, a group, `getMany`, `exists`) carries `maxTimeMS`, so the server
   stops it itself when the caller has given up: `DOCUMENT_MONGODB_QUERY_TIMEOUT_MS`
   (`queryTimeoutMs`), else the socket limit less 500 ms when it is above 5 s; `0` sends none. A
   query the server stopped is `DocumentTimeoutError` (504). The later batches of a cursor count
-  against the same limit. Writes by key are single-document and need none; a transaction the
+  against the same limit. A transaction the
   client left is aborted by the server (`transactionLifetimeLimitSeconds`, 60 s by default).
 - **Behaviour change (2026-12-02, document-221): a query with a regular expression is bounded by
   the call.** A find, a count or a group with a `matches` of `/.../` (`queryCheck.hasRegex`, also
@@ -172,18 +194,21 @@ server's certificate verified, in every environment, through the transport polic
 
 ## Environment variables
 
-| Key                                   | Type                 | Default    | Secret | Aliases |
-| ------------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `DOCUMENT_MONGODB_URL`                | text                 | (required) | secret |         |
-| `DOCUMENT_MONGODB_DATABASE`           | text                 | (required) |        |         |
-| `DOCUMENT_MONGODB_USERNAME`           | text \| undefined    | (optional) |        |         |
-| `DOCUMENT_MONGODB_PASSWORD`           | text \| undefined    | (optional) | secret |         |
-| `DOCUMENT_MONGODB_SCAN_LIMIT`         | integer \| undefined | (optional) |        |         |
-| `DOCUMENT_MONGODB_EAGER`              | boolean \| undefined | (optional) |        |         |
-| `DOCUMENT_MONGODB_SOCKET_TIMEOUT_MS`  | integer              | `300000`   |        |         |
-| `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS` | integer              | `10000`    |        |         |
-| `DOCUMENT_MONGODB_QUERY_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
-| `DOCUMENT_MONGODB_INSECURE_REASON`    | text \| undefined    | (optional) |        |         |
+| Key                                            | Type                 | Default    | Secret | Aliases |
+| ---------------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `DOCUMENT_MONGODB_URL`                         | text                 | (required) | secret |         |
+| `DOCUMENT_MONGODB_DATABASE`                    | text                 | (required) |        |         |
+| `DOCUMENT_MONGODB_USERNAME`                    | text \| undefined    | (optional) |        |         |
+| `DOCUMENT_MONGODB_PASSWORD`                    | text \| undefined    | (optional) | secret |         |
+| `DOCUMENT_MONGODB_SCAN_LIMIT`                  | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_MONGODB_EAGER`                       | boolean \| undefined | (optional) |        |         |
+| `DOCUMENT_MONGODB_SOCKET_TIMEOUT_MS`           | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_MONGODB_ACQUIRE_TIMEOUT_MS`          | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_MONGODB_QUERY_TIMEOUT_MS`            | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_MONGODB_WRITE_TIMEOUT_MS`            | integer              | `30000`    |        |         |
+| `DOCUMENT_MONGODB_CONNECT_TIMEOUT_MS`          | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_MONGODB_SERVER_SELECTION_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| `DOCUMENT_MONGODB_INSECURE_REASON`             | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

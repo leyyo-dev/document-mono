@@ -61,8 +61,12 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/document/testing`.
 
 - `documentSuite`: the behaviour every document driver must have, on a queryable collection; it closes the store at the end, after `dispose`.
 - `documentUniqueSuite`: unique indexes, after `documentSuite` on a collection of its own: a store with `hasUniqueIndexes` enforces them, one without refuses them.
+- `documentFailureSuite`: every call of a driver whose library fails, without a server: no message or param is left unfilled (`{{op}}`), and the params name the connection, the driver and the call (document-t375).
 
 Types:
 
+- `DocumentFailures`: the errors the library may fail with, for the calls of the store (`store`) and of a document (`document`).
+- `DocumentFailureFactory`: makes the store on the library that fails.
+- `DocumentFailureAnswer`: what the library answers where a call must go on past it.
 - `DocumentSuiteFactory`: opens the store and gives an empty collection whose name is unique per call.
 - `DocumentSuiteTarget`: an empty, queryable collection, with how to remove it afterwards.

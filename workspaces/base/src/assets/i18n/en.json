@@ -46,6 +46,7 @@
   },
   "leyyo.document.error": {
     "DocumentExistsError": "The {{collection}} document {{key}} already exists",
+    "DocumentExistsError#index": "The {{collection}} documents already break the unique index {{index}}",
     "DocumentChangedError": "The {{collection}} document {{key}} changed since it was read",
     "DocumentMissingError": "The {{collection}} document {{key}} does not exist",
     "DocumentNotCounterError": "The {{collection}} document {{key}} is not a counter",

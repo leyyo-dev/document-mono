@@ -1,4 +1,10 @@
-import { BaseError, DeveloperError, networkErrors, transportPolicy } from '@leyyo/core';
+import {
+  BaseError,
+  callDeadline,
+  DeveloperError,
+  networkErrors,
+  transportPolicy,
+} from '@leyyo/core';
 import {
   BufferedTransaction,
   DocumentAuthenticationError,
@@ -31,6 +37,7 @@ import {
   type DocumentValue,
   type DocumentWhere,
   type DocumentWriteOptions,
+  type DocumentOpened,
 } from '@leyyo/document';
 import type { DynamoDBClient, DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import type {
@@ -44,10 +51,12 @@ import { randomUUID } from 'node:crypto';
 import { awsCredentials } from '@leyyo/cloud-aws';
 import { retryTool, type RetryOptions } from '@leyyo/util-retry';
 import {
+  DOCUMENT_DYNAMODB_DEFAULT_CALL_TIMEOUT_MS,
   DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS,
   DOCUMENT_DYNAMODB_DEFAULT_INDEX_FILL_SEGMENT_COUNT,
   DOCUMENT_DYNAMODB_DEFAULT_INDEX_REFRESH_MS,
   DOCUMENT_DYNAMODB_DEFAULT_INDEX_WAIT_MS,
+  DOCUMENT_DYNAMODB_DEFAULT_QUERY_TIMEOUT_MS,
   DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS,
   DocumentDynamodbConfig,
   type DocumentDynamodbOptions,
@@ -106,6 +115,15 @@ const QUOTA_REASONS = new Set(['ProvisionedThroughputExceeded', 'ThrottlingError
 // The reasons of a cancelled transaction that are another write getting in the way.
 const CONFLICT_REASONS = new Set(['None', 'TransactionConflict', 'ConditionalCheckFailed']);
 
+/** The commands that change documents. */
+const WRITES = new Set([
+  'PutItemCommand',
+  'UpdateItemCommand',
+  'DeleteItemCommand',
+  'TransactWriteItemsCommand',
+  'BatchWriteItemCommand',
+]);
+
 /** The name of an SDK error, or `undefined`. */
 function nameOf(e: unknown): string | undefined {
   return e instanceof Error ? e.name : undefined;
@@ -129,6 +147,21 @@ function isCallTimeout(e: unknown): boolean {
   const { syscall, message } = e as { syscall?: unknown; message: string };
   return syscall === undefined && !message.includes('did not establish a connection');
 }
+
+/** The errors of credentials the service refused, or that have no grant for the call. */
+const REFUSED = new Set([
+  'UnrecognizedClientException',
+  'InvalidSignatureException',
+  'IncompleteSignatureException',
+  'MissingAuthenticationTokenException',
+  'ExpiredTokenException',
+]);
+
+/**
+ * The answers of the ping's table that show a service that is reached: there is no such table, or
+ * a role that may use its own tables only.
+ */
+const REACHED = new Set(['ResourceNotFoundException', 'AccessDeniedException']);
 
 /** The error of a cancelled transaction whose reasons name no item of the caller. */
 function cancelledError(e: unknown, params: Record<string, unknown>): unknown {
@@ -161,7 +194,7 @@ function mapError(e: unknown, params: Record<string, unknown>): unknown {
   if (isCallTimeout(e)) {
     return DocumentTimeoutError.from(e, params);
   }
-  if (name === 'UnrecognizedClientException') {
+  if (REFUSED.has(name) || name === 'AccessDeniedException') {
     return DocumentAuthenticationError.from(e, params);
   }
   const code: unknown =
@@ -326,9 +359,9 @@ export class DocumentDynamodb extends DocumentBase<
    * @throws {ConfigLoadError} when the config of the store is wrong.
    * @throws {DeveloperError} `leyyo.cloud.aws.*` when the credential options don't fit together.
    */
-  protected async open(signal?: AbortSignal): Promise<void> {
+  protected async open(signal?: AbortSignal): Promise<DocumentOpened | undefined> {
     if (this._connected !== undefined) {
-      return;
+      return undefined;
     }
     const options = this.resolved();
     const { region, endpoint, tablePrefix } = options;
@@ -342,6 +375,7 @@ export class DocumentDynamodb extends DocumentBase<
       ...(endpoint === undefined ? {} : { endpoint }),
       ...(credentials === undefined ? {} : { credentials }),
     });
+    this._bound(raw);
     const client = lib.DynamoDBDocumentClient.from(raw, {
       marshallOptions: { removeUndefinedValues: true },
     });
@@ -352,17 +386,83 @@ export class DocumentDynamodb extends DocumentBase<
         signal === undefined ? undefined : { abortSignal: signal },
       );
     } catch (e) {
-      // A missing table answers too; only an unreachable endpoint fails the connect.
-      if (nameOf(e) !== 'ResourceNotFoundException') {
+      if (!REACHED.has(nameOf(e) ?? '')) {
         raw.destroy();
-        throw DocumentUnavailableError.from(e, {
-          connection: this.name,
-          driver: this.tech,
-          op: 'connect',
-        });
+        const params = { connection: this.name, driver: this.tech, op: 'connect' };
+        // Refused credentials are no endpoint that is away: trying them again never helps.
+        throw REFUSED.has(nameOf(e) ?? '')
+          ? DocumentAuthenticationError.from(e, params)
+          : DocumentUnavailableError.from(e, params);
       }
     }
-    this._connected = { raw, client, tablePrefix: tablePrefix ?? '' };
+    return {
+      keep: () => {
+        this._connected = { raw, client, tablePrefix: tablePrefix ?? '' };
+      },
+      close: () => {
+        raw.destroy();
+      },
+    };
+  }
+
+  /**
+   * Ends every call at `callTimeoutMs`, the SDK's own tries included (`requestTimeoutMs` bounds
+   * one of them), and says of a write that ran out of time that it may have happened.
+   */
+  private _bound(raw: DynamoDBClient): void {
+    const limitMs = this.resolved().callTimeoutMs ?? DOCUMENT_DYNAMODB_DEFAULT_CALL_TIMEOUT_MS;
+    raw.middlewareStack.add(
+      (next, context) => async (args) => {
+        const op = (context as { commandName?: string }).commandName ?? 'call';
+        const params = {
+          connection: this.name,
+          driver: this.tech,
+          op,
+          ...(WRITES.has(op) ? { isAmbiguous: true } : {}),
+        };
+        let timer: NodeJS.Timeout | undefined;
+        try {
+          const running = next(args);
+          return await (limitMs === 0
+            ? running
+            : Promise.race([
+                running,
+                new Promise<never>((_resolve, reject) => {
+                  timer = setTimeout(() => {
+                    reject(new DocumentTimeoutError({ ...params, timeoutMs: limitMs }));
+                  }, limitMs);
+                }),
+              ]));
+        } catch (e) {
+          throw WRITES.has(op) && !(e instanceof BaseError) && isCallTimeout(e)
+            ? DocumentTimeoutError.from(e, params)
+            : e;
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+      { step: 'initialize', name: 'leyyoCallLimit', priority: 'high' },
+    );
+  }
+
+  /**
+   * Refuses the next page of a read that ran out of its time: `queryTimeoutMs` since it began, or
+   * the deadline of the call (`callDeadline`), so a scan ends once nobody waits for it.
+   * @throws {DocumentTimeoutError} When it did.
+   */
+  checkRead(startedAt: number, collection: string): void {
+    const timeoutMs = this.resolved().queryTimeoutMs ?? DOCUMENT_DYNAMODB_DEFAULT_QUERY_TIMEOUT_MS;
+    const isOver = timeoutMs > 0 && performance.now() - startedAt >= timeoutMs;
+    const left = callDeadline.remainingMs;
+    if (isOver || (left !== undefined && left <= 0)) {
+      throw new DocumentTimeoutError({
+        connection: this.name,
+        driver: this.tech,
+        collection,
+        op: 'query',
+        ...(isOver ? { timeoutMs } : {}),
+      });
+    }
   }
 
   /**
@@ -370,8 +470,8 @@ export class DocumentDynamodb extends DocumentBase<
    * `requestTimeout` from `requestTimeoutMs` (30000), thrown as an error (`throwOnRequestTimeout`;
    * the handler only warns otherwise). Without them the handler waits for a connection as long as
    * the system does and for an answer until the socket has been quiet for 5 minutes, on every try.
-   * They go over the handler options of `.native({ requestHandler })`; a handler given as an
-   * instance is kept as it is.
+   * The options win over the handler options of `.native({ requestHandler })`, which win over the
+   * defaults; a handler given as an instance is kept as it is.
    */
   private _requestHandler(): Pick<DynamoDBClientConfig, 'requestHandler'> {
     const given = this._library.requestHandler;
@@ -379,17 +479,24 @@ export class DocumentDynamodb extends DocumentBase<
       return {};
     }
     const options = this.resolved();
+    const nativeMs = (name: 'connectionTimeout' | 'requestTimeout'): number | undefined => {
+      const value: unknown = given === undefined ? undefined : Reflect.get(given, name);
+      return typeof value === 'number' ? value : undefined;
+    };
     const connectTimeoutMs =
-      options.connectTimeoutMs ?? DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS;
+      options.connectTimeoutMs ??
+      nativeMs('connectionTimeout') ??
+      DOCUMENT_DYNAMODB_DEFAULT_CONNECT_TIMEOUT_MS;
     const requestTimeoutMs =
-      options.requestTimeoutMs ?? DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS;
+      options.requestTimeoutMs ??
+      nativeMs('requestTimeout') ??
+      DOCUMENT_DYNAMODB_DEFAULT_REQUEST_TIMEOUT_MS;
     return {
       requestHandler: {
+        ...(requestTimeoutMs > 0 ? { throwOnRequestTimeout: true } : {}),
         ...given,
         ...(connectTimeoutMs > 0 ? { connectionTimeout: connectTimeoutMs } : {}),
-        ...(requestTimeoutMs > 0
-          ? { requestTimeout: requestTimeoutMs, throwOnRequestTimeout: true }
-          : {}),
+        ...(requestTimeoutMs > 0 ? { requestTimeout: requestTimeoutMs } : {}),
       },
     };
   }
@@ -425,7 +532,7 @@ export class DocumentDynamodb extends DocumentBase<
         new (dynamodbSdk.get().lib.ScanCommand)({ TableName: 'leyyo_ping', Limit: 1 }),
       );
     } catch (e) {
-      if (nameOf(e) !== 'ResourceNotFoundException') {
+      if (!REACHED.has(nameOf(e) ?? '')) {
         throw mapError(e, { connection: this.name, driver: this.tech, op: 'ping' });
       }
     }
@@ -633,7 +740,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
   }
 
   protected async readOne(key: string): Promise<DocumentRecord | undefined> {
-    const found = await this._call(key, () =>
+    const found = await this._call('get', key, () =>
       this.native.send(
         new (dynamodbSdk.get().lib.GetCommand)({
           TableName: this.table,
@@ -657,7 +764,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
       let leftover: DocumentQuotaError | undefined;
       await retryTool.run(
         async () => {
-          const found = await this._call(undefined, () =>
+          const found = await this._call('getMany', undefined, () =>
             this.native.send(
               new (dynamodbSdk.get().lib.BatchGetCommand)({
                 RequestItems: { [this.table]: { Keys: pending, ConsistentRead: true } },
@@ -703,7 +810,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     } catch (e) {
       throw isConditionFailed(e)
         ? new DocumentExistsError({ key, collection: this.name })
-        : mapError(e, { key, collection: this.name });
+        : mapError(e, this._params('insert', key));
     }
     await this._store.indexes.catchUp(this.table, this.name, state, [key]);
     return cas;
@@ -714,13 +821,13 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     value: DocumentValue,
     options: DocumentWriteOptions,
   ): Promise<string | undefined> {
-    return this._put(key, value, options.cas);
+    return this._put('replace', key, value, options.cas);
   }
 
   protected async writeUpsert(key: string, value: DocumentValue): Promise<string | undefined> {
     const cas = newCas();
     const { item, state } = await this._item(key, value, cas);
-    await this._call(key, () =>
+    await this._call('upsert', key, () =>
       this.native.send(
         new (dynamodbSdk.get().lib.PutCommand)({
           TableName: this.table,
@@ -738,7 +845,9 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     patch: DocumentPatch,
     options: DocumentWriteOptions,
   ): Promise<string | undefined> {
-    return this.rewritePatch(key, patch, options, (value, cas) => this._put(key, value, cas));
+    return this.rewritePatch(key, patch, options, (value, cas) =>
+      this._put('patch', key, value, cas),
+    );
   }
 
   protected async writeRemove(key: string, options: DocumentWriteOptions): Promise<void> {
@@ -752,7 +861,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
         }),
       );
     } catch (e) {
-      throw this._failed(e, key);
+      throw this._failed(e, 'remove', key);
     }
   }
 
@@ -791,7 +900,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
         return (updated.Attributes?.[BODY] as { value: number }).value;
       } catch (e) {
         if (!isConditionFailed(e)) {
-          throw mapError(e, { key, collection: this.name });
+          throw mapError(e, this._params('increment', key));
         }
       }
       try {
@@ -806,7 +915,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
       } catch (e) {
         // Another caller made the counter first: add to it.
         if (!isConditionFailed(e)) {
-          throw mapError(e, { key, collection: this.name });
+          throw mapError(e, this._params('increment', key));
         }
       }
     }
@@ -826,7 +935,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
           throw new DocumentNotCounterError({ key, collection: this.name });
         }
         const next = current + delta;
-        await this._put(key, { ...found.value, value: next }, found.cas);
+        await this._put('increment', key, { ...found.value, value: next }, found.cas);
         return next;
       } catch (e) {
         // Another caller made or changed the counter first: read it again.
@@ -923,7 +1032,11 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
   ): Promise<number> {
     let count = 0;
     let start: Record<string, unknown> | undefined;
+    const startedAt = performance.now();
     do {
+      if (start !== undefined) {
+        this._store.checkRead(startedAt, this.name);
+      }
       const read = await this._readInput(where, isConsistent, start);
       const page = await this._page({ ...read, input: { ...read.input, Select: 'COUNT' } });
       count += page.Count ?? 0;
@@ -993,7 +1106,11 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     select?: readonly string[],
   ): AsyncIterable<Item> {
     let start: Record<string, unknown> | undefined;
+    const startedAt = performance.now();
     do {
+      if (start !== undefined) {
+        this._store.checkRead(startedAt, this.name);
+      }
       const page = await this._page(await this._readInput(where, isConsistent, start, select));
       for (const item of (page.Items ?? []) as Item[]) {
         yield item;
@@ -1007,7 +1124,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
     read: ReadInput,
   ): Promise<Pick<ScanCommandOutput, 'Items' | 'Count' | 'LastEvaluatedKey'>> {
     const { lib } = dynamodbSdk.get();
-    return this._call(undefined, () =>
+    return this._call('query', undefined, () =>
       read.kind === 'query'
         ? this.native.send(new lib.QueryCommand(read.input))
         : this.native.send(new lib.ScanCommand(read.input)),
@@ -1106,7 +1223,12 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
   }
 
   /** Writes the whole body of an existing document, under a CAS when one is given. */
-  private async _put(key: string, value: DocumentValue, cas: string | undefined): Promise<string> {
+  private async _put(
+    op: string,
+    key: string,
+    value: DocumentValue,
+    cas: string | undefined,
+  ): Promise<string> {
     const next = newCas();
     const { item, state } = await this._item(key, value, next);
     try {
@@ -1119,7 +1241,7 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
         }),
       );
     } catch (e) {
-      throw this._failed(e, key);
+      throw this._failed(e, op, key);
     }
     await this._store.indexes.catchUp(this.table, this.name, state, [key]);
     return next;
@@ -1136,26 +1258,32 @@ export class DynamoCollection extends DocumentCollection<DynamoDBDocumentClient>
   }
 
   /** Why a guarded write failed: changed when the old item came back, missing otherwise. */
-  private _failed(e: unknown, key: string): unknown {
+  private _failed(e: unknown, op: string, key: string): unknown {
+    const params = this._params(op, key);
     if (!isConditionFailed(e)) {
-      return mapError(e, { key, collection: this.name });
+      return mapError(e, params);
     }
-    const params = { key, collection: this.name };
     return (e as { Item?: unknown }).Item === undefined
       ? new DocumentMissingError(params)
       : new DocumentChangedError(params);
   }
 
-  private async _call<T>(key: string | undefined, call: () => Promise<T>): Promise<T> {
+  /** What every error of a call carries. */
+  private _params(op: string, key?: string): Record<string, unknown> {
+    return {
+      connection: this._store.name,
+      driver: this._store.tech,
+      collection: this.name,
+      op,
+      ...(key === undefined ? {} : { key }),
+    };
+  }
+
+  private async _call<T>(op: string, key: string | undefined, call: () => Promise<T>): Promise<T> {
     try {
       return await call();
     } catch (e) {
-      throw mapError(e, {
-        ...(key === undefined
-          ? { connection: this._store.name, driver: this._store.tech, op: 'query' }
-          : { key }),
-        collection: this.name,
-      });
+      throw mapError(e, this._params(op, key));
     }
   }
 }

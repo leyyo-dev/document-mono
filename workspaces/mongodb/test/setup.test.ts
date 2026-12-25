@@ -1,4 +1,4 @@
-import { afterEach, describe, test, vi } from 'vitest';
+import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -65,6 +65,25 @@ describe('setup without a server', () => {
     assert.equal(store.isConnected, false);
   });
 
+  test('[document-t380] a database name the driver refuses is a DeveloperError, and no client is connected for it', async () => {
+    const connect = vi
+      .spyOn(mongodb.MongoClient.prototype, 'connect')
+      .mockResolvedValue(undefined as never);
+    const close = vi.spyOn(mongodb.MongoClient.prototype, 'close');
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const store = DocumentMongodb.create('dotted')
+      .configure({ url: 'mongodb://127.0.0.1:1', database: 'a.b' })
+      .attach();
+    const error = await testTool.rejectionOf(store.connect());
+    assert.ok(error instanceof DeveloperError);
+    assert.equal(error.code, 'leyyo.document.mongodb.bad-settings');
+    assert.equal(connect.mock.calls.length, 0);
+    assert.equal(close.mock.calls.length, 1);
+    assert.equal(store.isConnected, false);
+  });
+
   test('[document-t197] the connection fields are sealed (dsr.9.1); the scan limit is not', () => {
     const isSealed = (field: string): boolean =>
       registry
@@ -85,8 +104,8 @@ describe('setup without a server', () => {
       ],
     });
     testMatch.like(config.get(DocumentMongodbConfig), {
-      socketTimeoutMs: 300_000,
-      acquireTimeoutMs: 10_000,
+      socketTimeoutMs: undefined,
+      acquireTimeoutMs: undefined,
     });
     vi.spyOn(mongodb.MongoClient.prototype, 'connect').mockImplementation(function (
       this: InstanceType<typeof mongodb.MongoClient>,

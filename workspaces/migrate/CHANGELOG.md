@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.22 (2026-12-25)
+
+document: open, close and transactions hold when they meet; leases, indexes and time limits
+
 ## 2.0.21 (2026-12-24)
 
 migrate: the history is made under the lock, so a missing lock store is found at start also while an optional source is down (document-t349, widecolumn-t203)

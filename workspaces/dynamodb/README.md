@@ -84,8 +84,21 @@ open throws `leyyo.document.not-open`.
   server lost without a reset would hold every call (and the ping) for many minutes. A request that
   runs out of its time fails with `DocumentTimeoutError` (504; the store stays up), one that cannot
   connect with `DocumentUnavailableError`. The bound is per try: the SDK's retries (`maxAttempts`,
-  3 by default) come on top. A `requestHandler` given to `.native(...)` as options takes the
-  timeouts over it; one given as an instance is kept as it is, without them.
+  3 by default) come on top. The timeouts of a `requestHandler` given to `.native(...)`
+  as options win over the defaults, those of the store's options over both; one given as an
+  instance is kept as it is, without them. **Behaviour change (2026-12-25):** before, the defaults
+  beat it (document-t387).
+- **Behaviour change (2026-12-25): a whole call and a whole query end too.**
+  `DOCUMENT_DYNAMODB_CALL_TIMEOUT_MS` (`callTimeoutMs`, 60000 by default) bounds one call with all
+  its tries; `DOCUMENT_DYNAMODB_QUERY_TIMEOUT_MS` (`queryTimeoutMs`, 300000 by default) bounds the
+  pages of a `find`, a `count` or a scan, which also stop at the deadline of the call
+  (`callDeadline` of `@leyyo/core`). `0` turns one off. Past it: `DocumentTimeoutError` (504), for
+  a write with `isAmbiguous: true` (it may have happened; document-t370, document-t373).
+- **Behaviour change (2026-12-25): opening and `ping()` scan the table `leyyo_ping`**, which need
+  not exist. A role that may use its own tables only gets `AccessDeniedException` there; that
+  counts as reached. Refused credentials fail the open at once with
+  `DocumentAuthenticationError`; a provider chain that finds no credentials is still tried again,
+  since it may ask a service of the network (document-t364).
 - Nothing runs on in DynamoDB after a call gave up: every request is bounded by the service (a
   scan or a query reads at most 1 MB per request), and a scan goes on page by page only while its
   caller reads, so a request that timed out or failed asks for no further page.
@@ -143,8 +156,11 @@ await orders.find({
 hold an equality (`eq`, `true`, `false`) on its first field. A condition on its second field
 narrows the query too: `eq`, `gt`, `gte`, `lt`, `lte`, `between` (a lower and an upper bound make
 one range) and `starts`. Among several fitting indexes the one that narrows most wins: an equality
-on the sort key, then a range on it, then the partition key alone; the name (ascending) breaks a
-tie. Every condition stays in the `FilterExpression`, so a `Query` answers exactly what the scan
+on the sort key, then a range on it, then an index of the partition key alone; the name
+(ascending) breaks a tie. **Behaviour change (2026-12-25):** an index with a second field fits only
+when a condition narrows that field: a document without a value there is not in the index, and an
+equality on the first field alone lost it. For such a query make an index of the first field alone,
+else it is a scan (document-t374). Every condition stays in the `FilterExpression`, so a `Query` answers exactly what the scan
 would. Without a fitting index, inside an `or` or an `any`, and for `in`, the query is a scan as
 before.
 
@@ -153,8 +169,8 @@ before.
 - A `Query` on an index is eventually consistent: DynamoDB refuses `ConsistentRead` on a global
   secondary index. A read that asks for consistency (`isConsistent: true`) never uses an index: it
   scans the table, as before (document-t283).
-- A document whose field is missing, `null`, a list or an object is not in the index. Only an
-  equality on the first field uses it, and that never matches such a document, so nothing is
+- A document whose field is missing, `null`, a list or an object is not in the index. The
+  conditions that use an index never match such a document on any of its fields, so nothing is
   lost; a query that must find them (`undefined`, `null`, `not-eq`) scans (document-t281).
 - The index is created with the projection `ALL`: it holds a copy of every item, and writes cost
   one more write per index. `select` still projects.
@@ -265,8 +281,10 @@ server's certificate verified, in every environment, through the transport polic
 | `DOCUMENT_DYNAMODB_TABLE_PREFIX`             | text \| undefined    | (optional) |        |                                                 |
 | `DOCUMENT_DYNAMODB_SCAN_LIMIT`               | integer \| undefined | (optional) |        |                                                 |
 | `DOCUMENT_DYNAMODB_EAGER`                    | boolean \| undefined | (optional) |        |                                                 |
-| `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS`       | integer              | `5000`     |        |                                                 |
-| `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`       | integer              | `30000`    |        |                                                 |
+| `DOCUMENT_DYNAMODB_CONNECT_TIMEOUT_MS`       | integer \| undefined | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_REQUEST_TIMEOUT_MS`       | integer \| undefined | (optional) |        |                                                 |
+| `DOCUMENT_DYNAMODB_CALL_TIMEOUT_MS`          | integer              | `60000`    |        |                                                 |
+| `DOCUMENT_DYNAMODB_QUERY_TIMEOUT_MS`         | integer              | `300000`   |        |                                                 |
 | `DOCUMENT_DYNAMODB_INDEX_WAIT_MS`            | integer              | `600000`   |        |                                                 |
 | `DOCUMENT_DYNAMODB_INDEX_REFRESH_MS`         | integer              | `60000`    |        |                                                 |
 | `DOCUMENT_DYNAMODB_INDEX_FILL_SEGMENT_COUNT` | integer              | `8`        |        |                                                 |
