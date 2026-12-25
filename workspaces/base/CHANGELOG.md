@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.57 (2026-12-25)
+
+document: a connection another area builds for itself is not built again by the pool when that build failed
+
 ## 2.0.56 (2026-12-25)
 
 document: open, close and transactions hold when they meet; leases, indexes and time limits

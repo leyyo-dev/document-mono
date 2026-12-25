@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-testing",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "description": "The shared tests of the document packages of the Leyyo platform, on Vitest (documentSuite, documentUniqueSuite): a dev dependency of their tests, never of production code",
   "keywords": [
     "leyyo",
@@ -58,7 +58,7 @@
   },
   "peerDependencies": {
     "@leyyo/core": "^2.0.144",
-    "@leyyo/document": "^2.0.56",
+    "@leyyo/document": "^2.0.57",
     "vitest": "^5.0.0"
   },
   "devDependencies": {
