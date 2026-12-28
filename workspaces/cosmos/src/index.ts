@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   DOCUMENT_COSMOS_CONFIG,

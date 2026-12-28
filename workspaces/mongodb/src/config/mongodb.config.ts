@@ -7,9 +7,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `DocumentMongodbConfig`, its token in `.configure(...)`. */
-export const DOCUMENT_MONGODB_CONFIG = 'leyyo.document.mongodb.DocumentMongodbConfig';
+export const DOCUMENT_MONGODB_CONFIG = FQN.of('DocumentMongodbConfig');
 
 /** The options of a MongoDB store. */
 export interface DocumentMongodbOptions extends DocumentOptions {

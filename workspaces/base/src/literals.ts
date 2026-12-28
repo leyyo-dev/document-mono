@@ -4,7 +4,8 @@ import { defineLiteral } from '@leyyo/core';
 import { DocumentAggregateItems } from './document-aggregate.ts';
 import { DocumentConnectionScopeItems } from './document-connection-scope.ts';
 import { DocumentOpItems } from './document-op.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(DocumentAggregateItems, 'leyyo.document.DocumentAggregate');
-defineLiteral(DocumentConnectionScopeItems, 'leyyo.document.DocumentConnectionScope');
-defineLiteral(DocumentOpItems, 'leyyo.document.DocumentOp');
+defineLiteral(DocumentAggregateItems, FQN.of('DocumentAggregate'));
+defineLiteral(DocumentConnectionScopeItems, FQN.of('DocumentConnectionScope'));
+defineLiteral(DocumentOpItems, FQN.of('DocumentOp'));

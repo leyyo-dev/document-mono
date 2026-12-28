@@ -14,8 +14,9 @@ import {
 import { DocumentUnavailableError } from './errors/document-unavailable.error.ts';
 import { documents } from './pool.ts';
 import type { DocumentBase } from './base.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.document.DocumentHost');
+const log = logger.named(FQN.of('DocumentHost'));
 /** The watch of the pool (`@leyyo/core`): tells of a late attach and keeps the work it began. */
 const watch = documents.$leyyo.watch;
 

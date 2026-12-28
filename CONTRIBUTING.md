@@ -63,7 +63,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - The connection fields of a driver's config (endpoint, URL, database, bucket, scope, container,
   user, password, key, region, project and the like) are `@Sealed()` (`dsr.9.1`); the scan limit
   is not.
-- Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
+- Every package registers itself with `packageGuard` in `src/leyyo/guard.ts`, the first import of its
   `index.ts`.
 
 ## Tests

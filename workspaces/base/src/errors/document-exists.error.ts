@@ -1,5 +1,5 @@
 import { ConflictError, ErrorDef } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import { DOCUMENT_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**

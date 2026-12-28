@@ -7,9 +7,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `DocumentCouchdbConfig`, its token in `.configure(...)`. */
-export const DOCUMENT_COUCHDB_CONFIG = 'leyyo.document.couchdb.DocumentCouchdbConfig';
+export const DOCUMENT_COUCHDB_CONFIG = FQN.of('DocumentCouchdbConfig');
 
 /**
  * The default of `requestTimeoutMs`: 60 seconds, a ceiling that only stops a call from waiting

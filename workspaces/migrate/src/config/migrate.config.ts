@@ -1,10 +1,11 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `DocumentMigrateConfig`. */
-export const DOCUMENT_MIGRATE_CONFIG = 'leyyo.document.migrate.DocumentMigrateConfig';
+export const DOCUMENT_MIGRATE_CONFIG = FQN.of('DocumentMigrateConfig');
 
 /** The FQN of `DocumentSeedConfig`. */
-export const DOCUMENT_SEED_CONFIG = 'leyyo.document.migrate.DocumentSeedConfig';
+export const DOCUMENT_SEED_CONFIG = FQN.of('DocumentSeedConfig');
 
 /** Whether the migrations of the document stores run when the application starts, `DOCUMENT_MIGRATE_*`. */
 @Config(DOCUMENT_MIGRATE_CONFIG, { prefix: 'DOCUMENT_MIGRATE' })

@@ -2,7 +2,7 @@ import { config, developerWarnings, Injectable, OnBootstrap, OnVerify } from '@l
 import { DOCUMENT_MAX_TIMER_MS, DocumentHost, documents } from '@leyyo/document';
 import { createStartRuns, migrateHooks } from '@leyyo/migrate';
 import { documentArea } from './area.ts';
-import { DocumentMigrateConfig, DocumentSeedConfig } from './config.ts';
+import { DocumentMigrateConfig, DocumentSeedConfig } from './config/migrate.config.ts';
 
 /** The steps of the start, store by store; nothing runs in a task. */
 const documentStartRuns = createStartRuns({

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-couchdb",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "description": "The Apache CouchDB driver of the Leyyo document store: one database per store, Mango queries, _rev CAS",
   "keywords": [
     "leyyo",
@@ -62,11 +62,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.249",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/document": "^2.0.57"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.249",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/document": "*",
     "@leyyo/document-testing": "*"
   },

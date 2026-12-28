@@ -7,9 +7,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `DocumentCouchbaseConfig`, its token in `.configure(...)`. */
-export const DOCUMENT_COUCHBASE_CONFIG = 'leyyo.document.couchbase.DocumentCouchbaseConfig';
+export const DOCUMENT_COUCHBASE_CONFIG = FQN.of('DocumentCouchbaseConfig');
 
 /** The options of a Couchbase store. */
 export interface DocumentCouchbaseOptions extends DocumentOptions {

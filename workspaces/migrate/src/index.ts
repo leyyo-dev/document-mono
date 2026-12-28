@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   documentArea,
@@ -12,6 +12,6 @@ export {
   DOCUMENT_SEED_CONFIG,
   DocumentMigrateConfig,
   DocumentSeedConfig,
-} from './config.ts';
+} from './config/migrate.config.ts';
 export { DOCUMENT_MIGRATE_COLLECTION, DocumentMigrateTarget } from './migrate-target.ts';
 export { DocumentMigrateHost, DocumentSeedHost } from './host.ts';

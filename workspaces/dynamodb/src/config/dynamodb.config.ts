@@ -8,9 +8,10 @@ import {
 } from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
 import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `DocumentDynamodbConfig`, its token in `.configure(...)`. */
-export const DOCUMENT_DYNAMODB_CONFIG = 'leyyo.document.dynamodb.DocumentDynamodbConfig';
+export const DOCUMENT_DYNAMODB_CONFIG = FQN.of('DocumentDynamodbConfig');
 
 /**
  * The options of a DynamoDB store: the region and the credentials of `@leyyo/cloud-aws` (keys,

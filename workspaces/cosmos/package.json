@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/document-cosmos",
-  "version": "2.0.31",
+  "version": "2.0.32",
   "description": "The Azure Cosmos DB (NoSQL API) driver of the Leyyo document store: one container per store, transactions inside a partition, SQL queries, ETag CAS",
   "keywords": [
     "leyyo",
@@ -63,12 +63,12 @@
   },
   "peerDependencies": {
     "@leyyo/cloud-azure": "^0.1.0",
-    "@leyyo/core": "^2.0.185",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/document": "^2.0.57"
   },
   "devDependencies": {
     "@leyyo/cloud-azure": "^0.1.0",
-    "@leyyo/core": "^2.0.185",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/document": "*",
     "@leyyo/document-testing": "*"
   },

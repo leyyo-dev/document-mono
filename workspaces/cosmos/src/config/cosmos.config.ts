@@ -8,9 +8,10 @@ import {
 } from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
 import { azureCredentials, type AzureCredentialsOptions } from '@leyyo/cloud-azure';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `DocumentCosmosConfig`, its token in `.configure(...)`. */
-export const DOCUMENT_COSMOS_CONFIG = 'leyyo.document.cosmos.DocumentCosmosConfig';
+export const DOCUMENT_COSMOS_CONFIG = FQN.of('DocumentCosmosConfig');
 
 /**
  * The options of a Cosmos DB store: the account, its key or the Entra ID credentials of

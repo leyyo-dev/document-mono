@@ -8,9 +8,10 @@ import {
 } from '@leyyo/core';
 import { documentLimits, type DocumentOptions } from '@leyyo/document';
 import { gcpCredentials, type GcpCredentialsOptions } from '@leyyo/cloud-gcp';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `DocumentFirestoreConfig`, its token in `.configure(...)`. */
-export const DOCUMENT_FIRESTORE_CONFIG = 'leyyo.document.firestore.DocumentFirestoreConfig';
+export const DOCUMENT_FIRESTORE_CONFIG = FQN.of('DocumentFirestoreConfig');
 
 /**
  * The options of a Firestore store: the project and the credentials of `@leyyo/cloud-gcp` (a

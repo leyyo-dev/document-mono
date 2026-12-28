@@ -1,7 +1,8 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `DocumentConfig`. */
-export const DOCUMENT_CONFIG = 'leyyo.document.DocumentConfig';
+export const DOCUMENT_CONFIG = FQN.of('DocumentConfig');
 
 /**
  * The settings of every document store of the process, `DOCUMENT_*`: operations force the open at

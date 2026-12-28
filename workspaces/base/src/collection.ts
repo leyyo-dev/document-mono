@@ -16,6 +16,7 @@ import {
   type DocumentWhere,
 } from './query.ts';
 import type { DocumentBase } from './base.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** Tries of `rewritePatch` when the document changes in between. */
 const MAX_PATCH_TRIES = 5;
@@ -102,7 +103,7 @@ export interface DocumentSplit {
 
 const NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 const MAX_KEY_BYTES = 250;
-const log = logger.named('leyyo.document.DocumentCollection');
+const log = logger.named(FQN.of('DocumentCollection'));
 // The shapes of scans logged so far: one line per shape and process.
 const announced = new Set<string>();
 
