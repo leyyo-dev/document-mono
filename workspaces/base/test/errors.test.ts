@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import {
   ConflictError,
   connections,
-  errorTexts,
+  errorI18n,
   GatewayTimeoutError,
   HttpError,
   ServiceUnavailableError,
@@ -119,7 +119,7 @@ describe('errors and the state of an optional store', () => {
     const json = taken.toPublicJSON();
     assert.deepEqual(json.params, { key: 'o1' });
     assert.equal(json.message, 'The document o1 already exists');
-    assert.equal(errorTexts.localize(taken), json.message);
+    assert.equal(errorI18n.localize(taken), json.message);
     connections.stop('document');
   });
 
