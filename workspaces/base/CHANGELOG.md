@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.60 (2026-12-29)
+
+docs: the request scope of a connection is reserved and refused today
+
 ## 2.0.59 (2026-12-28)
 
 leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)

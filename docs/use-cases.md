@@ -41,7 +41,9 @@ const late = await orders.find({
 - Optimistic writes everywhere: a changed document is `DocumentChangedError`, whatever the store
   calls its CAS (`_etag`, a version attribute, an update time).
 - `connectionScope` (`process`, `request`) is in the options already, so a driver that opens a
-  client per request on an edge runtime comes later without changing the API.
+  client per request on an edge runtime comes later without changing the API. `request` is only
+  reserved today: every driver runs `process` only and refuses it
+  (`leyyo.document.unsupported-scope`).
 
 **document-u7**
 

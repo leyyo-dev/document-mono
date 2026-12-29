@@ -292,11 +292,11 @@ its keys. A store named other than `main` reads `DOCUMENT_{DRIVER}_{NAME}_*`.
 
 The options every driver's options extend (`DocumentOptions`):
 
-| Option            | What it does                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------- |
-| `scanLimit`       | the most documents one call reads where the base answers a query (10 000; `0` refuses)    |
-| `eager`           | opens the store at bootstrap instead of on its first call (see "When a store opens")      |
-| `connectionScope` | `process` (the default) or `request`: how long the client lives, in code only (see below) |
+| Option            | What it does                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `scanLimit`       | the most documents one call reads where the base answers a query (10 000; `0` refuses)                                                    |
+| `eager`           | opens the store at bootstrap instead of on its first call (see "When a store opens")                                                      |
+| `connectionScope` | `process` (the default) or `request`: how long the client lives, in code only; `request` is reserved, every driver refuses it (see below) |
 
 ### Connection scope
 
